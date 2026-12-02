@@ -40,6 +40,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         _conversationActive = false;
         _listening = false;
       });
+      ref.read(voiceConversationProvider.notifier).state = false;
       notifier.setListening(false);
       await ref.read(speechProvider).stop();
       await tts.stop();
@@ -47,6 +48,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     }
 
     setState(() => _conversationActive = true);
+    ref.read(voiceConversationProvider.notifier).state = true;
     _turnId++;
     final myTurn = _turnId;
 
@@ -87,6 +89,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     if (_isStopWord(trimmed)) {
       _turnId++;
       setState(() => _conversationActive = false);
+      ref.read(voiceConversationProvider.notifier).state = false;
       notifier.setListening(false);
       return;
     }

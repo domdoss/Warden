@@ -103,8 +103,13 @@ class ChatNotifier extends AsyncNotifier<ChatState> {
             content: finalText,
             timestamp: DateTime.now(),
           ));
-          unawaited(ref.read(ttsProvider)
-              .speak(finalText, reportUrl: ref.read(apiProvider).baseUrl));
+          // Speech is opt-in: the chat toggle, or the home voice loop.
+          final speak = ref.read(voiceConversationProvider) ||
+              (ref.read(settingsProvider).valueOrNull?.speakReplies ?? false);
+          if (speak) {
+            unawaited(ref.read(ttsProvider)
+                .speak(finalText, reportUrl: ref.read(apiProvider).baseUrl));
+          }
         }
         state = AsyncData(
             s.copyWith(messages: msgs, streaming: false, streamingText: ''));

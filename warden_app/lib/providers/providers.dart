@@ -13,22 +13,26 @@ class AppSettings {
   final String serverUrl; // custom server override; '' = auto
   final String authKey; // tailscale key override; '' = baked
   final String handle; // BBS handle (profile)
+  final bool speakReplies; // read chat replies out loud (off by default)
 
   const AppSettings({
     this.serverUrl = '',
     this.authKey = '',
     this.handle = '',
+    this.speakReplies = false,
   });
 
   AppSettings copyWith({
     String? serverUrl,
     String? authKey,
     String? handle,
+    bool? speakReplies,
   }) =>
       AppSettings(
         serverUrl: serverUrl ?? this.serverUrl,
         authKey: authKey ?? this.authKey,
         handle: handle ?? this.handle,
+        speakReplies: speakReplies ?? this.speakReplies,
       );
 }
 
@@ -36,6 +40,7 @@ class SettingsNotifier extends AsyncNotifier<AppSettings> {
   static const _kServerUrl = 'server_url';
   static const _kHandle = 'handle';
   static const _kAuthKey = 'ts_authkey';
+  static const _kSpeakReplies = 'speak_replies';
 
   @override
   Future<AppSettings> build() async {
@@ -49,6 +54,7 @@ class SettingsNotifier extends AsyncNotifier<AppSettings> {
       serverUrl: prefs.getString(_kServerUrl) ?? '',
       authKey: authKey,
       handle: prefs.getString(_kHandle) ?? '',
+      speakReplies: prefs.getBool(_kSpeakReplies) ?? false,
     );
   }
 
@@ -77,6 +83,13 @@ class SettingsNotifier extends AsyncNotifier<AppSettings> {
     await prefs.setString(_kHandle, v.trim());
     state = AsyncData(state.valueOrNull!.copyWith(handle: v.trim()));
   }
+
+  /// Read chat replies out loud. Off by default; the chat header toggles it.
+  Future<void> setSpeakReplies(bool v) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kSpeakReplies, v);
+    state = AsyncData(state.valueOrNull!.copyWith(speakReplies: v));
+  }
 }
 
 final settingsProvider =
@@ -100,3 +113,7 @@ final apiProvider = Provider<ApiClient>((ref) => ApiClient(ref.watch(baseUrlProv
 
 final speechProvider = Provider<SpeechService>((ref) => SpeechService());
 final ttsProvider = Provider<TtsService>((ref) => TtsService());
+
+/// True while the home-screen voice conversation is running. Replies are
+/// always spoken then, whether or not the chat "speak replies" toggle is on.
+final voiceConversationProvider = StateProvider<bool>((ref) => false);

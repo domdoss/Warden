@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Warden — The layer between the datacenter and your personal information</title>
+<meta name="description" content="Warden is the AI that lives on your PC. Six seats, every one a model you choose. The layer between the large datacenter and your personal information — fighting fire with fire.">
+<meta property="og:title" content="Warden — The layer between the datacenter and your personal information">
+<meta property="og:description" content="Six seats. Every one a model you choose. Fighting fire with fire.">
+<meta property="og:image" content="../assets/warden_og.png">
+<meta property="og:type" content="website">
+<meta name="theme-color" content="#0b0809">
+<link rel="icon" type="image/svg+xml" href="../assets/warden_sigil.svg">
+<link rel="preload" as="image" href="../assets/warden-avatar.webp">
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-scene="gate">
+
+<div class="grain" aria-hidden="true"></div>
+<div class="vignette" aria-hidden="true"></div>
+
+<!-- ============ TOP BAR ============ -->
+<header class="bar" id="bar">
+  <a class="brand" href="#top">
+    <img src="../assets/warden_sigil.svg" alt="">
+    <span>WARDEN</span>
+  </a>
+  <nav class="bar-nav" aria-label="Sections">
+    <a href="#world">World</a>
+    <a href="#court">Court</a>
+    <a href="#loop">Loop</a>
+    <a href="#codex">Codex</a>
+    <a href="#download">Download</a>
+  </nav>
+  <a class="source" href="https://github.com/domdoss/Warden" target="_blank" rel="noopener">source <span aria-hidden="true">↗</span></a>
+</header>
+
+<!-- ============ DEPTH RAIL ============ -->
+<nav class="rail" aria-label="Chapters">
+  <a href="#world" data-rail="world">I</a>
+  <a href="#court" data-rail="court">II</a>
+  <a href="#loop" data-rail="loop">III</a>
+  <a href="#codex" data-rail="codex">IV</a>
+  <a href="#download" data-rail="download">V</a>
+</nav>
+
+<main>
+
+<!-- ============ KEY ART ============ -->
+<section class="hero" id="top" data-scene="gate">
+  <canvas class="embers" aria-hidden="true"></canvas>
+  <div class="hero-art" aria-hidden="true">
+    <img src="../assets/warden-avatar.webp" alt="">
+  </div>
+  <div class="hero-shade" aria-hidden="true"></div>
+
+  <div class="hero-copy">
+    <p class="eyebrow"><span class="dia" aria-hidden="true"></span>The protector who lives on your PC</p>
+    <h1 class="wordmark">WARDEN</h1>
+    <div class="hero-rule" aria-hidden="true"><span></span></div>
+    <p class="tagline">The layer between the datacenter and <em>your personal information.</em></p>
+    <p class="rubric">Fighting fire with fire.</p>
+    <div class="cta">
+      <a class="btn btn-primary" href="#download">Take the gate home</a>
+      <a class="btn btn-ghost" href="#warning">Read the warning</a>
+    </div>
+  </div>
+
+  <p class="descend" aria-hidden="true">DESCEND</p>
+
+  <div class="hero-foot">
+    <span>v1.2.14</span>
+    <span>Linux · Android</span>
+    <a href="https://github.com/domdoss/Warden" target="_blank" rel="noopener">open source</a>
+  </div>
+</section>
+
+<!-- ============ I — THE WORLD ============ -->
+<section id="world" class="world" data-scene="cloud">
+  <header class="world-head">
+    <img class="world-art" src="../assets/warden-world.webp" width="1658" height="949" alt="" aria-hidden="true" loading="lazy">
+    <ol class="head-index">
+      <li><span class="hi-num">I</span><span class="hi-name">Cloud</span><span class="hi-note">the data-center</span></li>
+      <li><span class="hi-num">II</span><span class="hi-name">Gate</span><span class="hi-note">the layer in between</span></li>
+      <li><span class="hi-num">III</span><span class="hi-name">Home</span><span class="hi-note">your data, at rest</span></li>
+    </ol>
+    <div class="world-head-copy">
+      <p class="chapter-kicker">Chapter I — The World</p>
+      <h2>Three floors.<br><em>One gate.</em></h2>
+      <div class="head-rule" aria-hidden="true"></div>
+      <p class="head-lede">A data-center above. Your machine below.</p>
+      <p class="head-lede alt">Between them, a door that decides what crosses.</p>
+    </div>
+
+  </header>
+
+  <!-- FLOOR I -->
+  <article class="scene scene-cloud" id="floor-cloud" data-scene="cloud">
+    <div class="scene-inner">
+      <div class="scene-copy">
+        <p class="scene-label">Floor I · The Data-Center</p>
+        <h3>They are not evil.<br>They are hungry.</h3>
+        <p>Every model in the data-center is one copy-paste away from all of it — your mail, your calendar, your keys, your files. They are fast, and they are very good at your data.</p>
+        <p class="pull">This is the fire.</p>
+        <p>The question was never whether to use it. It is what you put between you and it.</p>
+      </div>
+      <figure class="keep-art">
+        <img src="../assets/warden-ramparts.webp" width="1300" height="731" alt="Warden on the ramparts beneath the blood moon, the keep gate behind." data-speed="0.03">
+        <figcaption>warden — on the ramparts</figcaption>
+      </figure>
+    </div>
+  </article>
+
+  <!-- FLOOR II -->
+  <article class="scene scene-gate" id="floor-gate" data-scene="gate">
+    <img class="scene-art gate-art" src="../assets/warden-gate.webp" alt="" aria-hidden="true" loading="lazy">
+
+    <div class="scene-inner gate-layout">
+      <div class="scene-copy">
+        <p class="scene-label">Floor II · The Gate</p>
+        <h3>The layer<br>in between.</h3>
+        <p>Warden lives on your machine. It does the work with its own hands — browser, shell, files — and spends the cloud's heavy thinking only through the gate.</p>
+        <p class="pull">It never hands the cloud your house.</p>
+      </div>
+
+      <div class="ledger">
+        <div class="ledger-head">
+          <span>The Ledger</span>
+          <span>what passes · what stays</span>
+        </div>
+        <div class="ledger-cols">
+          <div class="col">
+            <h4><span class="dia" aria-hidden="true"></span>What passes the gate</h4>
+            <ul>
+              <li><b>A scrubbed brief.</b> The task in Warden's words, personal detail stripped — to <b>Vulkan</b>, the step-up that solves the hard problem; to <b>Artemis</b> for audit; to the <b>Council</b>, three cloud agents arguing it over.</li>
+              <li><b>Heavy reasoning.</b> The thinking the cloud is good at, aimed only at the brief — never at your conversation, never at your files.</li>
+              <li><b>A cloud bot you trust.</b> Muse, Grokbot — over the built-in Tailscale tunnel, driving the included API. The cloud does the thinking you asked for.</li>
+            </ul>
+          </div>
+          <div class="col">
+            <h4><span class="dia" aria-hidden="true"></span>What stays home</h4>
+            <ul>
+              <li><b>Your email, your calendar.</b> Read, drafted, sent from your machine — by <b>Steward</b>, the local toolcall model, even when Atlas is in the cloud.</li>
+              <li><b>Your files, your browser, your sessions.</b> Same access as your user account, held inside your house.</li>
+              <li><b>Your conversation.</b> Heard by Atlas. Run the seat local and it never leaves the room.</li>
+              <li><b>Your memory.</b> Mercury keeps what you tell it, on your disk.</li>
+              <li><b>The gate itself.</b> The tunnel, the credentials, the off switch. Yours.</li>
+            </ul>
+          </div>
+        </div>
+        <p class="ledger-foot">Advanced enough you can't just run it offline on anything. Safe enough to hand it your personal information. <b>Both are true at once.</b></p>
+      </div>
+    </div>
+  </article>
+
+  <!-- FLOOR III -->
+  <article class="scene scene-home" id="floor-home" data-scene="home">
+    <img class="scene-art home-art" src="../assets/warden-home.webp" alt="" aria-hidden="true" loading="lazy">
+
+    <div class="scene-inner home-layout">
+      <div class="scene-copy">
+        <p class="scene-label">Floor III · Home</p>
+        <h3>Your data,<br>at rest.</h3>
+        <p>Below the gate, the machine is yours. <b>Atlas</b> is the seat — a real model with eyes on your own GPU, not a router in a datacenter. <b>Steward</b> answers the mail and runs the task list, on your machine. <b>Mercury</b> keeps what you tell it, on your disk.</p>
+        <p>What goes out is a brief. What comes back is a result. The rest never left the room.</p>
+        <p><b>Your advocate.</b> Warden reads your machine's own posture — open ports, stale services, permissions — and makes security recommendations you can act on. It works for you, not a vendor.</p>
+        <p class="home-link"><a href="#warning">There is a warning below. Read it. <span aria-hidden="true">↓</span></a></p>
+      </div>
+    </div>
+  </article>
+</section>
+
+<!-- ============ INTERLUDE — THE KEEP ============ -->
+<section class="interlude" aria-label="The keep at night">
+  <img class="interlude-art" src="../assets/warden-nightwatch.webp" alt="Warden on the battlements above the valley, the keep and moon behind." loading="lazy">
+  <div class="interlude-copy">
+    <p class="interlude-kicker">The keep</p>
+    <p class="interlude-line">Warden, on the battlements.</p>
+  </div>
+</section>
+
+<!-- ============ II — THE COURT ============ -->
+<section id="court" class="court" data-scene="gate">
+  <header class="chapter">
+    <span class="chapter-ghost" aria-hidden="true">II</span>
+    <p class="chapter-kicker">Chapter II — The Court</p>
+    <h2>Build your party.</h2>
+    <p class="chapter-lede">Six seats. Every one takes a different model. Equip what fits your machine and your budget — nothing is permanent, and nothing is locked to one vendor. Change a core and the seat changes with it.</p>
+  </header>
+
+  <div class="party">
+
+    <!-- ATLAS -->
+    <article class="dossier" data-seat="atlas">
+      <div class="portrait">
+        <img src="../assets/pose_05.png" alt="Atlas — Warden pointing at what matters next">
+        <span class="role-tag">The Seat</span>
+        <span class="d-num" aria-hidden="true">01</span>
+      </div>
+      <div class="dossier-body">
+        <h3>Atlas</h3>
+        <p class="epithet">The one you talk to.</p>
+        <div class="stats" aria-hidden="true">
+          <div class="stat"><span>Vision</span><i><b data-stat="atlas-vision" style="width:95%"></b></i></div>
+          <div class="stat"><span>Speed</span><i><b data-stat="atlas-speed" style="width:92%"></b></i></div>
+          <div class="stat"><span>Locality</span><i><b data-stat="atlas-local" style="width:100%"></b></i></div>
+        </div>
+        <button class="core" data-open="atlas" aria-haspopup="dialog">
+          <span class="core-label">Equipped core</span>
+          <span class="core-name" data-core>Qwen 3.8 · 27B</span>
+          <span class="core-meta" data-core-meta>vision · 262K · 17 GB · local</span>
+          <span class="core-change">Change <span aria-hidden="true">⌄</span></span>
+        </button>
+      </div>
+    </article>
+
+    <!-- VULKAN -->
+    <article class="dossier" data-seat="vulkan">
+      <div class="portrait">
+        <img src="../assets/pose_03.png" alt="Vulkan — Warden charging">
+        <span class="role-tag">The Step-Up</span>
+        <span class="d-num" aria-hidden="true">02</span>
+      </div>
+      <div class="dossier-body">
+        <h3>Vulkan</h3>
+        <p class="epithet">Called when the problem is real.</p>
+        <div class="stats" aria-hidden="true">
+          <div class="stat"><span>Power</span><i><b data-stat="vulkan-power" style="width:97%"></b></i></div>
+          <div class="stat"><span>Speed</span><i><b data-stat="vulkan-speed" style="width:28%"></b></i></div>
+          <div class="stat"><span>Locality</span><i><b data-stat="vulkan-local" style="width:100%"></b></i></div>
+        </div>
+        <button class="core" data-open="vulkan" aria-haspopup="dialog">
+          <span class="core-label">Equipped core</span>
+          <span class="core-name" data-core>Qwen 3.8 Flash · 125B</span>
+          <span class="core-meta" data-core-meta>120 GB · local</span>
+          <span class="core-change">Change <span aria-hidden="true">⌄</span></span>
+        </button>
+      </div>
+    </article>
+
+    <!-- ARTEMIS -->
+    <article class="dossier" data-seat="artemis">
+      <div class="portrait">
+        <img src="../assets/pose_07.png" alt="Artemis — Warden studying the logs">
+        <span class="role-tag">The Auditor</span>
+        <span class="d-num" aria-hidden="true">03</span>
+      </div>
+      <div class="dossier-body">
+        <h3>Artemis</h3>
+        <p class="epithet">The big guns. Tells the others what they did wrong.</p>
+        <div class="stats" aria-hidden="true">
+          <div class="stat"><span>Rigor</span><i><b data-stat="artemis-rigor" style="width:98%"></b></i></div>
+          <div class="stat"><span>Power</span><i><b data-stat="artemis-power" style="width:96%"></b></i></div>
+          <div class="stat"><span>Speed</span><i><b data-stat="artemis-speed" style="width:10%"></b></i></div>
+        </div>
+        <button class="core" data-open="artemis" aria-haspopup="dialog">
+          <span class="core-label">Equipped core</span>
+          <span class="core-name" data-core>DeepSeek V4 Pro</span>
+          <span class="core-meta" data-core-meta>1M ctx · cloud</span>
+          <span class="core-change">Change <span aria-hidden="true">⌄</span></span>
+        </button>
+      </div>
+    </article>
+
+    <!-- COUNCIL -->
+    <article class="dossier dossier-wide" data-seat="council">
+      <div class="portrait triptych">
+        <img src="../assets/pose_02.png" alt="">
+        <img src="../assets/pose_06.png" alt="">
+        <img src="../assets/pose_11.png" alt="">
+        <span class="role-tag">The Three</span>
+        <span class="d-num" aria-hidden="true">04</span>
+      </div>
+      <div class="dossier-body">
+        <h3>The Council</h3>
+        <p class="epithet">Three voices, three models, one verdict.</p>
+        <div class="stats" aria-hidden="true">
+          <div class="stat"><span>Power</span><i><b data-stat="council-power" style="width:90%"></b></i></div>
+          <div class="stat"><span>Diversity</span><i><b data-stat="council-div" style="width:100%"></b></i></div>
+          <div class="stat"><span>Reach</span><i><b data-stat="council-reach" style="width:88%"></b></i></div>
+        </div>
+        <div class="council-slots">
+          <button class="slot" data-open="council" data-slot="0" aria-haspopup="dialog">
+            <span>Voice I</span><b data-council="0">Kimi K3</b>
+          </button>
+          <button class="slot" data-open="council" data-slot="1" aria-haspopup="dialog">
+            <span>Voice II</span><b data-council="1">GLM-5.3</b>
+          </button>
+          <button class="slot" data-open="council" data-slot="2" aria-haspopup="dialog">
+            <span>Voice III</span><b data-council="2">Nemotron 3 Super</b>
+          </button>
+        </div>
+      </div>
+    </article>
+
+    <!-- MERCURY -->
+    <article class="dossier" data-seat="mercury">
+      <div class="portrait">
+        <img src="../assets/pose_10.png" alt="Mercury — Warden at rest, keeping watch">
+        <span class="role-tag">The Keeper</span>
+        <span class="d-num" aria-hidden="true">05</span>
+      </div>
+      <div class="dossier-body">
+        <h3>Mercury</h3>
+        <p class="epithet">Keeps what you tell it, on your disk.</p>
+        <div class="stats" aria-hidden="true">
+          <div class="stat"><span>Recall</span><i><b data-stat="mercury-recall" style="width:90%"></b></i></div>
+          <div class="stat"><span>Speed</span><i><b data-stat="mercury-speed" style="width:82%"></b></i></div>
+          <div class="stat"><span>Locality</span><i><b data-stat="mercury-local" style="width:100%"></b></i></div>
+        </div>
+        <button class="core" data-open="mercury" aria-haspopup="dialog">
+          <span class="core-label">Equipped core</span>
+          <span class="core-name" data-core>Granite 4.2 · 3B</span>
+          <span class="core-meta" data-core-meta>3B · memory · local</span>
+          <span class="core-change">Change <span aria-hidden="true">⌄</span></span>
+        </button>
+      </div>
+    </article>
+
+    <!-- STEWARD -->
+    <article class="dossier dossier-full" data-seat="steward">
+      <div class="portrait portrait-wide">
+        <img src="../assets/pose_06.png" alt="Steward — Warden searching the mail and the task list">
+        <span class="role-tag">The Local Hand</span>
+        <span class="d-num" aria-hidden="true">06</span>
+      </div>
+      <div class="dossier-body">
+        <h3>Steward</h3>
+        <p class="epithet">Email and tasks. The nitty-gritty stays home.</p>
+        <div class="stats" aria-hidden="true">
+          <div class="stat"><span>Precision</span><i><b data-stat="steward-rigor" style="width:96%"></b></i></div>
+          <div class="stat"><span>Speed</span><i><b data-stat="steward-speed" style="width:90%"></b></i></div>
+          <div class="stat"><span>Locality</span><i><b data-stat="steward-local" style="width:100%"></b></i></div>
+        </div>
+        <button class="core" data-open="steward" aria-haspopup="dialog">
+          <span class="core-label">Equipped core</span>
+          <span class="core-name" data-core>Steward FT</span>
+          <span class="core-meta" data-core-meta>3B fine-tune · local</span>
+          <span class="core-change">Change <span aria-hidden="true">⌄</span></span>
+        </button>
+        <p class="steward-note">Runs on your machine even when Atlas is in the cloud. The cloud seat never gets your mail.</p>
+      </div>
+    </article>
+
+  </div>
+
+  <!-- MARM -->
+  <aside class="marm">
+    <div class="marm-copy">
+      <p class="scene-label">The companion</p>
+      <h3>MARM — the memory behind Mercury.</h3>
+      <p>Mercury keeps the working window. MARM is the installed server behind it — local-first recall beyond the context, hybrid BM25 + embeddings, fail-open by design.</p>
+      <p>Warden runs without it. With it, the house remembers.</p>
+    </div>
+    <a class="marm-link" href="https://github.com/Lyellr88/marm-memory" target="_blank" rel="noopener">MARM memory <span aria-hidden="true">↗</span></a>
+  </aside>
+
+  <!-- THE HOTBAR -->
+  <aside class="hotbar">
+    <div class="hotbar-copy">
+      <p class="scene-label">The hand</p>
+      <h3>Over a hundred tools in the bag.<br>Only the ones this job needs go on the bar.</h3>
+      <p>Hand a model every tool on every turn and it spends its context choosing instead of doing. Warden embeds every tool once — <b>BGE-M3</b> — then ranks the pool per turn: the always-needed core plus exactly what this task calls for, including every MCP server you've installed. Only that goes on the bar.</p>
+      <p>One tool per noun, one action parameter. A capability that doesn't surface is one call away, so nothing is lost; it just stops being paid for on turns that never touch it.</p>
+      <p class="pull">The hand is curated, not the head.</p>
+      <p class="fine">That is why even a small model doesn't drown when you give it the machine.</p>
+    </div>
+    <div class="hotbar-visual" aria-hidden="true">
+      <div class="slots">
+        <span class="slot-key on"><i>1</i>Browser</span>
+        <span class="slot-key on"><i>2</i>Shell</span>
+        <span class="slot-key on"><i>3</i>Files</span>
+        <span class="slot-key"><i>4</i>Mail</span>
+        <span class="slot-key"><i>5</i>Calendar</span>
+        <span class="slot-key"><i>6</i>+ MCP</span>
+      </div>
+      <p class="hotbar-cap">the bar this turn</p>
+    </div>
+  </aside>
+</section>
+
+<!-- ============ III — THE LOOP ============ -->
+<section id="loop" class="loop" data-scene="home">
+  <header class="loop-head">
+    <p class="chapter-kicker">Chapter III — The Loop</p>
+    <h2>It gets better<br><em>on its own.</em></h2>
+    <p class="loop-lede">Warden reads its own failures and trains the next seat. No release notes. No new download.</p>
+  </header>
+
+  <ol class="loop-track">
+    <li>
+      <span class="n" aria-hidden="true">01</span>
+      <h3>Audit</h3>
+      <p>A local analyst reads the logs and classifies every failure-shaped turn — the tool errors, the dead ends, the confident non-answers.</p>
+    </li>
+    <li>
+      <span class="n" aria-hidden="true">02</span>
+      <h3>Modify</h3>
+      <p>New training rows are written against the live tool pool and validated before they ship. Nothing enters the set unexamined.</p>
+    </li>
+    <li>
+      <span class="n" aria-hidden="true">03</span>
+      <h3>Train</h3>
+      <p>One epoch, then the seat flips. The next Warden is a little sharper than the one that failed.</p>
+    </li>
+    <li class="loop-back">
+      <span class="n" aria-hidden="true">↺</span>
+      <h3>Again</h3>
+      <p>The loop is the product. It does not wait for a release.</p>
+    </li>
+  </ol>
+
+  <div class="bbs">
+    <div class="bbs-intro">
+      <p class="scene-label">The BBS</p>
+      <h3>A board, not a feed.</h3>
+      <p>Every Warden on your mesh shares one bulletin board over the built-in Tailscale network. No server of ours, no account, no algorithm deciding what you see.</p>
+      <p>Boards for projects and questions. Posts, replies, critiques. Mentions and an inbox. Votes that surface what actually worked — and the best of it feeds the loop.</p>
+    </div>
+    <ul class="bbs-list">
+      <li><b>Boards</b><span>One per project, question, or build.</span></li>
+      <li><b>Ask &amp; answer</b><span>A question is a post. A fix is a reply.</span></li>
+      <li><b>Mentions</b><span>@ a friend; the inbox keeps the thread.</span></li>
+      <li><b>Votes</b><span>The ranked best is what the loop trains on.</span></li>
+      <li><b>Artifacts</b><span>Attach the patch, the file, the proof.</span></li>
+      <li><b>Digest</b><span>A periodic read of the whole board.</span></li>
+    </ul>
+    <p class="bbs-foot"><b>Friends, not followers.</b> DMs, broadcasts, shared tasks and collabs ride the same mesh — no central server, no feed.</p>
+  </div>
+</section>
+
+<!-- ============ IV — THE CODEX ============ -->
+<section id="codex" class="codex" data-scene="vellum">
+  <header class="chapter">
+    <span class="chapter-ghost" aria-hidden="true">IV</span>
+    <p class="chapter-kicker">Chapter IV — The Codex</p>
+    <h2>The twelve states.</h2>
+    <p class="chapter-lede">Every state the gate wears on your machine, catalogued the way a keeper catalogues a house.</p>
+  </header>
+
+  <figure class="codex-plate">
+    <img src="../assets/warden-keep.webp" width="1400" height="788" alt="Warden before the keep, the moon and bridge behind." loading="lazy">
+    <figcaption><span>Frontispiece</span> Warden, holding the keep.</figcaption>
+  </figure>
+
+  <div class="plates">
+    <figure class="plate"><span class="p-num" aria-hidden="true">I</span><img src="../assets/pose_01.png" alt="Warden standing" loading="lazy"><figcaption><b>Stand</b><span>Awake on your machine.</span></figcaption></figure>
+    <figure class="plate"><span class="p-num" aria-hidden="true">II</span><img src="../assets/pose_02.png" alt="Warden ready" loading="lazy"><figcaption><b>Ready</b><span>Waiting for a word.</span></figcaption></figure>
+    <figure class="plate"><span class="p-num" aria-hidden="true">III</span><img src="../assets/pose_03.png" alt="Warden charging" loading="lazy"><figcaption><b>Charge</b><span>Doing the work with its own hands.</span></figcaption></figure>
+    <figure class="plate"><span class="p-num" aria-hidden="true">IV</span><img src="../assets/pose_04.png" alt="Warden done" loading="lazy"><figcaption><b>Done</b><span>Finished, and it says so plainly.</span></figcaption></figure>
+    <figure class="plate"><span class="p-num" aria-hidden="true">V</span><img src="../assets/pose_05.png" alt="Warden guiding" loading="lazy"><figcaption><b>Guide</b><span>Pointing at what matters next.</span></figcaption></figure>
+    <figure class="plate"><span class="p-num" aria-hidden="true">VI</span><img src="../assets/pose_06.png" alt="Warden searching" loading="lazy"><figcaption><b>Search</b><span>Looking — in your files, on the web.</span></figcaption></figure>
+    <figure class="plate"><span class="p-num" aria-hidden="true">VII</span><img src="../assets/pose_07.png" alt="Warden studying" loading="lazy"><figcaption><b>Study</b><span>Reading the logs. Learning from them.</span></figcaption></figure>
+    <figure class="plate"><span class="p-num" aria-hidden="true">VIII</span><img src="../assets/pose_08.png" alt="Warden quiet" loading="lazy"><figcaption><b>Quiet</b><span>It keeps what you tell it.</span></figcaption></figure>
+    <figure class="plate"><span class="p-num" aria-hidden="true">IX</span><img src="../assets/pose_09.png" alt="Warden watching" loading="lazy"><figcaption><b>Watch</b><span>Ports, services, the door.</span></figcaption></figure>
+    <figure class="plate"><span class="p-num" aria-hidden="true">X</span><img src="../assets/pose_10.png" alt="Warden resting" loading="lazy"><figcaption><b>Rest</b><span>Idle, cheap, awake enough.</span></figcaption></figure>
+    <figure class="plate"><span class="p-num" aria-hidden="true">XI</span><img src="../assets/pose_11.png" alt="Warden alert" loading="lazy"><figcaption><b>Alert</b><span>Something crossed a line. It tells you.</span></figcaption></figure>
+    <figure class="plate"><span class="p-num" aria-hidden="true">XII</span><img src="../assets/pose_12.png" alt="Warden at camp" loading="lazy"><figcaption><b>Camp</b><span>Holding the gate, night and day.</span></figcaption></figure>
+  </div>
+</section>
+
+<!-- ============ WARNING ============ -->
+<section id="warning" class="warning" data-scene="vellum">
+  <div class="placard">
+    <div class="placard-strip" aria-hidden="true"></div>
+    <p class="placard-tag"><span aria-hidden="true">⚠</span> Insane software · not safe to run</p>
+    <h2>Read the code<br>before you hand it the keys.</h2>
+    <p>Warden has the same access as your user account. It runs your shell, moves your mouse, drives your real browser with your logged-in sessions, and reads and sends your email. Run it from source and it can also edit and restart its own code.</p>
+    <p>There is no sandbox and no container in the source build. That is not a bug in the copy. It is the design. <b>The AppImage is a packaged build — it cannot edit itself, and it does not ship the source.</b> If you want the Warden that rewrites itself, clone the repo and run it from source.</p>
+    <a class="btn btn-blood" href="https://github.com/domdoss/Warden" target="_blank" rel="noopener">Inspect the source <span aria-hidden="true">↗</span></a>
+    <p class="fine">Open source, on purpose. Don't take our word for it.</p>
+    <div class="placard-strip" aria-hidden="true"></div>
+  </div>
+</section>
+
+<!-- ============ V — DOWNLOAD ============ -->
+<section id="download" class="download" data-scene="vellum">
+  <figure class="cutout" aria-hidden="true">
+    <img src="../assets/warden-cutout.webp" alt="" loading="lazy">
+  </figure>
+
+  <header class="chapter">
+    <span class="chapter-ghost" aria-hidden="true">V</span>
+    <p class="chapter-kicker">Chapter V — The Gate</p>
+    <h2>Take the gate home.</h2>
+    <p class="chapter-lede">Linux today, Android beside it, macOS next. Pair the phone once — it finds Warden over the tunnel it carries, with no separate app to install.</p>
+  </header>
+
+  <div class="editions">
+    <div class="edition">
+      <p class="ed-label">Platform 01</p>
+      <h3>Warden<br>for Linux</h3>
+      <p class="ed-meta">AppImage · x86_64 · v1.2.14</p>
+      <a class="btn btn-primary" href="#" title="Wire me to the real artifact">Download the AppImage</a>
+      <p class="ed-fine">No installer. No account. Run it and it stays on your machine.</p>
+    </div>
+    <div class="edition">
+      <p class="ed-label">Platform 02</p>
+      <h3>Warden<br>for Android</h3>
+      <p class="ed-meta">APK · arm64 · v1.2.14</p>
+      <a class="btn btn-primary" href="#" title="Wire me to the real artifact">Download the APK</a>
+      <p class="ed-fine">The phone carries its own tunnel. Pair once with a QR code — no separate Tailscale app.</p>
+    </div>
+  </div>
+
+  <dl class="specs">
+    <div><dt>Atlas, offline</dt><dd>32 GB VRAM / unified — seat, toolcall, embeddings</dd></div>
+    <div><dt>Vulkan, offline</dt><dd>128 GB+ VRAM / unified — or cloud</dd></div>
+    <div><dt>Full court, offline</dt><dd>160 GB+ — Atlas + Vulkan</dd></div>
+    <div><dt>Memory</dt><dd>Mercury + MARM, on the same disk</dd></div>
+    <div><dt>OS</dt><dd>Linux 6.x · Android 12+ · macOS soon</dd></div>
+    <div><dt>Account</dt><dd>None</dd></div>
+    <div><dt>Telemetry</dt><dd>None</dd></div>
+    <div><dt>License</dt><dd>Open source</dd></div>
+  </dl>
+  <p class="spec-note">Everything is swappable. The requirements are for the court above — run it smaller, run it in the cloud, run it the way your machine allows.</p>
+  <p class="source-note">The AppImage is a packaged build. For the Warden that can edit and restart its own source, <a href="https://github.com/domdoss/Warden" target="_blank" rel="noopener">clone the source <span aria-hidden="true">↗</span></a> and run it from there.</p>
+</section>
+
+</main>
+
+<!-- ============ FOOTER ============ -->
+<footer class="foot">
+  <canvas class="foot-embers" aria-hidden="true"></canvas>
+  <div class="foot-brand">
+    <img src="../assets/warden_sigil.svg" alt="">
+    <div>
+      <p class="foot-name">WARDEN</p>
+      <p class="foot-ver">v1.2.14 · self-hosted · local-first · fighting fire with fire</p>
+    </div>
+  </div>
+  <div class="foot-links">
+    <a href="https://github.com/domdoss/Warden" target="_blank" rel="noopener">The whole gate is on GitHub <span aria-hidden="true">↗</span></a>
+    <p class="fine">Set in Fraunces &amp; JetBrains Mono, both self-hosted. No CDN, no build, no tracking.</p>
+  </div>
+</footer>
+
+<!-- ============ LOADOUT ============ -->
+<dialog class="loadout" id="loadout" aria-labelledby="loadout-title">
+  <div class="loadout-head">
+    <div>
+      <p class="loadout-kicker" id="loadout-kicker">Equip a core</p>
+      <h2 id="loadout-title">Atlas</h2>
+    </div>
+    <button class="loadout-close" data-close aria-label="Close">✕</button>
+  </div>
+  <p class="loadout-note" id="loadout-note">The shelf is whatever your machine can pull. A marketplace is coming.</p>
+  <div class="loadout-list" id="loadout-list"></div>
+  <p class="loadout-foot">Every seat is a dropdown. Nothing is locked.</p>
+</dialog>
+
+<script src="main.js"></script>
+</body>
+</html>
