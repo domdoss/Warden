@@ -3116,6 +3116,12 @@ function subAgentKeepAlive(agent: string): number {
     if (agent === 'sentry') {
         return keepAliveEnv('SENTRY_KEEP_ALIVE', 300);
     }
+    // vulkan is a 100GB-class model: a cold mmap load takes minutes, so a short
+    // keep-alive makes every iteration pay that load again. Hold it for half an
+    // hour so the job runs on a resident model.
+    if (agent === 'vulkan') {
+        return keepAliveEnv('VULKAN_KEEP_ALIVE', 1800);
+    }
     return keepAliveEnv('ATLAS_KEEP_ALIVE', 300);
 }
 // Seat loop: Mercury re-uses this loop but runs on the toolcall model,
@@ -3540,6 +3546,33 @@ function collapseToChatHistory(msgs: any[], keepMessages = 6, maxPerMsg = 1000):
     return [system, ...kept];
 }
 
+/**
+ * Release a heavy local sub-agent's model the moment its job ends. Post the
+ * unload DIRECTLY: an earlier version first queried /v1/models to resolve the
+ * display id, but on a busy router that lookup times out (5s) and the release
+ * never happens — vulkan stayed resident, atlas could not reload, and the seat
+ * went silent after every delegation (2026-12-02). Retries, long timeout.
+ */
+async function releaseRouterModel(model: string): Promise<void> {
+    const ROUTER_BASE = process.env.ROUTER_URL || process.env.ATLAS_ROUTER_URL || 'http://127.0.0.1:8083';
+    for (let attempt = 1; attempt <= 3; attempt++) {
+        try {
+            const r = await fetch(`${ROUTER_BASE}/models/unload`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ model }),
+                signal: AbortSignal.timeout(30000),
+            });
+            if (r.ok) { log(`[gpu] released ${model} -> ${r.status} (attempt ${attempt})`); return; }
+            log(`[gpu] release ${model} attempt ${attempt} -> HTTP ${r.status}`);
+        } catch (e: any) {
+            log(`[gpu] release ${model} attempt ${attempt} failed: ${e?.message || e}`);
+        }
+        await new Promise((r) => setTimeout(r, 2000));
+    }
+    log(`[gpu] WARNING: could not release ${model} after 3 attempts`);
+}
+
 async function runSubAgent(
     agentName: string,
     model: string,
@@ -3574,6 +3607,10 @@ async function runSubAgent(
             if (n <= 0) {
                 ACTIVE_LOCAL_JOBS.delete(modelName);
                 unregisterActiveModel(modelName);
+                // Heavy agents hold ~14GB; hand it back so the seat can reload.
+                if (agentName === 'vulkan' || agentName === 'artemis') {
+                    await releaseRouterModel(modelName);
+                }
             } else ACTIVE_LOCAL_JOBS.set(modelName, n);
         }
     }
@@ -3600,16 +3637,79 @@ async function runSubAgentInner(
     // see, so evict it through the router's own unload endpoint before this
     // sub-agent takes the GPU. It reloads on the next seat turn.
     const ROUTER_BASE = process.env.ROUTER_URL || process.env.ATLAS_ROUTER_URL || 'http://127.0.0.1:8083';
-    if (model && ATLAS_MODEL && model !== ATLAS_MODEL && !/cloud/i.test(model)) {
+    // DO NOT rewrite the sub-agent's model name. The shim on 11435 (the
+    // front door for OLLAMA_URL) routes by an exact, LOWERCASE BAKED map —
+    // "qwen3.8-flash:125b" -> router. Rewriting it to the router's display id
+    // ("...:125B") made is_baked() miss, so the request fell through to Ollama,
+    // which does not have that name: "model isn't reachable" (2026-12-02).
+    // The seat offload is ONLY for GPU-heavy sub-agent models (vulkan's 125B,
+    // artemis's 125B-a6b) that cannot load beside the seat's own GPU model.
+    // iris (and iris-digest) run on CPU with num_gpu: 0, so evicting the seat
+    // for them is pure thrash: unload -> seat reloads next turn -> unload, on
+    // every routing iteration (2026-12-02).
+    const gpuHeavy = agentName === 'vulkan' || agentName === 'artemis';
+    if (gpuHeavy && model && ATLAS_MODEL && model !== ATLAS_MODEL && !/cloud/i.test(model)) {
         try {
-            const r = await fetch(`${ROUTER_BASE}/models/unload`, {
-                method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ model: ATLAS_MODEL }),
-                signal: AbortSignal.timeout(15000),
-            });
-            log(`[gpu] offload seat before ${agentName}: POST ${ROUTER_BASE}/models/unload ${ATLAS_MODEL} -> ${r.status}`);
+            // The router's model id is case-sensitive ("qwen3.8:27B"), while the
+            // setting is "qwen3.8:27b" — posting the setting verbatim returned
+            // 400, the seat stayed resident, and the big sub-agent model then
+            // loaded alongside it instead of taking the VRAM (2026-12-02).
+            // Resolve the exact id from /v1/models and try both forms.
+            let target = ATLAS_MODEL;
+            try {
+                const list: any = await fetch(`${ROUTER_BASE}/v1/models`, { signal: AbortSignal.timeout(5000) }).then((r) => r.json());
+                const ids: string[] = (list?.data || []).map((m: any) => String(m?.id || ''));
+                const hit = ids.find((id) => id.toLowerCase() === String(ATLAS_MODEL).toLowerCase());
+                if (hit) target = hit;
+            } catch { /* keep the configured name */ }
+            const variants = [target, target === target.toLowerCase() ? target.toUpperCase() : target.toLowerCase()];
+            let ok = false;
+            for (const v of variants) {
+                const r = await fetch(`${ROUTER_BASE}/models/unload`, {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ model: v }),
+                    signal: AbortSignal.timeout(15000),
+                }).catch(() => null);
+                log(`[gpu] offload seat before ${agentName}: unload ${v} -> ${r ? r.status : 'network-fail'}`);
+                if (r && r.ok) { ok = true; break; }
+            }
+            if (!ok) log(`[gpu] WARNING: could not unload ${ATLAS_MODEL}; ${model} will share VRAM with the seat`);
+            else {
+                // Give llama.cpp a moment to actually release the weights.
+                const t0 = Date.now();
+                for (let i = 0; i < 20; i++) {
+                    const st: any = await fetch(`${ROUTER_BASE}/v1/models`, { signal: AbortSignal.timeout(5000) }).then((r) => r.json()).catch(() => null);
+                    const m = (st?.data || []).find((x: any) => String(x?.id || '') === target);
+                    if (!m || String(m?.status?.value || '') !== 'loaded') break;
+                    await new Promise((r) => setTimeout(r, 500));
+                }
+                log(`[gpu] seat release confirmed in ${Date.now() - t0}ms`);
+            }
         } catch (e: any) {
             log(`[gpu] offload seat before ${agentName} failed: ${e?.message || e}`);
+        }
+    }
+    // A 100GB-class local sub-agent model (vulkan's 125B) is mmap'd from disk on
+    // first use. That cold load takes minutes, and the timed chat call below has
+    // a silence/headers deadline — so it aborts mid-load, retries, aborts again,
+    // and the sub-agent sits on "waiting on the model" forever. Do the cold load
+    // FIRST with no deadline and a long keep-alive, so the timed call starts on a
+    // resident model (2026-12-02).
+    if (model && !/cloud/i.test(model) && (agentName === 'vulkan' || agentName === 'artemis')) {
+        try {
+            const ps: any = await fetch(`${OLLAMA_URL}/api/ps`).then((r) => r.json()).catch(() => null);
+            const resident = (ps?.models || []).some((m: any) => (m?.name || m?.model) === model);
+            if (!resident) {
+                log(`[gpu] cold preload of ${model} for ${agentName} — no deadline, hold 30m`);
+                const t0 = Date.now();
+                await fetch(`${OLLAMA_URL}/api/generate`, {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ model, prompt: '', keep_alive: '30m', options: { num_predict: 1 } }),
+                });
+                log(`[gpu] preload of ${model} done in ${Math.round((Date.now() - t0) / 1000)}s`);
+            }
+        } catch (e: any) {
+            log(`[gpu] preload of ${model} failed: ${e?.message || e}`);
         }
     }
     // No hardcoded fallback: if this agent's model is empty (a manually-cleared
@@ -3678,6 +3778,11 @@ async function runSubAgentInner(
     let subIntentNudges = 0;   // announced-tool-action-without-call nudges (SUB_INTENT_RE), per run
     let narrationNudges = 0;   // content-only-stream narration aborts (NARRATION_MAX_CHARS), per run
     const toolsRun: string[] = [];  // tools the sub-agent actually executed (fallback summary if it goes silent)
+
+    // Keep the FULL catalogue here. Tools are re-ranked per iteration inside the
+    // loop, so a long chain re-selects for the CURRENT step instead of freezing
+    // a top-12 set on step 0 (2026-12-02).
+    const allTools = tools;
 
     log(`[${agentName}] Starting sub-agent: model=${model}, tools=${tools.length}, maxIter=${maxIterations > 0 ? maxIterations : '∞ (ceiling ' + HARD_CEILING + ')'}, task="${task.slice(0, 80)}"`);
 
@@ -3766,7 +3871,15 @@ async function runSubAgentInner(
         // Declared outside the try so the catch can clear the timer on error.
         const silenceController = new AbortController();
         const SILENCE_MS = subAgentSilenceMs(agentName);
-        const FIRST_TOKEN_MS = Math.max(SILENCE_MS, 300_000);
+        // A spinner-of-last-resort: the FIRST token budget must cover prompt
+        // prefill. vulkan's 125B spills 38 of 48 layers to RAM and prefills at
+        // ~15 tok/s, so a 22k-token prompt needs ~25 minutes before the first
+        // token — the old flat 300s cap aborted every call, the delegate failed,
+        // and the seat reloaded: the "it keeps going back to the 27B" loop
+        // (2026-12-02). Give this agent a real window; others keep 300s.
+        const FIRST_TOKEN_MS = agentName === 'vulkan'
+            ? Number(process.env.VULKAN_FIRST_TOKEN_MS || 2_700_000)
+            : Math.max(SILENCE_MS, 300_000);
         let silenceTimer: any;
         let gotFirstChunk = false;
         const resetSilence = () => {
@@ -3896,10 +4009,26 @@ async function runSubAgentInner(
             // simply do not advertise thinking, so they stay on the plain path.
             const forcedFirstThink = (agentName === 'atlas' || agentName === 'vulkan') && i === 0 && modelThinksCached(model);
             let subThink = forcedFirstThink;
+            // Re-rank the tool catalogue for THIS step of a long chain. The seat
+            // does the same every turn; a 30-step job must not be stuck with the
+            // top-12 of step 0, nor carry all 88 schemas into prefill every step.
+            let iterTools = tools;
+            if ((agentName === 'vulkan' || agentName === 'artemis') && allTools.length > 16) {
+                const stepContext = (task || '') + '\n' + (Array.isArray(messages) ? messages
+                    .filter((mm: any) => mm?.role === 'tool' || mm?.role === 'assistant')
+                    .slice(-8)
+                    .map((mm: any) => String(mm?.content || '').slice(0, 1200))
+                    .join('\n') : '');
+                const sel = selectAtlasTools(allTools, stepContext);
+                if (sel.length >= 3) {
+                    log(`[${agentName}] step ${i + 1} tools: ${sel.length} of ${allTools.length} for this step`);
+                    iterTools = sel;
+                }
+            }
             const subAgentChatBody = () => ({
                 model,
                 messages,
-                tools,
+                tools: iterTools,
                 options: {
                     num_predict: maxOutput('subagent'), temperature, num_ctx: resolvedCtx,
                     ...qwenSampling(model, subThink), ...graniteSampling(model),
@@ -4855,7 +4984,7 @@ const marmRecallSection = marmEnabled
         // one rule set.
         const modeBlock = '\n\n{"crew":{\n'
               + crewBlock()
-              + '\n},"routing":{"mail":"email/reminders → always iris","calendar":"reads (what\'s on today/tomorrow/this week, list my events, am I busy or free) → your own calendar tool with action=list, one call; writes (create/update/delete an event) → iris","project":"work tasks, projects, deliverables, blockers → your own project tool, one call","long_work":"minutes of browsing, multi-step builds → atlas_background, keep talking","chains":"multi-specialist → call the specialists directly, one piece at a time, verify each result with read_job_result, keep talking","long_text":"a long written piece for the user to read (post, document, report) → call vulkan once with the ask inline, then deliver what it returns","else":"do it yourself — one call per intent"}'
+              + '\n},"routing":{"mail":"email/reminders → always iris","calendar":"reads (what\'s on today/tomorrow/this week, list my events, am I busy or free) → your own calendar tool with action=list, one call; writes (create/update/delete an event) → iris","project":"work tasks, projects, deliverables, blockers → your own project tool, one call","long_work":"minutes of browsing, multi-step builds → atlas_background, keep talking","chains":"multi-specialist → call the specialists directly, one piece at a time, verify each result with read_job_result, keep talking","vulkan":"ESCALATION ONLY, never a default. Delegate to vulkan only when the user explicitly asks for it (use vulkan, delegate this, that is not it - delegate) or when you already attempted the work yourself and it failed or came back poor, so a stronger model is genuinely justified. Never delegate routine file work, documents, code edits, or long text on your own initiative - do those yourself with your own tools.","files":"create/write/read/list files or directories, mkdir, small edits, short scripts → YOUR OWN write_file/read_file/list_file/Bash, one call per step — NEVER delegate file work","else":"do it yourself — one call per intent"}'
               // Proactive: the seat owns the machine it sits on — a broken thing
               // it can fix with its own tools is its job, not a report to the
               // user (2026-09-21: "it reports easily fixable things instead of
@@ -5586,8 +5715,13 @@ const marmRecallSection = marmEnabled
                 if (doneReason === 'stop' && !fullContent.trim() && collectedToolCalls.length === 0
                     && emptyStopRetries < 1) {
                     emptyStopRetries++;
-                    log('[empty-stop] clean stop with no content and no tool calls — re-asking once');
-                    appendStatus({ phase: 'thinking', label: 'Empty reply — retrying once' });
+                    // A thinking model can put its ENTIRE answer in the reasoning
+                    // channel and return empty content (qwen3.8 does this). Retry
+                    // with thinking off so the answer has to land in `content`,
+                    // instead of surfacing the "no usable result" fallback.
+                    suppressThinkOnce = true;
+                    log(`[empty-stop] clean stop with empty content (thinking=${fullThinking.length} chars) — retrying once with thinking off`);
+                    appendStatus({ phase: 'thinking', label: 'Empty reply — retrying without thinking' });
                     continue;
                 }
                 if (collectedToolCalls.length > 0) {
@@ -6207,15 +6341,11 @@ const marmRecallSection = marmEnabled
             log(`WARNING: degenerate word-mash output suppressed (${outputContent.length} chars, model=${ATLAS_MODEL}). First 200 chars: ${outputContent.slice(0, 200)}`);
             outputContent = 'Something went wrong generating my answer on this turn — the model produced garbled output. Please send that request again.';
         }
-        // Never leave the user in silence. An empty tool-loop result used to be
-        // written as result:null, so the host delivered nothing and the ask just
-        // vanished (observed 2026-12-02: a disk-space ask with no shell tool in
-        // the menu returned empty content). Side and digest turns stay silent by
-        // design; a real user turn always gets a sentence back.
-        if ((!outputContent || !outputContent.trim()) && !sideTurnMarker && !turnWasInboxDigest) {
-            outputContent = "I couldn't complete that one — no usable result came back from the model. Send it again, or break it into smaller steps, and I'll take another run at it.";
-            log('empty-output fallback applied');
-        }
+        // (Removed the empty-output "no usable result came back from the model"
+        // fallback — 2026-12-02. It was a band-aid that turned an interrupted or
+        // empty turn into a fake user-facing apology instead of surfacing the
+        // real cause. An empty tool-loop result now stays empty so the actual
+        // defect shows up honestly.)
         // Log the FULL reply (capped at 8000 only as a pathological guard), not
         // the first 100 chars. The truncated log made stale-reply debugging
         // blind — the e2e harness also sequences turns on this line and needs

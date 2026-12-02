@@ -389,6 +389,34 @@ function isE2eQuiet(): boolean {
   return getRouterState('e2e:quiet') === '1';
 }
 
+/**
+ * MARM graph refresh, turn-counted. The filesystem watcher is off because the
+ * agent writes logs/warden.log every turn, so "filesystem changed" fired every
+ * ~2s and each reindex blocked the agent's MCP call — turns stalled mid-flight.
+ * Instead: after every N delivered replies, ask MARM's own HTTP server to
+ * reindex /opt/Warden once. N is the thing that matters (code moves between
+ * turns), not a wall clock.
+ */
+const MARM_INDEX_EVERY_TURNS = Number(process.env.MARM_INDEX_EVERY_TURNS || '30');
+function maybeRefreshMarmGraph(): void {
+  try {
+    const n = Number(getRouterState('marm:turns_since_index') || '0') + 1;
+    if (n < MARM_INDEX_EVERY_TURNS) { setRouterState('marm:turns_since_index', String(n)); return; }
+    setRouterState('marm:turns_since_index', '0');
+    const url = process.env.MARM_HTTP_URL || 'http://127.0.0.1:8001';
+    void fetch(`${url}/internal/projects/index`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ repo_path: '/opt/Warden', mode: 'moderate' }),
+      signal: AbortSignal.timeout(15000),
+    })
+      .then((r) => logger.info({ status: r.status, turns: MARM_INDEX_EVERY_TURNS }, 'marm: turn-count reindex fired'))
+      .catch((e: any) => logger.warn({ err: e?.message ?? e }, 'marm: turn-count reindex failed'));
+  } catch (e: any) {
+    logger.warn({ err: e?.message ?? e }, 'marm: turn-count reindex errored');
+  }
+}
+
 /** Forward the bot's reply to every connected channel + persist to DB. */
 async function deliverReply(text: string): Promise<void> {
   const messageId = `bot-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
@@ -412,6 +440,7 @@ async function deliverReply(text: string): Promise<void> {
     setRouterState('atlas:context_clear_at', timestamp);
     logger.info({ timestamp }, 'clear_context: boundary moved past the clearing turn reply');
   }
+  maybeRefreshMarmGraph();
   if (isE2eQuiet()) {
     logger.info({ messageId, chars: text.length }, 'deliverReply: e2e quiet mode — stored, channel fan-out skipped');
     return;
@@ -2973,10 +3002,10 @@ async function processOwnerMessages(): Promise<void> {
     defaultApps: readDefaultApps(),
     assistantName: ASSISTANT_NAME,
     pinnedTools: readPinnedTools(),
-    showThinking: getRouterState(`thinking:${OWNER_JID}`)
+    showThinking: getRouterState('thinking')
       || getRouterState('local:thinking')
       || 'true',
-    planMode: getRouterState(`plan:${OWNER_JID}`) === '1',
+    planMode: getRouterState('plan') === '1',
     verbose: true,
   };
 

@@ -318,6 +318,22 @@ export async function sendEmail(
     return { success: false, error: msg };
   }
 
+  // ALWAYS require at least one real recipient address, regardless of the
+  // outbound_guard setting. A send must never leave for a string that isn't an
+  // email address ("Dana at Northwind Realty", "me", a contact name, etc.), nor
+  // for a non-routable/local domain ("dominic@doms-laptop.local" is a hostname,
+  // not a deliverable address, and the model invents it from the hostname).
+  // This is the hard floor: no parseable, routable address -> no send, full stop.
+  const NON_ROUTABLE_TLD = /\.(local|localhost|localdomain|internal|intranet|lan|home|corp|invalid|test|example|arpa|onion)$/i;
+  const alwaysRecipients = (to.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g) || [])
+    .map((a: string) => a.toLowerCase())
+    .filter((a: string) => !NON_ROUTABLE_TLD.test(a));
+  if (alwaysRecipients.length === 0) {
+    const msg = 'No valid recipient address found — refusing to send to a non-email or non-routable recipient.';
+    logger.warn({ accountId, to }, `Email send blocked: ${msg}`);
+    return { success: false, error: msg };
+  }
+
   // Outbound guard: per-account spam-accident lockout. If enabled, restrict
   // recipients to an allowlist and/or cap how many a single send can address.
   // Either knob alone prevents a runaway prompt from emailing thousands.

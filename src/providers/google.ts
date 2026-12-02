@@ -395,17 +395,41 @@ export class GoogleProvider implements OAuthProvider {
 
   // ── Private helpers ───────────────────────────────────────────────
 
-  private async fetchUserEmail(accessToken: string): Promise<string> {
-    const res = await fetch(
-      'https://www.googleapis.com/oauth2/v2/userinfo',
-      { headers: { Authorization: `Bearer ${accessToken}` } },
-    );
-    if (!res.ok) {
-      logger.warn('Failed to fetch Google user email, returning empty');
+  async fetchUserEmail(accessToken: string): Promise<string> {
+    // The granted scopes are calendar + gmail.readonly + gmail.send — NOT
+    // userinfo/email. oauth2/v2/userinfo therefore returns 403/empty even with
+    // a perfectly valid token, which is why the account address never persisted
+    // and the agent invented one (dominic@doms-laptop.local). Gmail's own
+    // profile endpoint uses the gmail scope we DO have and returns the address.
+    // Try Gmail first, then fall back to userinfo for tokens that carry it.
+    try {
+      const prof = await fetch(`${GMAIL_BASE}/profile`, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+      if (prof.ok) {
+        const d = (await prof.json()) as { emailAddress?: string };
+        if (d.emailAddress) return d.emailAddress;
+      } else {
+        logger.warn({ status: prof.status }, 'Gmail profile returned no emailAddress');
+      }
+    } catch (err) {
+      logger.warn({ err }, 'Gmail profile request failed');
+    }
+    try {
+      const res = await fetch(
+        'https://www.googleapis.com/oauth2/v2/userinfo',
+        { headers: { Authorization: `Bearer ${accessToken}` } },
+      );
+      if (!res.ok) {
+        logger.warn({ status: res.status }, 'Failed to fetch Google user email (userinfo), returning empty');
+        return '';
+      }
+      const data = (await res.json()) as { email?: string };
+      return data.email ?? '';
+    } catch (err) {
+      logger.warn({ err }, 'Failed to fetch Google user email, returning empty');
       return '';
     }
-    const data = (await res.json()) as { email?: string };
-    return data.email ?? '';
   }
 
   private calendarEventToGoogleBody(event: CalendarEvent): Record<string, unknown> {

@@ -79,6 +79,11 @@ export interface OAuthProvider {
     search?: string,
     previewOnly?: boolean,
   ): Promise<Email[]>;
+  // The authenticated account's own email address (from the provider's
+  // userinfo endpoint). Used to backfill oauth_accounts.email / the linked
+  // email_accounts row when the address was never persisted at connect time —
+  // without it the agent has no idea what "my email" is and invents one.
+  fetchUserEmail(token: string): Promise<string>;
   getEmailById?(
     token: string,
     emailId: string,

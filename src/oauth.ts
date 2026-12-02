@@ -25,6 +25,7 @@ import {
   getOAuthAccountsWithCalendar,
   createEmailAccount,
   updateEmailAccount as updateEmailAccountDb,
+  getEmailAccountByOAuthId,
 } from './db.js';
 import { GoogleProvider } from './providers/google.js';
 import { MicrosoftProvider } from './providers/microsoft.js';
@@ -294,6 +295,7 @@ export async function handleOAuthCallback(
   // Reconnect: update existing account's tokens in-place
   if (payload.reconnectAccountId) {
     const accountId = payload.reconnectAccountId;
+    const reconnectEmail = (tokens.email || '').trim();
     await updateOAuthAccount(accountId, {
       access_token: accessEnc.encrypted,
       refresh_token: refreshEnc.encrypted,
@@ -303,8 +305,23 @@ export async function handleOAuthCallback(
       refresh_auth_tag: refreshEnc.authTag,
       expires_at: expiresAt,
       enabled: 1,
+      // Persist the address on reconnect too — the original connect may have
+      // stored it empty (userinfo failed), and without this it never heals,
+      // leaving the agent with no known "my email" and inventing one.
+      ...(reconnectEmail ? { email: reconnectEmail } : {}),
       updated_at: new Date().toISOString(),
     });
+
+    if (reconnectEmail) {
+      const linked = getEmailAccountByOAuthId(accountId);
+      if (linked) {
+        const displayName = provider === 'google' ? 'Gmail' : 'Outlook';
+        updateEmailAccountDb(linked.id, {
+          email: reconnectEmail,
+          name: `${displayName} (${reconnectEmail})`,
+        });
+      }
+    }
 
     logger.info(
       { accountId, provider, email: tokens.email, userId },
@@ -376,6 +393,40 @@ export async function handleOAuthCallback(
 const REFRESH_BUFFER_MS = 5 * 60 * 1000; // 5 minutes
 
 /**
+ * Self-heal a missing account email. The connect flow can complete while the
+ * provider userinfo call fails (DNS hiccup, 5xx), leaving oauth_accounts.email
+ * and the linked email_accounts.email empty. With no address the agent has no
+ * idea what "my email" is and invents one (e.g. dominic@doms-laptop.local).
+ * Fetch it from the provider and write it onto both rows whenever it is blank.
+ * Best-effort: never blocks or fails the token flow.
+ */
+async function backfillOAuthEmail(
+  accountId: string,
+  token: string,
+  provider: OAuthProviderType,
+): Promise<void> {
+  try {
+    const account = getOAuthAccount(accountId);
+    // getOAuthAccount is sync in db.ts; tolerate both shapes.
+    const resolved = account instanceof Promise ? await account : account;
+    if (!resolved || resolved.email) return; // already known, nothing to do
+    const providerInstance = getProviderInstance(provider);
+    if (typeof providerInstance.fetchUserEmail !== 'function') return;
+    const email = ((await providerInstance.fetchUserEmail(token)) || '').trim();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return;
+    await updateOAuthAccount(accountId, { email, updated_at: new Date().toISOString() });
+    const linked = getEmailAccountByOAuthId(accountId);
+    if (linked) {
+      const displayName = provider === 'google' ? 'Gmail' : 'Outlook';
+      updateEmailAccountDb(linked.id, { email, name: `${displayName} (${email})` });
+    }
+    logger.info({ accountId, provider, email }, 'Backfilled missing OAuth account email');
+  } catch (err) {
+    logger.warn({ err, accountId, provider }, 'Could not backfill OAuth account email (non-fatal)');
+  }
+}
+
+/**
  * Ensure the access token for an account is fresh. If the token expires
  * within 5 minutes, refreshes it first. Returns the decrypted access token.
  *
@@ -395,11 +446,15 @@ export async function ensureFreshToken(accountId: string): Promise<string> {
 
   // Token is still fresh — more than 5 minutes until expiry
   if (expiresAt - now > REFRESH_BUFFER_MS) {
-    return decryptApiKey(
+    const token = decryptApiKey(
       account.access_token,
       account.token_iv,
       account.token_auth_tag,
     );
+    if (!account.email) {
+      await backfillOAuthEmail(accountId, token, account.provider as OAuthProviderType);
+    }
+    return token;
   }
 
   // Need to refresh
@@ -464,6 +519,9 @@ export async function ensureFreshToken(accountId: string): Promise<string> {
   });
 
   logger.info({ accountId, provider }, 'OAuth access token refreshed');
+  if (!account.email) {
+    await backfillOAuthEmail(accountId, freshTokens.accessToken, provider);
+  }
   return freshTokens.accessToken;
 }
 
