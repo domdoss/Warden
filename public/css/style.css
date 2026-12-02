@@ -779,6 +779,29 @@ textarea { resize: vertical; min-height: 34px; line-height: 1.5; }
 .composer-input-row .btn-primary { height: 44px; padding: 0 20px; }
 .chat-input-area { display: flex; flex-direction: column; }
 
+/* --- plan mode toggle ------------------------------------------------------ */
+.plan-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-hi);
+  background: var(--bg-elev);
+  color: var(--text-faint);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .02em;
+  transition: all .15s ease;
+}
+.plan-pill.active {
+  border-color: var(--amber, #d99a2b);
+  background: rgba(217, 154, 43, .15);
+  color: var(--amber, #e8c98a);
+}
+.btn-plan-on { border-color: var(--amber, #d99a2b) !important; }
+
+
 /* --- typing / verbose bar ------------------------------------------------- */
 .typing-bar { display: flex; align-items: center; gap: 8px; padding: 4px 2px; font-family: var(--font-mono); font-size: 11px; color: var(--text-faint); }
 .typing-dots { display: inline-flex; gap: 3px; }
@@ -1921,3 +1944,58 @@ ul.tight li { margin-bottom: 4px; }
   .imagegen-layout { grid-template-columns: 1fr; }
   .ig-preview { min-height: 240px; }
 }
+
+/* ── Phone pairing widget (Settings → Assistant + Android view) ───────── */
+.pair-card {
+  display: flex; gap: 20px; align-items: center; flex-wrap: wrap;
+  border: 1px solid var(--border); border-radius: 12px;
+  padding: 14px; background: var(--surface);
+}
+.setting-card .pair-card { border: 0; padding: 0; background: transparent; margin-top: 12px; }
+.pair-qr-wrap { flex: 0 0 auto; }
+.pair-qr {
+  width: 170px; height: 170px; background: #fff;
+  border-radius: 10px; padding: 6px; display: none;
+}
+.pair-qr-empty {
+  width: 170px; height: 170px; border: 1px dashed var(--border);
+  border-radius: 10px; display: flex; align-items: center; justify-content: center;
+  color: var(--text-faint); font-size: 12px; text-align: center; padding: 8px;
+}
+.pair-info { flex: 1; min-width: 240px; }
+.pair-title { font-weight: 600; color: var(--text); }
+.pair-host { font-family: var(--font-mono); font-size: 12px; color: var(--text-dim); margin-top: 2px; }
+.pair-hint { font-size: 12px; color: var(--text-dim); margin-top: 6px; }
+.pair-key-row { display: flex; gap: 6px; margin-top: 8px; align-items: center; }
+.pair-key {
+  flex: 1; min-width: 0; background: var(--surface-2);
+  border: 1px solid var(--border); color: var(--text);
+  padding: 6px; border-radius: 6px; font-size: 12px;
+}
+.pair-key-text {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text);
+  margin-top: 8px;
+  word-break: break-all;
+  user-select: all;
+  -webkit-user-select: all;
+}
+.pair-status { font-size: 11px; color: var(--ok); margin-top: 6px; }
+
+/* Phone pairing setup (Tailscale API-key link + paste box) */
+.pair-setup { margin-top: 8px; }
+.pair-apikey-link {
+  display: inline-block; margin-top: 6px; font-size: 12px;
+  color: var(--accent); text-decoration: underline;
+}
+.pair-apikey-row { display: flex; gap: 6px; margin-top: 8px; align-items: center; }
+.pair-apikey {
+  flex: 1; min-width: 0; background: var(--surface-2);
+  border: 1px solid var(--border); color: var(--text);
+  padding: 6px; border-radius: 6px; font-size: 12px;
+}
+
+/* Phone pairing revoke */
+.pair-actions { margin-top: 8px; }
+.pair-revoke { display: none; }

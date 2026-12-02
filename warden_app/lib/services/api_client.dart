@@ -72,6 +72,28 @@ class ApiClient {
     });
   }
 
+  /// Current chat mode + pending plan approval (server is the source of truth).
+  Future<Map<String, dynamic>> chatMeta() async {
+    final r = await _dio.get('/api/messages', queryParameters: {'limit': 1});
+    final data = r.data is Map ? r.data as Map : <String, dynamic>{};
+    return {
+      'planMode': data['planMode'] == true,
+      'planReady': data['planReady'],
+    };
+  }
+
+  Future<void> setPlanMode(bool on) async {
+    await _dio.post('/api/chat/plan', data: {'planMode': on});
+  }
+
+  Future<void> approvePlan() async {
+    await _dio.post('/api/chat/plan/approve');
+  }
+
+  Future<void> keepPlan() async {
+    await _dio.post('/api/chat/plan/keep');
+  }
+
   Future<void> stopChat() async {
     try {
       await _dio.post('/api/chat/stop');
@@ -362,6 +384,17 @@ class ApiClient {
   Future<Map<String, dynamic>> friendsUnblock(String host) async => _map(
       await _dio.post('/api/friends/${Uri.encodeComponent(host)}/unblock'));
 
+  /// BotNet autonomy sweep state (enabled + which specialist runs it).
+  Future<Map<String, dynamic>> botnetStatus() async =>
+      _map(await _dio.get('/api/friends/botnet'));
+
+  /// Toggle the BotNet autonomy sweep and/or pick its specialist.
+  Future<Map<String, dynamic>> botnetSet({bool? enabled, String? agent}) async =>
+      _map(await _dio.post('/api/friends/botnet', data: {
+        if (enabled != null) 'enabled': enabled,
+        if (agent != null) 'agent': agent,
+      }));
+
   Future<Map<String, dynamic>> heartbeat() async =>
       _map(await _dio.get('/api/heartbeat'));
 
@@ -421,7 +454,6 @@ class ApiClient {
     try {
       final d = _map(await _dio.get('/api/ollama/test'));
       addAll(d['models']);
-      addAll(d['cloudModels']);
       final friendly = d['friendlyNames'];
       if (friendly is Map) {
         for (final k in friendly.keys) {
@@ -437,6 +469,21 @@ class ApiClient {
       if (cur is String && cur.trim().isNotEmpty) set.add(cur.trim());
     } catch (_) {}
     return set.toList()..sort();
+  }
+
+  /// Cloud model options with labels (e.g. DeepSeek API) — distinct from the
+  /// local Ollama list so the app can render them as a separate group.
+  Future<List<Map<String, dynamic>>> cloudModels() async {
+    try {
+      final d = _map(await _dio.get('/api/ollama/test'));
+      final list = (d['cloudModels'] as List?) ?? const [];
+      return list
+          .whereType<Map>()
+          .map((m) => Map<String, dynamic>.from(m))
+          .toList();
+    } catch (_) {
+      return const [];
+    }
   }
 
   // ---------- image generation ----------
@@ -483,6 +530,41 @@ class ApiClient {
         .whereType<Map>()
         .map((m) => Map<String, dynamic>.from(m))
         .toList();
+  }
+
+  // ---------- video call (vision) ----------
+
+  /// Ask Warden to look at a frame and describe/reply to it. Returns the text.
+  Future<String> visionDescribe(String imageBase64, {String? question}) async {
+    final d = _map(await _dio.post(
+      '/api/vision/describe',
+      data: {
+        'image_base64': imageBase64,
+        if (question != null && question.trim().isNotEmpty) 'question': question,
+      },
+      options: Options(receiveTimeout: const Duration(seconds: 90)),
+    ));
+    return (d['description'] ?? '').toString();
+  }
+
+  /// Upload an image as a chat attachment; returns the "[Image: ...]" ref to
+  /// send as a message so Warden's vision reads it.
+  Future<String> attachImage(String imageBase64, {String caption = ''}) async {
+    final d = _map(await _dio.post('/api/chat/attach', data: {
+      'image_base64': imageBase64,
+      if (caption.isNotEmpty) 'caption': caption,
+    }));
+    return (d['content'] ?? '').toString();
+  }
+
+  /// Store an arbitrary file under the owner's uploads; returns its host path
+  /// (the seat's read_file accepts it).
+  Future<String> filesUpload(String filename, List<int> bytes) async {
+    final d = _map(await _dio.post('/api/chat/file', data: {
+      'filename': filename,
+      'data_base64': base64Encode(bytes),
+    }));
+    return (d['path'] ?? '').toString();
   }
 
   // ---------- helpers ----------

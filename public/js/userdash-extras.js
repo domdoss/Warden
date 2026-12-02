@@ -3724,7 +3724,12 @@ window.UserDash = (() => {
       body,
     });
     if (!res.ok) throw new Error('upload failed: ' + res.status);
-    return (gFolder ? gFolder + '/' : '') + file.name;
+    // The host returns the absolute path it actually wrote. Use that: a bare
+    // filename resolves against the agent's WORKSPACE_ROOT, where the file is
+    // NOT — the drop landed in groups/, so the agent looked for
+    // ~/Warden/photo.png and found nothing while the file sat in groups/.
+    const data = await res.json().catch(() => ({}));
+    return data.path || (gFolder ? gFolder + '/' : '') + file.name;
   }
 
   function appendAttachedFilesToInput(paths) {
@@ -3735,33 +3740,58 @@ window.UserDash = (() => {
   }
 
   function initChatDropZone() {
-    const composer = document.querySelector('#view-chat .composer');
-    if (!composer || composer.dataset.dropBound) return;
-    composer.dataset.dropBound = '1';
+    // Bind the WHOLE chat view, not just the composer. The old whole-window
+    // layer (meridian-extras.js) is not loaded by index.html any more and the
+    // #chatFileInput it forwarded to no longer exists, so drops used to have to
+    // land inside the composer's ~92px strip — everywhere else fell through to
+    // the browser and opened the file. The `.drop-overlay` styling already
+    // exists in userdash-extras.css and was sitting unused.
+    const view = document.getElementById('view-chat');
+    if (!view || view.dataset.dropBound) return;
+    view.dataset.dropBound = '1';
+    const composer = view.querySelector('.composer');
+
+    const overlay = document.createElement('div');
+    overlay.className = 'drop-overlay hidden';
+    overlay.setAttribute('aria-hidden', 'true');
+    overlay.innerHTML = '<div class="drop-overlay-content">Drop to attach</div>';
+    // Visual only: pointer-events:none keeps the drag/drop events on the view
+    // beneath it, so entering/leaving the overlay cannot unbalance the counter.
+    overlay.style.pointerEvents = 'none';
+    view.appendChild(overlay);
 
     let dragCounter = 0;
     const hasFiles = (e) => Array.from(e.dataTransfer?.types || []).includes('Files');
+    const show = () => {
+      overlay.classList.remove('hidden');
+      if (composer) composer.classList.add('drag-over');
+    };
+    const hide = () => {
+      dragCounter = 0;
+      overlay.classList.add('hidden');
+      if (composer) composer.classList.remove('drag-over');
+    };
 
-    composer.addEventListener('dragenter', (e) => {
+    view.addEventListener('dragenter', (e) => {
       if (!hasFiles(e)) return;
       e.preventDefault();
       dragCounter++;
-      composer.classList.add('drag-over');
+      show();
     });
-    composer.addEventListener('dragover', (e) => {
+    view.addEventListener('dragover', (e) => {
       if (!hasFiles(e)) return;
       e.preventDefault();
-      e.dataTransfer.dropEffect = 'copy';
+      if (e.dataTransfer) { try { e.dataTransfer.dropEffect = 'copy'; } catch (err) {} }
+      show();
     });
-    composer.addEventListener('dragleave', () => {
+    view.addEventListener('dragleave', () => {
       dragCounter = Math.max(0, dragCounter - 1);
-      if (dragCounter === 0) composer.classList.remove('drag-over');
+      if (dragCounter === 0) hide();
     });
-    composer.addEventListener('drop', async (e) => {
+    view.addEventListener('drop', async (e) => {
       if (!hasFiles(e)) return;
       e.preventDefault();
-      dragCounter = 0;
-      composer.classList.remove('drag-over');
+      hide();
       const files = Array.from(e.dataTransfer.files || []);
       if (!files.length) return;
       const gFolder = groupsMap[currentSession]?.folder || currentSession || '';

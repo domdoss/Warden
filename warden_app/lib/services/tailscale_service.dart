@@ -24,6 +24,7 @@ class TailscaleService {
   TailscaleState _state = TailscaleState.stopped;
   String? _lastError;
   String? _authKeyOverride;
+  String? _hostOverride;
   bool _started = false;
   Timer? _watchdog;
 
@@ -37,10 +38,14 @@ class TailscaleService {
     yield* _ctrl.stream;
   }
 
-  /// Set a user-supplied auth key (from Settings). Null keeps the baked key.
-  void configure({String? authKey}) {
+  /// Set a user-supplied auth key (from Settings) and/or the peer host
+  /// (from QR pairing). Null keeps the baked value.
+  void configure({String? authKey, String? host}) {
     _authKeyOverride = (authKey != null && authKey.trim().isNotEmpty)
         ? authKey.trim()
+        : null;
+    _hostOverride = (host != null && host.trim().isNotEmpty)
+        ? host.trim()
         : null;
   }
 
@@ -75,7 +80,7 @@ class TailscaleService {
         'authKey': _authKeyOverride ?? AppConfig.tailscaleAuthKey,
         'hostname': AppConfig.tailscaleHostname,
         'proxyPort': AppConfig.embeddedProxyPort,
-        'peerHost': AppConfig.wardenPeerHost,
+        'peerHost': _hostOverride ?? AppConfig.wardenPeerHost,
         'peerPort': AppConfig.wardenPeerPort,
       }).timeout(const Duration(seconds: 90));
     } on TimeoutException {
@@ -177,7 +182,7 @@ class TailscaleService {
     try {
       await _channel.invokeMethod<bool>('startProxy', {
         'proxyPort': AppConfig.embeddedProxyPort,
-        'peerHost': AppConfig.wardenPeerHost,
+        'peerHost': _hostOverride ?? AppConfig.wardenPeerHost,
         'peerPort': AppConfig.wardenPeerPort,
       }).timeout(const Duration(seconds: 20));
     } on PlatformException catch (e) {

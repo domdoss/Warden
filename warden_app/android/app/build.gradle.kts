@@ -14,10 +14,11 @@ if (keystorePropertiesFile.exists()) {
 
 android {
     namespace = "com.warden.app"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -64,4 +65,7 @@ dependencies {
     // ../warden-android/tsnetproxy/proxy.go. Runs a userspace WireGuard node
     // inside the app, so no separate Tailscale app is required.
     implementation(files("libs/tailscale.aar"))
+
+    // Required by flutter_local_notifications for scheduled notifications.
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }

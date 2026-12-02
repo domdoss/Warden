@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../config/app_config.dart';
 import '../../providers/providers.dart';
+import '../../services/notification_service.dart';
 import '../../services/tailscale_service.dart';
 import '../../theme.dart';
 import '../widgets/settings_cards.dart';
@@ -57,6 +58,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             _TailscaleCard(),
             const ModelsCard(),
             const TrainingCard(),
+            const SizedBox(height: 16),
+            const _NotificationsCard(),
+            const SizedBox(height: 16),
+            const _VoiceSpeedCard(),
             const SizedBox(height: 16),
             _Field(
               label: 'Server URL (override)',
@@ -216,6 +221,123 @@ class _TailscaleCard extends ConsumerWidget {
         content: Text(ok
             ? 'Connected!'
             : 'Login failed: ${TailscaleService.instance.lastError}')));
+  }
+}
+
+class _NotificationsCard extends ConsumerWidget {
+  const _NotificationsCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: WardenColors.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: WardenColors.border),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.notifications_active_outlined,
+              color: WardenColors.cyan),
+          const SizedBox(width: 12),
+          const Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('NOTIFICATIONS',
+                    style: TextStyle(
+                        color: WardenColors.textDim,
+                        fontSize: 11,
+                        letterSpacing: 2)),
+                SizedBox(height: 2),
+                Text('Allow reminders and alerts on this device',
+                    style: TextStyle(color: WardenColors.text, fontSize: 13)),
+              ],
+            ),
+          ),
+          TextButton(
+            onPressed: () => NotificationService.instance.requestPermissions(),
+            child: const Text('ALLOW',
+                style: TextStyle(
+                    color: WardenColors.crimson, fontWeight: FontWeight.w700)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _VoiceSpeedCard extends ConsumerWidget {
+  const _VoiceSpeedCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final speed = ref.watch(settingsProvider).valueOrNull?.ttsSpeed ?? 1.5;
+    final clamped = speed.clamp(0.5, 3.0).toDouble();
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: WardenColors.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: WardenColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Text('VOICE SPEED',
+                  style: TextStyle(
+                      color: WardenColors.textDim,
+                      fontSize: 11,
+                      letterSpacing: 2)),
+              const Spacer(),
+              Text('${clamped.toStringAsFixed(1)}x',
+                  style: const TextStyle(
+                      color: WardenColors.cyan,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700)),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Slider(
+            value: clamped,
+            min: 0.5,
+            max: 3.0,
+            divisions: 25,
+            activeColor: WardenColors.cyan,
+            inactiveColor: WardenColors.border,
+            label: '${clamped.toStringAsFixed(1)}x',
+            onChanged: (v) {
+              ref.read(settingsProvider.notifier).setTtsSpeed(v);
+            },
+          ),
+          Row(
+            children: [
+              const Text('0.5x slower',
+                  style: TextStyle(color: WardenColors.textDim, fontSize: 11)),
+              const Spacer(),
+              const Text('3.0x faster',
+                  style: TextStyle(color: WardenColors.textDim, fontSize: 11)),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: () => ref.read(ttsProvider).speak(
+                    'This is a voice speed test.',
+                    speed: clamped,
+                  ),
+              icon: const Icon(Icons.volume_up, color: WardenColors.cyan, size: 18),
+              label: const Text('TEST',
+                  style: TextStyle(color: WardenColors.cyan, fontSize: 12)),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 

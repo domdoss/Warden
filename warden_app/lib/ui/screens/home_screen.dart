@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../../providers/chat_provider.dart';
 import '../../providers/providers.dart';
@@ -13,6 +14,7 @@ import 'botnet_screen.dart';
 import 'friends_screen.dart';
 import 'image_gen_screen.dart';
 import 'projects_screen.dart';
+import 'video_call_screen.dart';
 
 /// Home — the hologram is the Warden's living core. Tap it once and it holds
 /// a conversation: listen → reply → speak → listen, until you tap again (or
@@ -44,6 +46,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       notifier.setListening(false);
       await ref.read(speechProvider).stop();
       await tts.stop();
+      await WakelockPlus.disable();
       return;
     }
 
@@ -51,6 +54,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     ref.read(voiceConversationProvider.notifier).state = true;
     _turnId++;
     final myTurn = _turnId;
+
+    // Keep the screen awake while the conversation loop runs.
+    await WakelockPlus.enable();
 
     // When the assistant finishes speaking, listen for the next thing.
     tts.onSpeechComplete = () {
@@ -91,6 +97,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       setState(() => _conversationActive = false);
       ref.read(voiceConversationProvider.notifier).state = false;
       notifier.setListening(false);
+      await WakelockPlus.disable();
       return;
     }
 
@@ -115,6 +122,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Widget build(BuildContext context) {
     final chat = ref.watch(chatProvider);
     final s = chat.valueOrNull ?? const ChatState();
+    final tts = ref.read(ttsProvider);
 
     final state = _listening
         ? 'listening'
@@ -126,6 +134,21 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       fit: StackFit.expand,
       children: [
         HologramView(state: state, level: voiceLevel, onTap: _talk),
+        Positioned(
+          top: 14,
+          left: 0,
+          right: 0,
+          child: ListenableBuilder(
+            listenable: Listenable.merge([tts.ready, tts.lastError]),
+            builder: (context, _) {
+              if (tts.ready.value) return const SizedBox.shrink();
+              final offline = tts.lastError.value != null;
+              return Center(
+                child: _VoiceWarmingChip(offline: offline),
+              );
+            },
+          ),
+        ),
         Positioned(
           left: 16,
           right: 16,
@@ -141,10 +164,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 onCreate: () => _push(const ImageGenScreen()),
               ),
               const SizedBox(height: 10),
-              _TalkPill(
-                listening: _listening,
-                conversationActive: _conversationActive,
-                onTap: _talk,
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _TalkPill(
+                    listening: _listening,
+                    conversationActive: _conversationActive,
+                    onTap: _talk,
+                  ),
+                  const SizedBox(width: 12),
+                  _VideoCallButton(onTap: _openVideoCall),
+                ],
               ),
             ],
           ),
@@ -153,8 +183,56 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     );
   }
 
+  void _openVideoCall() {
+    Navigator.of(context)
+        .push(MaterialPageRoute(builder: (_) => const VideoCallScreen()));
+  }
+
   void _push(Widget page) {
     Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
+  }
+}
+
+class _VoiceWarmingChip extends StatelessWidget {
+  final bool offline;
+  const _VoiceWarmingChip({required this.offline});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+      decoration: BoxDecoration(
+        color: WardenColors.surface.withValues(alpha: 0.85),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: WardenColors.border),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (offline)
+            const Icon(Icons.error_outline, color: WardenColors.crimson, size: 14)
+          else
+            const SizedBox(
+              width: 12,
+              height: 12,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                valueColor: AlwaysStoppedAnimation(WardenColors.cyan),
+              ),
+            ),
+          const SizedBox(width: 8),
+          Text(
+            offline ? 'VOICE OFFLINE' : 'WARMING UP VOICE…',
+            style: const TextStyle(
+              color: WardenColors.textDim,
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 1.2,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 
@@ -207,6 +285,29 @@ class _TalkPill extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _VideoCallButton extends StatelessWidget {
+  final VoidCallback onTap;
+  const _VideoCallButton({required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(24),
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: WardenColors.surfaceAlt,
+          shape: BoxShape.circle,
+          border: Border.all(color: WardenColors.border),
+        ),
+        child: const Icon(Icons.videocam_outlined,
+            color: WardenColors.cyan, size: 20),
       ),
     );
   }

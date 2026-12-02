@@ -14,12 +14,14 @@ final _alarmsProvider =
     FutureProvider<List<Alarm>>((ref) => ref.watch(apiProvider).alarms());
 
 class AgendaScreen extends StatelessWidget {
-  const AgendaScreen({super.key});
+  final int initialIndex;
+  const AgendaScreen({super.key, this.initialIndex = 0});
 
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
-      length: 3,
+      length: 4,
+      initialIndex: initialIndex,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('Agenda'),
@@ -31,11 +33,12 @@ class AgendaScreen extends StatelessWidget {
               Tab(text: 'TASKS'),
               Tab(text: 'CALENDAR'),
               Tab(text: 'ALARMS'),
+              Tab(text: 'REMINDERS'),
             ],
           ),
         ),
         body: const TabBarView(
-          children: [TasksTab(), CalendarTab(), AlarmsTab()],
+          children: [TasksTab(), CalendarTab(), AlarmsTab(), RemindersTab()],
         ),
       ),
     );
@@ -250,6 +253,54 @@ class AlarmsTab extends ConsumerWidget {
                 ),
               ),
       ),
+    );
+  }
+}
+
+class RemindersTab extends ConsumerWidget {
+  const RemindersTab({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final reminders = ref.watch(remindersProvider);
+    return reminders.when(
+      loading: () => const _Center(loading: true),
+      error: (e, _) => _Center(error: '$e'),
+      data: (list) => list.isEmpty
+          ? const _Center(
+              error: 'No reminders.\nSay "remind me…" in chat to set one.')
+          : ListView.builder(
+              padding: const EdgeInsets.all(12),
+              itemCount: list.length,
+              itemBuilder: (context, i) {
+                final r = list[i];
+                return Card(
+                  color: WardenColors.surface,
+                  child: ListTile(
+                    leading: Icon(
+                      r.repeatsDaily ? Icons.repeat : Icons.alarm,
+                      color: WardenColors.amber,
+                    ),
+                    title: Text(r.title,
+                        style: const TextStyle(color: WardenColors.text)),
+                    subtitle: Text(
+                      [
+                        humanDateTime(r.when.toIso8601String()),
+                        if (r.repeatsDaily) 'repeats daily',
+                      ].join(' · '),
+                      style: const TextStyle(
+                          color: WardenColors.textDim, fontSize: 12),
+                    ),
+                    trailing: IconButton(
+                      icon: const Icon(Icons.delete_outline,
+                          color: WardenColors.textDim),
+                      onPressed: () =>
+                          ref.read(remindersProvider.notifier).remove(r.id),
+                    ),
+                  ),
+                );
+              },
+            ),
     );
   }
 }
