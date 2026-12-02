@@ -65,7 +65,7 @@ const QUEUE_PATH = path.join(WORKSPACE_ROOT, 'blog-queue.json');
 const HISTORY_PATH = path.join(WORKSPACE_ROOT, 'blog-history.json');
 
 export const DEFAULT_BLOG_CRON = '0 2 * * *';
-const DEFAULT_BLOG_ROOT = '/home/user/Projects/aionsystems';
+const DEFAULT_BLOG_ROOT = '/home/dominic/Projects/aionsystems';
 const DEFAULT_BLOG_URL = 'https://aionsystems.ca';
 const MAX_PER_RUN = 3;
 

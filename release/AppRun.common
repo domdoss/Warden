@@ -4,11 +4,18 @@ WARDEN_HOME="${WARDEN_HOME:-$HOME/.local/share/warden}"
 RUN="${WARDEN_RUN_DIR:-$WARDEN_HOME/run}"
 export WARDEN_HOME RUN WARDEN_INSTALL_DIR="$APP" WORKSPACE_ROOT="${WORKSPACE_ROOT:-$HOME/Warden}"
 mkdir -p "$RUN" "$RUN/data/env" "$RUN/logs" "$RUN/store" "$WORKSPACE_ROOT/groups/main"
+# The AppImage mounts at a fresh /tmp/.mount_* path every run; force-repoint
+# these links so they always track the current mount and never trip on a
+# dangling link left behind by the previous run.
 for d in dist node_modules public scripts container satellite; do
-  [ -e "$RUN/$d" ] || ln -s "$APP/$d" "$RUN/$d"
+  [ -e "$APP/$d" ] || continue
+  if [ -d "$RUN/$d" ] && [ ! -L "$RUN/$d" ]; then continue; fi
+  ln -sfn "$APP/$d" "$RUN/$d"
 done
 for f in package.json package-lock.json; do
-  [ -e "$RUN/$f" ] || ln -s "$APP/$f" "$RUN/$f"
+  [ -e "$APP/$f" ] || continue
+  if [ -d "$RUN/$f" ] && [ ! -L "$RUN/$f" ]; then continue; fi
+  ln -sfn "$APP/$f" "$RUN/$f"
 done
 [ -e "$RUN/training" ] || cp -a "$APP/training" "$RUN/training"
 if [ ! -f "$RUN/data/env/env" ]; then

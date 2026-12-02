@@ -196,7 +196,7 @@ interface Fact { path: string; fact: string }
 // SUBJECT is a Warden agent/component and its verb is a completed action.
 // Durable facts don't start "The Vulkan agent performed…" — mechanical,
 // precise, cheaper than another prompt round.
-const AGENT_SUBJECT_RE = /^(the\s+)?(warden|vulkan|atlas|iris|mercury|oculus|sentry|byte|dexter|artemis|granite|ollama|jarvis|marm|agent|agents|runner|sub-?agent|job|tool|model)\b/i;
+const AGENT_SUBJECT_RE = /^(the\s+)?(warden|vulkan|atlas|iris|mercury|sentry|byte|dexter|artemis|granite|ollama|jarvis|marm|agent|agents|runner|sub-?agent|job|tool|model)\b/i;
 const ACTION_VERB_RE = /\b(performed|performing|invoked|invoking|ran|executed|executing|read|wrote|edited|editing|deleted|deleting|generated|generating|searched|searching|scanned|scanning|checked|checking|listed|listing|attempted|attempting|started|starting|finished|spawning|spawned|returned|fired|captured|capturing|completed)\b/i;
 function isAgentAction(fact: string): boolean {
   return AGENT_SUBJECT_RE.test(fact) && ACTION_VERB_RE.test(fact);

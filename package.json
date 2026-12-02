@@ -17,6 +17,10 @@
     "setup": "tsx setup/index.ts",
     "test": "vitest run",
     "test:watch": "vitest",
+    "e2e": "node tests/e2e/run.mjs",
+    "e2e:harness": "node tests/e2e/run.mjs --harness",
+    "e2e:only": "node tests/e2e/run.mjs --only",
+    "e2e:clean": "node tests/e2e/clean.mjs",
     "compress-photos": "node compress-photos.cjs",
     "voice": "cd voice && uv run main.py"
   },
@@ -55,6 +59,7 @@
     "@types/http-proxy": "^1.17.16",
     "@types/node": "^22.10.0",
     "@types/nodemailer": "^7.0.11",
+    "@types/qrcode": "^1.5.6",
     "@types/qrcode-terminal": "^0.12.0",
     "@types/ws": "^8.5.10",
     "@vitest/coverage-v8": "^4.0.18",

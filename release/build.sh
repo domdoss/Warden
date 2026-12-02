@@ -4,7 +4,7 @@
 #   ./build.sh app         -> same
 #
 # The AppDir is a frozen copy of the working install (dist + node_modules +
-# public + training code + the Android APK). Runtime state
+# public + training code). Runtime state
 # (data/, store/, logs/, groups/) and dev-only weight (trading/, .venvs,
 # *.gguf) are excluded. First-run provisioning (MARM, Playwright, Chrome MCP,
 # training venv) happens in provision.sh, not here.
@@ -18,30 +18,59 @@ UI="${1:-app}"
 mkdir -p "$OUT" "$TOOLS"
 
 if [ -d "$ROOT/.git" ]; then
-  VER="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo dev)"
-else
-  VER="dev"
+  VER="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || true)"
 fi
+# No git (or no commit): fall back to the package.json version, not "dev" — a
+# release candidate named "dev" is a lie. Only if both are missing do we degrade.
+VER="${VER:-$(node -p "require('$ROOT/package.json').version" 2>/dev/null || echo dev)}"
 STAMP="$(date -u +%Y%m%dT%H%MZ)"
 
 rsync_payload() {
   local app="$1"
   mkdir -p "$app"
   rsync -a \
-    --exclude '.git' --exclude 'node_modules' --exclude 'dist' \
+    --exclude '.git' --exclude 'node_modules' --exclude 'dist' --exclude 'src' \
     --exclude 'release' --exclude 'store' --exclude 'data' --exclude 'logs' \
     --exclude 'backups' --exclude 'out' --exclude 'tmp' --exclude 'trading' \
     --exclude 'imagegen/models' --exclude 'groups' --exclude 'groups-main-backup*' \
-    --exclude 'home' --exclude 'Notes' --exclude 'plasma' --exclude 'clients' --exclude 'eyes_ears' \
-    --exclude 'warden-android' --exclude 'warden_app' --exclude 'unsloth_compiled_cache' \
-    --exclude '*.tar.gz' --exclude 'warden-fixes.zip' --exclude 'patch.zip' \
+    --exclude 'home' --exclude 'Notes' --exclude 'plasma' --exclude 'clients' \
+    --exclude 'warden-android' --exclude 'warden_app' --exclude 'eyes_ears' \
+    --exclude 'voice' --exclude 'images' \
+    --exclude 'public/warden.apk' --exclude 'warden.apk' \
+    --exclude '*.tar.gz' --exclude '*.zip' --exclude '*.db' --exclude 'store.db*' \
+    --exclude 'warden-fixes.zip' --exclude 'patch.zip' \
     --exclude 'heimdall-removal.zip' --exclude 'dockbox-single.zip' \
-    --exclude '.venv' --exclude '__pycache__' --exclude '*.pyc' \
-    --exclude 'training/.venv' --exclude 'training/*.gguf' \
-    --exclude 'training/*.log' --exclude 'training/*-lora*' --exclude 'training/mentara' \
+    --exclude '.venv' --exclude '.aider-venv' --exclude '__pycache__' --exclude '*.pyc' \
+    --exclude 'training/.venv' --exclude 'training/*.gguf' --exclude 'training/*.log' \
+    --exclude 'training/*-lora*' --exclude 'training/mentara' \
     --exclude 'training/atlasorch-run.log' --exclude 'training/.pytest_cache' \
-    --exclude 'voice/.venv' --exclude '.dart_tool' --exclude '.gradle' \
+    --exclude 'training/loop/logs' --exclude 'training/loop/catalogs' \
+    --exclude 'training/loop/flags' --exclude 'training/chatbot/logs' \
+    --exclude 'unsloth_compiled_cache' --exclude '.dart_tool' --exclude '.gradle' \
+    --exclude 'install.sh' --exclude 'install-macos.sh' --exclude 'run.sh' \
+    --exclude 'docs' --exclude 'docker' --exclude 'tests' --exclude 'e2e-loop' \
+    --exclude 'tools' --exclude 'tsconfig.json' --exclude 'telegram-inbox' \
+    --exclude '.claude' --exclude '.github' --exclude '.dockerignore' \
+    --exclude '.opencode' --exclude '.pi-edits' --exclude '.venv314-broken' \
+    --exclude '/ARTEMIS_NOTES.md' --exclude '/CALENDAR_API_FIX.md' --exclude '/CLAUDE.md' \
+    --exclude '/DOCKBOX.md' --exclude '/HA_AGENT_PLAN.md' --exclude '/HERMES_PLAN.md' \
+    --exclude '/KONTACT_PLAN.md' --exclude '/MACOS_PORT_PLAN.md' --exclude '/MERCURY_MEMORY.md' \
+    --exclude '/NOTES_PLAN.md' --exclude '/OPENCODE_RUNNER.md' --exclude '/PIM_TABS_PLAN.md' \
+    --exclude '/ROUTING_PATH_FIX_NOTES.md' --exclude '/essay_latest.md' --exclude '/glm.md' \
+    --exclude '/jarvis-audit-test.md' --exclude '/aionsystems-ad-copy-and-image-prompts.md' \
+    --exclude '/next.md' --exclude '/MANIFEST.txt' --exclude '/dryfire_baseline.txt' \
+    --exclude '/patch.patch' --exclude '/mtree-*.mjs' --exclude '/marm-map-exporter.mjs' \
+    --exclude '/safe-copy.sh' --exclude '/work.md' --exclude '/to-do.md' --exclude '/voice.md' \
+    --exclude '/WIDGET_PLAN.md' --exclude '/SECURITY_DESKTOP_FIXES.md' \
+    --exclude 'public/index-old-root.html' --exclude 'public/index.html.bak' \
+    --exclude 'public/conn-deploy.zip' \
+    --exclude 'scripts/start-alpha-webapp.sh' \
+    --exclude 'training/orchatlas-parts' --exclude 'training/seat-tests' --exclude '*.jsonl' \
+    --exclude 'README.md' \
     "$ROOT/" "$app/"
+  # The Chrome MCP extension zip is excluded by the generic *.zip rule, but the
+  # provisioner needs it.
+  [ -f "$ROOT/chrome-mcp-server-1.0.0.zip" ] && cp -f "$ROOT/chrome-mcp-server-1.0.0.zip" "$app/"
   # Built backend + production node_modules (native modules stay compiled).
   rsync -a "$ROOT/dist/" "$app/dist/"
   rsync -a "$ROOT/node_modules/" "$app/node_modules/"

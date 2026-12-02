@@ -38,7 +38,7 @@ export function getChatLock(): { locked: boolean; reason: string } {
   return { locked: true, reason };
 }
 
-const BUGLOOP_RUN_JSON = '/home/user/Projects/MentaraIQ/local-bug-pipeline/work/run.json';
+const BUGLOOP_RUN_JSON = '/home/dominic/Projects/MentaraIQ/local-bug-pipeline/work/run.json';
 
 // Training-loop steps (audit → modify → train) are detached processes, so the
 // authoritative signal that one is running is the process table. Checking every

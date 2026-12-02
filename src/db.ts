@@ -40,6 +40,7 @@ function createSchema(database: Database.Database): void {
       is_from_me INTEGER,
       is_bot_message INTEGER DEFAULT 0,
       idea TEXT DEFAULT '',
+      attachment TEXT DEFAULT '',
       channel TEXT,
       PRIMARY KEY (id, chat_jid),
       FOREIGN KEY (chat_jid) REFERENCES chats(jid)
@@ -405,7 +406,7 @@ function createSchema(database: Database.Database): void {
       created_at TEXT NOT NULL
     );
     -- P2P text-file sharing: a friend hands over a text file (idea / note /
-    -- code). Content is written to data/friends/inbox/localhost/<file> so it is a
+    -- code). Content is written to data/friends/inbox/doms-laptop/<file> so it is a
     -- real file the seat can Grep/Read; this row just indexes it.
     CREATE TABLE IF NOT EXISTS friend_files (
       id TEXT PRIMARY KEY,
@@ -602,6 +603,7 @@ export function initDatabase(): void {
     ['bbs_callers', 'password_hash', 'TEXT'],
     ['bbs_callers', 'password_salt', 'TEXT'],
     ['bbs_callers', 'level', "TEXT DEFAULT 'caller'"],
+    ['messages', 'attachment', "TEXT DEFAULT ''"],
   ] as const) {
     try { db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`); } catch { /* already exists */ }
   }
@@ -883,7 +885,7 @@ export function clearChatMessages(chatJid: string): void {
  */
 export function storeMessage(msg: NewMessage): void {
   db.prepare(
-    `INSERT OR REPLACE INTO messages (id, chat_jid, sender, sender_name, content, timestamp, is_from_me, is_bot_message, idea, channel) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT OR REPLACE INTO messages (id, chat_jid, sender, sender_name, content, timestamp, is_from_me, is_bot_message, idea, attachment, channel) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     msg.id,
     OWNER_JID,
@@ -894,6 +896,7 @@ export function storeMessage(msg: NewMessage): void {
     msg.is_from_me ? 1 : 0,
     msg.is_bot_message ? 1 : 0,
     msg.idea || '',
+    msg.attachment || '',
     msg.channel || null,
   );
 }
@@ -1061,7 +1064,7 @@ export function getMessagesForDashboard(
     : `AND (idea = '' OR idea IS NULL)`;
   const sql = `
     SELECT * FROM (
-      SELECT id, chat_jid, sender, sender_name, content, timestamp, is_from_me, is_bot_message, channel
+      SELECT id, chat_jid, sender, sender_name, content, timestamp, is_from_me, is_bot_message, attachment, channel
       FROM messages
       WHERE chat_jid IN (${placeholders}) AND timestamp > ?
         AND content != '' AND content IS NOT NULL

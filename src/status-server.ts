@@ -5,7 +5,10 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { CronExpressionParser } from 'cron-parser';
+import QRCode from 'qrcode';
 import { readEnvFile } from './env.js';
+import { processImage } from './image.js';
+import { askVision, toVisionImageBuffer } from './camera.js';
 
 // Local image generation (dashboard tab). No defaults: the prompt is exactly
 // what the user types, plus any optional scene/aesthetic/location they add.
@@ -103,7 +106,7 @@ import { killCurrentAgent, cancelCurrentTurn, getLiveStatus, getLiveJobs, getPro
 import { syncAgentCtxEnv, runFriendTurn, runColab, getColabStatus } from './index.js';
 import { parseRelativeDuration } from './task-scheduler.js';
 import { handleBrowserMcp, startBrowserGate } from './browser-mcp-gate.js';
-import { handleFriendsRequest, setHumanPresence } from './friends.js';
+import { handleFriendsRequest, setHumanPresence, myHostname } from './friends.js';
 import { handleBotnetMcp } from './botnet-mcp.js';
 import { propagateOpsModel } from './ops-model.js';
 import { loadMemoryTree, runMemoryClassification, treeActivity, memoryTreeRunning, noteTreeActivity, filedTreeFacts, maybeBackfillTreeFacts, scanConfig, setScanConfig, requestScanAbort } from './memory-tree.js';
@@ -275,6 +278,7 @@ import { encryptApiKey } from './encryption.js';
 import httpProxy from 'http-proxy';
 import { WebSocketServer, WebSocket } from 'ws';
 import { spawnPty, nodePtyIsAvailable, type PtySession } from './pty-server.js';
+import { handleMobileRequest, initMobile } from './mobile.js';
 import { handleSysRequest } from './sysview.js';
 
 // Quick HTTP probe — confirms an in-container service is actually serving,
@@ -535,6 +539,52 @@ function error(res: http.ServerResponse, msg: string, status = 400): void {
   json(res, { error: msg }, status);
 }
 
+/**
+ * Mint a reusable, pre-authorized Tailscale auth key so the phone's embedded
+ * Tailscale node can join the tailnet by scanning the dashboard QR.
+ *
+ * Requires TAILSCALE_API_KEY (a tskey-api-… API key, or an OAuth access token)
+ * in the environment. The tailnet is TAILSCALE_TAILNET when set, otherwise it
+ * is derived from this host's MagicDNS name (doms-laptop.tail94d887.ts.net ->
+ * tail94d887.ts.net). The minted key is cached in router state pair:authkey.
+ */
+async function mintTailscaleAuthKey(): Promise<{ key: string; error?: string }> {
+  const token = (process.env.TAILSCALE_API_KEY || process.env.TS_API_KEY || getRouterState('pair:tailscale_api_key') || '').trim();
+  if (!token) return { key: '', error: 'TAILSCALE_API_KEY not set' };
+  let tailnet = (process.env.TAILSCALE_TAILNET || '').trim();
+  if (!tailnet) {
+    try {
+      const h = myHostname();
+      const i = h.indexOf('.');
+      tailnet = i > 0 ? h.slice(i + 1) : '-';
+    } catch { tailnet = '-'; }
+  }
+  const authHeader = token.startsWith('tskey-api-')
+    ? 'Basic ' + Buffer.from(token + ':').toString('base64')
+    : 'Bearer ' + token;
+  try {
+    const r = await fetch(
+      `https://api.tailscale.com/api/v2/tailnet/${encodeURIComponent(tailnet)}/keys`,
+      {
+        method: 'POST',
+        headers: { Authorization: authHeader, 'Content-Type': 'application/json' },
+        signal: AbortSignal.timeout(15000),
+        body: JSON.stringify({
+          capabilities: {
+            devices: { create: { reusable: true, ephemeral: false, preauthorized: true } },
+          },
+        }),
+      },
+    );
+    const data = (await r.json().catch(() => ({}))) as { key?: string; message?: string };
+    if (!r.ok) return { key: '', error: data?.message || `Tailscale API ${r.status}` };
+    if (!data?.key) return { key: '', error: 'Tailscale API returned no key' };
+    return { key: data.key };
+  } catch (e) {
+    return { key: '', error: String((e as Error)?.message || e) };
+  }
+}
+
 const MAX_BODY_SIZE = 50 * 1024 * 1024; // 50MB for regular API requests
 const MAX_UPLOAD_SIZE = 1024 * 1024 * 1024; // 1GB for file uploads
 
@@ -630,14 +680,22 @@ function serveStatic(res: http.ServerResponse, urlPath: string): void {
   }
   const ext = path.extname(filePath);
   const mime = MIME[ext] || 'application/octet-stream';
-  fs.readFile(filePath, (err, data) => {
-    if (err) {
+  // Stream the file instead of buffering it: fs.readFile held a 336 MB APK in
+  // memory and one res.end() of it reset the funnel connection. Large binaries
+  // (warden.apk, the AppImage) are exactly the files this path must serve.
+  fs.stat(filePath, (err, stat) => {
+    if (err || !stat.isFile()) {
       res.writeHead(404);
       res.end('Not found');
       return;
     }
-    res.writeHead(200, { 'Content-Type': mime, 'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0', ...SECURITY_HEADERS });
-    res.end(data);
+    res.writeHead(200, {
+      'Content-Type': mime,
+      'Content-Length': stat.size,
+      'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
+      ...SECURITY_HEADERS,
+    });
+    fs.createReadStream(filePath).pipe(res);
   });
 }
 
@@ -956,7 +1014,9 @@ async function handleMessages(
       // Hide legacy AWARENESS trigger rows (pre-2026-09-15 eyes detector) —
       // internal events, not user-facing chat.
       .filter((m: any) => !(m.content || '').startsWith('AWARENESS'));
-    return json(res, { messages, jid });
+    const planMode = getRouterState(`plan:${jid}`) === '1';
+    const planReady = readPlanReady(jid);
+    return json(res, { messages, jid, planMode, planReady });
   }
 
   if (req.method === 'POST') {
@@ -969,6 +1029,7 @@ async function handleMessages(
       verbose?: boolean;
       thinking?: boolean | string;
       idea?: string;
+      attachment?: string;
     };
     if (!body.text) return error(res, 'text required');
 
@@ -1056,6 +1117,7 @@ async function handleMessages(
       is_from_me: true,
       is_bot_message: false,
       idea: body.idea || '',
+      attachment: body.attachment || '',
       channel: 'web',
     };
     deps.storeMessage(msg);
@@ -1084,6 +1146,71 @@ async function handleMessages(
 
     return json(res, { ok: true, id: msg.id });
   }
+}
+
+/** Read the pending plan-approval payload for a JID (from the runner's plan_ready callback). */
+function readPlanReady(jid: string): any {
+  const raw = getRouterState(`plan_ready:${jid}`);
+  if (!raw) return null;
+  try { return JSON.parse(raw); } catch { return null; }
+}
+
+async function handlePlanModeToggle(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+): Promise<void> {
+  const body = parseJson(await parseBody(req)) as { jid?: string; planMode?: boolean };
+  const jid = body.jid || getMainJid() || WEB_DASHBOARD_JID;
+  const on = body.planMode === true;
+  setRouterState(`plan:${jid}`, on ? '1' : '0');
+  if (!on) setRouterState(`plan_ready:${jid}`, ''); // leaving plan mode drops any pending approval
+  logger.info({ jid, on }, 'plan mode toggled');
+  return json(res, { ok: true, planMode: on });
+}
+
+async function handlePlanApprove(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+): Promise<void> {
+  const body = parseJson(await parseBody(req)) as { jid?: string };
+  const jid = body.jid || getMainJid() || WEB_DASHBOARD_JID;
+  const ready = readPlanReady(jid);
+  // Turn off plan mode and clear the pending card regardless, so the user can
+  // always get back to write mode even if the card data is stale.
+  setRouterState(`plan:${jid}`, '0');
+  setRouterState(`plan_ready:${jid}`, '');
+  const planPath = ready?.planPath || '';
+  const tmpDir = ready?.tmpDir || '';
+  const parts = ['Approved. Implement the plan now.'];
+  if (planPath) parts.push(`Plan file: ${planPath}`);
+  if (tmpDir) parts.push(`Planning scratch (handoff): ${tmpDir}`);
+  parts.push('Read the plan first, then start at step 1. Do not re-plan unless a step is wrong.');
+  const text = parts.join('\n');
+  const msg: NewMessage = {
+    id: `plan-approve-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+    chat_jid: jid,
+    sender: 'dashboard',
+    sender_name: 'Admin',
+    content: text,
+    timestamp: new Date().toISOString(),
+    is_from_me: true,
+    is_bot_message: false,
+    channel: 'web',
+  };
+  deps.storeMessage(msg);
+  logger.info({ jid, planPath }, 'plan approved — switched to write mode');
+  return json(res, { ok: true, planMode: false });
+}
+
+async function handlePlanKeep(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+): Promise<void> {
+  const body = parseJson(await parseBody(req)) as { jid?: string };
+  const jid = body.jid || getMainJid() || WEB_DASHBOARD_JID;
+  setRouterState(`plan_ready:${jid}`, '');
+  logger.info({ jid }, 'plan approval dismissed — staying in plan mode');
+  return json(res, { ok: true });
 }
 
 // Cache of userId → allowed group folders, refreshed every 30s, so we don't
@@ -1626,6 +1753,7 @@ async function handleSettings(res: http.ServerResponse): Promise<void> {
     // Mercury has its own model (mercury:model) — report the real value.
     mercuryModel: getRouterState('mercury:model') || '',
     mercuryCtx: getRouterState('local:mercury_ctx') || toolcallCtx,
+    mercuryKeepAlive: getRouterState('local:mercury_keep_alive') || '',
     // Per-agent Ollama keep_alive (-1 = resident, 300 = 5 min). Set by the
     // dashboard "Keep alive" checkboxes on the Atlas/Toolcall rows.
     atlasKeepAlive: getRouterState('local:atlas_keep_alive') || '',
@@ -1650,8 +1778,8 @@ async function handleSettings(res: http.ServerResponse): Promise<void> {
     // Mercury compaction schedule (runs on the 2s poll loop, idle-gated).
     // interval: compact at least this often (default 30, 0 = off).
     // downtime: also compact after this long with no user activity (default 5, 0 = off).
-    mercuryIntervalMinutes: getRouterState('mercury:interval_minutes') || '30',
-    mercuryDowntimeMinutes: getRouterState('mercury:downtime_minutes') || '5',
+    mercuryTurns: getRouterState('mercury:turns') || '30',
+    mercuryIdleMinutes: getRouterState('mercury:idle_minutes') || '5',
     // Tool retrieval (semantic + lexical). Read live so a save shows the new
     // value without a restart; defaults match the agent-runner module.
     selectionSemantic: process.env.SELECTION_SEMANTIC || envVals.SELECTION_SEMANTIC || '1',
@@ -1759,11 +1887,11 @@ async function handleSettingsSave(
   if (body.contextIdleClearMinutes !== undefined) {
     setRouterState('atlas:context_idle_clear_minutes', String(body.contextIdleClearMinutes));
   }
-  if (body.mercuryIntervalMinutes !== undefined) {
-    setRouterState('mercury:interval_minutes', String(body.mercuryIntervalMinutes));
+  if (body.mercuryTurns !== undefined) {
+    setRouterState('mercury:turns', String(body.mercuryTurns));
   }
-  if (body.mercuryDowntimeMinutes !== undefined) {
-    setRouterState('mercury:downtime_minutes', String(body.mercuryDowntimeMinutes));
+  if (body.mercuryIdleMinutes !== undefined) {
+    setRouterState('mercury:idle_minutes', String(body.mercuryIdleMinutes));
   }
   if (body.councilSkepticModel !== undefined) {
     setRouterState('council:skeptic_model', String(body.councilSkepticModel));
@@ -1843,6 +1971,9 @@ async function handleSettingsSave(
   if (body.toolcallKeepAlive !== undefined) {
     setRouterState('local:toolcall_keep_alive', String(body.toolcallKeepAlive || ''));
   }
+  if (body.mercuryKeepAlive !== undefined) {
+    setRouterState('local:mercury_keep_alive', String(body.mercuryKeepAlive || ''));
+  }
   if (body.toolsCtx !== undefined) {
     setRouterState('local:tools_ctx', String(body.toolsCtx || ''));
   }
@@ -1915,8 +2046,8 @@ async function handleSettingsSave(
     body.councilPragmatistModel !== undefined || body.councilSynthesistModel !== undefined ||
     body.securitySatelliteIp !== undefined || body.mercuryMode !== undefined ||
     body.contextIdleClearMinutes !== undefined ||
-    body.mercuryIntervalMinutes !== undefined || body.mercuryDowntimeMinutes !== undefined ||
-    body.mercuryModel !== undefined || body.mercuryCtx !== undefined ||
+    body.mercuryTurns !== undefined || body.mercuryIdleMinutes !== undefined ||
+    body.mercuryModel !== undefined || body.mercuryCtx !== undefined || body.mercuryKeepAlive !== undefined ||
     body.opsModel !== undefined ||
     body.maxOutputTokens !== undefined ||
     body.thinking !== undefined ||
@@ -3685,9 +3816,128 @@ export function startStatusServer(d: StatusDeps): void {
         }
         return;
       }
+      // Video call "look": ask the local vision model what's in a frame.
+      // No world model — just a plain description/reply, spoken by the app.
+      if (pathname === '/api/vision/describe' && req.method === 'POST') {
+        try {
+          const body = parseJson(await parseBody(req)) as {
+            image_base64?: string;
+            question?: string;
+          };
+          const b64 = body?.image_base64 || '';
+          if (!b64) return error(res, 'image_base64 required');
+          const img = await toVisionImageBuffer(Buffer.from(String(b64), 'base64'));
+          const prompt = body?.question?.trim()
+            ? `Answer this about the image, briefly and conversationally: ${body.question}`
+            : 'Describe what you see in this image in one or two natural sentences.';
+          // The seat IS the vision model: Atlas is a vision model (its Ollama
+          // manifest pairs it with an mmproj, and the router now loads it), so
+          // one model answers everything. No separate WARDEN_VISION_MODEL and
+          // no hardcoded fallback — a stale name here cold-loaded a different
+          // model and, with --models-max 1, evicted the seat.
+          const model = (getRouterState('atlas:model') || '').replace(/^local:/, '').trim();
+          if (!model) return error(res, 'no Atlas model configured', 400);
+          const description = await askVision(OLLAMA_URL, model, prompt, img.b64);
+          return json(res, { ok: true, description });
+        } catch (e) {
+          return error(res, e instanceof Error ? e.message : String(e), 500);
+        }
+      }
+
+      // Image attach: save a JPEG into the owner's attachments and return the
+      // "[Image: ...]" ref. The client then posts it as a chat message so the
+      // seat's vision sees it (parseImageReferences in the message path).
+      if (pathname === '/api/chat/attach' && req.method === 'POST') {
+        try {
+          const body = parseJson(await parseBody(req)) as {
+            image_base64?: string;
+            caption?: string;
+          };
+          const b64 = body?.image_base64 || '';
+          if (!b64) return error(res, 'image_base64 required');
+          const buf = Buffer.from(String(b64), 'base64');
+          const groupDir = path.join(GROUPS_DIR, 'owner');
+          const processed = await processImage(buf, groupDir, body?.caption || '');
+          if (!processed) return error(res, 'bad image');
+          return json(res, { ok: true, content: processed.content });
+        } catch (e) {
+          return error(res, e instanceof Error ? e.message : String(e), 500);
+        }
+      }
+
+      // File attach: store an arbitrary file under the owner's uploads and
+      // return its absolute host path (the seat's read_file accepts it).
+      if (pathname === '/api/chat/file' && req.method === 'POST') {
+        try {
+          const body = parseJson(await parseBody(req)) as {
+            filename?: string;
+            data_base64?: string;
+          };
+          const b64 = body?.data_base64 || '';
+          if (!b64) return error(res, 'data_base64 required');
+          const name =
+            (body?.filename || '').replace(/[/\\]|\.\./g, '') || `file-${Date.now()}`;
+          const dir = path.join(GROUPS_DIR, 'owner', 'uploads');
+          fs.mkdirSync(dir, { recursive: true });
+          const full = path.join(dir, name);
+          fs.writeFileSync(full, Buffer.from(String(b64), 'base64'));
+          return json(res, { ok: true, path: full });
+        } catch (e) {
+          return error(res, e instanceof Error ? e.message : String(e), 500);
+        }
+      }
+
       // Browser-driving MCP gate: stateless front for the extension bridge's
       // single slot (see browser-mcp-gate.ts). Mounted before everything else.
       if (pathname === '/mcp/browser') return await handleBrowserMcp(req, res);
+
+      // --- Phone pairing: desktop shows a QR, the phone scans it to join the
+      // tailnet and reach this host. Key comes from the dashboard or env. ---
+      if (pathname === '/api/pair' && req.method === 'GET') {
+        const host = myHostname();
+        let key = getRouterState('pair:authkey') || process.env.WARDEN_AUTH_KEY || '';
+        let pairError = '';
+        if (!key) {
+          const minted = await mintTailscaleAuthKey();
+          if (minted.key) {
+            key = minted.key;
+            setRouterState('pair:authkey', key);
+          } else {
+            pairError = minted.error || 'could not generate key';
+          }
+        }
+        const paired = getRouterState('pair:paired') === 'true';
+        let qr = '';
+        const uri = `warden://pair?v=1&host=${encodeURIComponent(host)}&key=${encodeURIComponent(key)}`;
+        if (key) {
+          try { qr = await QRCode.toDataURL(uri, { margin: 1, width: 320 }); } catch { /* no QR if URI malformed */ }
+        }
+        return json(res, { host, key, paired, hasKey: !!key, qr, uri, error: pairError });
+      }
+      if (pathname === '/api/pair' && req.method === 'POST') {
+        const body = parseJson(await parseBody(req)) as { key?: string; paired?: boolean; tailscaleApiKey?: string; revoke?: boolean };
+        if (body && body.revoke === true) {
+          // Wipe the stored pairing so a new key can be entered.
+          setRouterState('pair:authkey', '');
+          setRouterState('pair:paired', 'false');
+        }
+        if (body && body.tailscaleApiKey !== undefined) {
+          const v = String(body.tailscaleApiKey).trim();
+          if (v.startsWith('tskey-auth-')) {
+            // A device auth key: use it directly in the QR (single-use).
+            setRouterState('pair:authkey', v);
+          } else {
+            // An API access token: store it and mint a reusable auth key.
+            setRouterState('pair:tailscale_api_key', v);
+            setRouterState('pair:authkey', '');
+          }
+        }
+        if (body && body.key !== undefined) setRouterState('pair:authkey', String(body.key).trim());
+        if (body && body.paired === true) setRouterState('pair:paired', 'true');
+        return json(res, { ok: true });
+      }
+
+      if (pathname.startsWith('/api/mobile')) return await handleMobileRequest(req, res, pathname);
       if (pathname === '/api/sys') return await handleSysRequest(req, res, pathname);
       // --- Dropped route trees (single-user Warden: no admin, no per-user APIs) ---
       // The old multi-user / admin / group / company / work-task / session-link
@@ -3858,6 +4108,18 @@ export function startStatusServer(d: StatusDeps): void {
         return await handleClearContext(req, res);
       if (pathname === '/api/chat/clear-conversation' && req.method === 'POST')
         return await handleClearConversation(req, res);
+      if (pathname === '/api/chat/plan' && req.method === 'POST')
+        return await handlePlanModeToggle(req, res);
+      if (pathname === '/api/chat/plan/approve' && req.method === 'POST')
+        return await handlePlanApprove(req, res);
+      if (pathname === '/api/chat/plan/keep' && req.method === 'POST')
+        return await handlePlanKeep(req, res);
+      if (pathname === '/api/e2e/quiet' && req.method === 'POST') {
+        const body = parseJson(await parseBody(req)) as { quiet?: boolean };
+        setRouterState('e2e:quiet', body.quiet ? '1' : '0');
+        logger.info({ quiet: body.quiet === true }, 'e2e quiet mode toggled');
+        return json(res, { ok: true, quiet: body.quiet === true });
+      }
       if (pathname === '/api/server/restart' && req.method === 'POST') {
         json(res, { ok: true });
         logger.info('Server restart requested via dashboard');
@@ -3883,7 +4145,7 @@ export function startStatusServer(d: StatusDeps): void {
       }
       // POST /api/digest/generate?span=hourly|daily|weekly — run the iris-digest-<span>
       // task NOW through the same grounded path as the cron (buildDigestContext:
-      // real calendar/tasks/bio/weather/notes).
+      // real calendar/tasks/bio/weather/notes, not Iris's Radicale-dependent tools).
       // Returns immediately; Iris compiles async and POSTs to /api/summaries, so the
       // client polls /api/summaries for the fresh digest to land.
       if (req.method === 'POST' && pathname === '/api/digest/generate') {
@@ -4588,11 +4850,71 @@ export function startStatusServer(d: StatusDeps): void {
           return json(res, { ok: false, error: String(err?.message ?? err) });
         }
       }
+      // Alpha Stack (2026-09-22): the trading research stack copied from the
+      // old home into /opt/Warden/trading. The dashboard view embeds the
+      // stack's OWN webapp (trading/webapp — stdlib server bound to 0.0.0.0
+      // so the dashboard's mobile/LAN clients reach it; probed here on the
+      // loopback). The webapp is not a daemon: it is spawned on
+      // demand by the start route below (same detached-spawn pattern as the
+      // training loop steps) and the status route reports whether it is up.
+      const alphastackWebappUp = async () => {
+        try {
+          const resp = await fetch('http://127.0.0.1:8765/api/status', { signal: AbortSignal.timeout(1000) });
+          return resp.ok;
+        } catch { return false; }
+      };
+      if (pathname === '/api/alphastack/status' && req.method === 'GET') {
+        try {
+          const root = path.join(process.cwd(), 'trading');
+          const exists = (p: string) => fs.existsSync(p);
+          const inventory = {
+            root,
+            rootPresent: exists(root),
+            venvPython: exists(path.join(root, 'bin', 'python')),
+            webapp: exists(path.join(root, 'webapp', 'app.py')),
+          };
+          return json(res, { ok: true, webappUp: await alphastackWebappUp(), inventory });
+        } catch (err: any) {
+          return json(res, { ok: false, error: String(err?.message ?? err) });
+        }
+      }
+      if (pathname === '/api/alphastack/webapp/start' && req.method === 'POST') {
+        try {
+          if (await alphastackWebappUp()) return json(res, { ok: true, up: true, note: 'already running' });
+          const root = path.join(process.cwd(), 'trading');
+          const py = path.join(root, 'bin', 'python');
+          const script = path.join(root, 'webapp', 'app.py');
+          if (!fs.existsSync(py) || !fs.existsSync(script))
+            return json(res, { ok: false, error: 'trading venv or webapp missing' });
+          // A wedged instance that still holds 8765 without serving would block
+          // the fresh spawn — kill any stale copy first (it is a plain stdlib
+          // server; state lives on disk, so a restart loses nothing).
+          try { spawnSync('pkill', ['-f', 'webapp/app.py'], { stdio: 'ignore' }); } catch {}
+          fs.mkdirSync(path.join(root, 'logs'), { recursive: true });
+          const out = fs.openSync(path.join(root, 'logs', 'webapp.log'), 'a');
+          const child = spawn(py, [script], { detached: true, stdio: ['ignore', out, out], cwd: root });
+          child.unref();
+          fs.closeSync(out);
+          logger.info({ pid: child.pid }, 'alpha-stack webapp started');
+          // Bounded readiness wait — the stdlib server binds in well under a
+          // second; never hand back "started" for a server that never came up.
+          let up = false;
+          for (let i = 0; i < 10 && !up; i++) {
+            await new Promise((r) => setTimeout(r, 500));
+            up = await alphastackWebappUp();
+          }
+          return up
+            ? json(res, { ok: true, up: true, pid: child.pid })
+            : json(res, { ok: false, error: 'webapp did not come up within 5s — check trading/logs/webapp.log' });
+        } catch (err: any) {
+          return json(res, { ok: false, error: String(err?.message ?? err) });
+        }
+      }
       // ── Warden Phone (Twilio voice line) ────────────────────────────────
       // The phone is a systemd user service (`warden-phone.service`, aiohttp on
       // :8771). This tab surfaces its state, config (secrets masked) and recent
       // call transcript, and lets the owner start/stop/restart the service.
-      const PHONE_DIR = '/home/user/your-project/warden-phone';
+      const PHONE_DIR = '/home/dominic/bessy/warden-phone';
       const readPhoneConfig = () => {
         const cfg: Record<string, Record<string, string>> = {};
         let section = '';
@@ -4641,7 +4963,7 @@ export function startStatusServer(d: StatusDeps): void {
             const colon = body.indexOf(':');
             const kind = colon > 0 ? body.slice(0, colon).trim() : body;
             const text = colon > 0 ? body.slice(colon + 1).trim().replace(/^['"]|['"]$/g, '') : '';
-            if (!/^(heard|reply|authenticated|auth failed)/.test(kind)) continue;
+            if (!/^(heard|reply|authenticated|auth failed|owner|rejecting)/.test(kind)) continue;
             rows.push({ ts, kind, text });
           }
           return rows.slice(-40);
@@ -5701,6 +6023,7 @@ export function startStatusServer(d: StatusDeps): void {
     logger.info({ port: STATUS_PORT, host: bindHost }, 'Warden Dashboard started');
     try { ensureHeartbeatTask(); } catch (e) { logger.warn({ err: e }, 'Heartbeat seed failed'); }
     try { ensureBlogAutoposterTask(); } catch (e) { logger.warn({ err: e }, 'Blog autoposter seed failed'); }
+    try { initMobile(); } catch (e) { logger.warn({ err: e }, 'mobile init failed'); }
   });
 
   // Hourly cleanup of expired user sessions removed (multi-user session table gone).

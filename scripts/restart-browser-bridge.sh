@@ -15,7 +15,7 @@
 # Called from warden.service ExecStartPost. Failure is reported, never
 # fatal — the browser is optional, never blocking (see CLAUDE.md).
 BRIDGE_WAIT="${BRIDGE_WAIT:-30}"
-DOCTOR=/home/user/.npm-global/bin/mcp-chrome-bridge
+DOCTOR=/home/dominic/.npm-global/bin/mcp-chrome-bridge
 
 bridge_up() { ss -tln | grep -q '127.0.0.1:12306'; }
 

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>Warden — Dashboard</title>
-<link rel="stylesheet" href="/css/style.css?v=20261126g">
+<link rel="stylesheet" href="/css/style.css?v=20261130e">
 <!-- Prefetch all help pages in parallel in the background so they open
      instantly when the user clicks a help link. -->
 <link rel="prefetch" href="/help/not-a-chatbot.html">
@@ -46,6 +46,14 @@
       <button class="rail-btn" data-view="marm" data-tip="MARM Memory">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a4 4 0 00-4 4v1a4 4 0 00-3 6.5A4 4 0 0012 21a4 4 0 007-6.5A4 4 0 0016 8V7a4 4 0 00-4-4z"/><circle cx="12" cy="12" r="2"/></svg>
         <span class="rail-label">MARM</span>
+      </button>
+      <button class="rail-btn rail-btn-red" data-view="android" data-tip="Android">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2" width="10" height="20" rx="2"/><line x1="11" y1="18" x2="13" y2="18"/></svg>
+        <span class="rail-label">Android</span>
+      </button>
+      <button class="rail-btn rail-btn-red" data-view="alphastack" data-tip="Alpha Stack">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l4-6 4 3 5-8 5 5"/><path d="M3 21h18"/></svg>
+        <span class="rail-label">Alpha Stack</span>
       </button>
       <button class="rail-btn" data-view="imagegen" data-tip="Image Gen">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
@@ -215,6 +223,21 @@
             <span id="chatLockBannerText"></span>
           </div>
 
+          <div id="planBanner" style="display:none;margin:0 0 10px;padding:9px 12px;border:1px solid #7c5a1e;border-radius:8px;background:#241b08;color:#e8c98a;font-size:13px">
+            <span id="planBannerText">Plan mode — read-only. Warden can look, not touch.</span>
+          </div>
+
+          <div id="planReadyCard" style="display:none;margin:0 0 10px;padding:12px;border:1px solid #4a6b12;border-radius:8px;background:#1c2410;color:#cde8a0;font-size:13px">
+            <div style="font-weight:600;margin-bottom:4px">Plan ready for approval</div>
+            <div id="planReadyTitle" style="font-weight:600;margin-bottom:4px"></div>
+            <div id="planReadySummary" style="opacity:.85;margin-bottom:8px"></div>
+            <div id="planReadyPath" class="mono" style="opacity:.7;margin-bottom:10px;word-break:break-all"></div>
+            <div style="display:flex;gap:8px">
+              <button class="btn btn-primary btn-sm" id="btnPlanApprove">Approve &amp; implement</button>
+              <button class="btn btn-ghost btn-sm" id="btnPlanKeep">Keep planning</button>
+            </div>
+          </div>
+
           <div class="messages" id="messages">
             <div class="msg-empty" id="msgEmpty">
               <div class="big">J</div>
@@ -237,6 +260,9 @@
               <button class="btn btn-ghost btn-icon" id="btnVoice" title="Voice input">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z"/><path d="M19 10v2a7 7 0 01-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
               </button>
+              <button class="btn btn-ghost btn-sm" id="btnPlanMode" title="Toggle plan mode (Shift+Tab). Plan mode is read-only.">
+                <span class="plan-pill" id="planPill">Plan</span>
+              </button>
               <!-- Mobile-only: relocated from the chat header (which wraps and
                    creates blank space on phone). Hidden on desktop via CSS. -->
               <button class="btn btn-ghost btn-sm" id="btnNewThoughtMobile" title="Start a fresh thought (clears cursor)">New Thought</button>
@@ -247,7 +273,7 @@
               <textarea id="chatInput" rows="1" placeholder="Message Warden"></textarea>
               <button class="btn btn-primary" id="btnSend" title="Send">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
-                Send
+                <span id="btnSendLabel">Send</span>
               </button>
             </div>
           </div>
@@ -352,6 +378,7 @@
       <section class="view" id="view-calendar">
         <div class="chat-meta-row">
           <span class="chip" id="calTitle">Calendar</span>
+          <span class="dim hidden" id="calKontactBadge" style="margin-left:6px">synced to Kontact via Radicale</span>
           <span class="spacer"></span>
           <button class="btn btn-primary btn-sm" id="btnCalNew">+ New Event</button>
           <button class="btn btn-ghost btn-sm" id="btnCalSelect">Calendars</button>
@@ -583,24 +610,86 @@
         </div>
       </section>
 
-      <!-- ===== Activity view ===== -->
+      <!-- ===== Activity view (Agents) ===== -->
       <section class="view" id="view-activity">
-        <div class="chat-meta-row">
-          <span class="chip">agent activity</span>
-          <span class="spacer"></span>
-          <button class="btn btn-ghost btn-sm" id="btnRefreshActivity">Refresh</button>
+        <div class="view-header">
+          <h2 class="view-title">Agents</h2>
+          <div style="display:flex;gap:8px;align-items:center">
+            <span id="activityStatusPill" class="status-pill idle">idle</span>
+            <button class="btn btn-ghost btn-sm" id="btnRefreshActivity" title="Refresh">⟳</button>
+          </div>
         </div>
-        <div style="overflow-y:auto;padding:14px;flex:1;min-height:0">
-          <div class="section-divider">Live status</div>
-          <div class="kv-list" id="liveStatusKv"></div>
-          <div class="section-divider">Active agents</div>
-          <div class="activity-list" id="activityList"></div>
-          <div class="section-divider">Recent activity (last 20)</div>
-          <div class="activity-list" id="recentActivityList"></div>
+        <div class="view-body-padded" style="display:grid;grid-template-columns:1fr 380px;gap:20px;min-height:0">
+          <!-- Left: Active agents -->
+          <div style="display:flex;flex-direction:column;gap:16px;min-height:0">
+            <div class="panel" style="flex:1;display:flex;flex-direction:column;min-height:0">
+              <div class="panel-header">
+                <h3 class="panel-title">Active agents</h3>
+                <span class="badge" id="activeAgentCount">0</span>
+              </div>
+              <div class="panel-body" id="activeAgentsList" style="flex:1;overflow:auto;min-height:0">
+                <div class="empty-state" style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;color:var(--text-faint);padding:40px">
+                  <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="opacity:0.3;margin-bottom:12px"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2z"/><path d="M12 6v6l4 2"/></svg>
+                  <p style="font-size:14px;margin:0">No agents running</p>
+                  <p style="font-size:11px;margin-top:4px">Agents appear here when a task starts</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="panel" style="flex:1;display:flex;flex-direction:column;min-height:0">
+              <div class="panel-header">
+                <h3 class="panel-title">Background jobs</h3>
+                <span class="badge" id="bgJobCount">0</span>
+              </div>
+              <div class="panel-body" id="bgJobsList" style="flex:1;overflow:auto;min-height:0">
+                <div class="empty-state" style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;color:var(--text-faint);padding:40px">
+                  <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="opacity:0.3;margin-bottom:12px"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+                  <p style="font-size:14px;margin:0">No background jobs</p>
+                  <p style="font-size:11px;margin-top:4px">Long-running tasks appear here</p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right: System status + Recent activity -->
+          <div style="display:flex;flex-direction:column;gap:16px;min-height:0">
+            <div class="panel" style="flex:0 0 auto">
+              <div class="panel-header">
+                <h3 class="panel-title">System</h3>
+              </div>
+              <div class="panel-body" id="systemStatusKv" style="font-size:12px"></div>
+            </div>
+
+            <div class="panel" style="flex:1;display:flex;flex-direction:column;min-height:0">
+              <div class="panel-header">
+                <h3 class="panel-title">Recent activity</h3>
+                <span class="badge" id="recentActivityCount">0</span>
+              </div>
+              <div class="panel-body" id="recentActivityList" style="flex:1;overflow:auto;min-height:0">
+                <div class="empty-state" style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;color:var(--text-faint);padding:40px">
+                  <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="opacity:0.3;margin-bottom:12px"><path d="M9 5v14"/><path d="M15 5v14"/><path d="M4 12h16"/></svg>
+                  <p style="font-size:14px;margin:0">No recent activity</p>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
 
       <!-- ===== Training view ===== -->
+      <!-- ===== Alpha Stack view — embeds the stack's own webapp (127.0.0.1:8765) ===== -->
+      <section class="view" id="view-alphastack">
+        <div class="chat-meta-row">
+          <span class="chip">alpha stack</span>
+          <span class="chip" id="alphaStackStatus">…</span>
+          <span class="spacer"></span>
+          <button class="btn btn-ghost btn-sm" id="btnAlphaStackRefresh">Refresh</button>
+        </div>
+        <div style="flex:1;min-height:0;display:flex;flex-direction:column">
+          <iframe id="alphaStackFrame" title="Alpha Stack webapp" style="flex:1;width:100%;border:0;display:none;background:var(--bg,#111)"></iframe>
+          <div id="alphaStackFallback" class="dim mono" style="font-size:12px;padding:14px;overflow-y:auto"></div>
+        </div>
+      </section>
 
       <!-- ===== MARM view — embeds MARM's own Console webapp (127.0.0.1:8002) ===== -->
       <section class="view" id="view-marm">
@@ -1227,6 +1316,73 @@ Write what you want the AI to do periodically. For example:
         </div>
       </section>
 
+      <section class="view" id="view-android">
+        <div class="pair-card" data-pair-card style="margin:16px 16px 0">
+          <div class="pair-qr-wrap">
+            <img class="pair-qr" alt="pair QR">
+            <div class="pair-qr-empty">no pairing key set</div>
+          </div>
+          <div class="pair-info">
+            <div class="pair-title">Pair your phone</div>
+            <div class="pair-host"></div>
+            <div class="pair-setup">
+              <div class="pair-hint">Paste a Tailscale <b>auth key</b> (<code>tskey-auth-…</code>) to use directly, or an <b>API token</b> (<code>tskey-api-…</code>) and Warden mints a fresh one.</div>
+              <a class="pair-apikey-link" href="https://login.tailscale.com/admin/settings/keys" target="_blank" rel="noopener">Open Tailscale → Settings → Keys ↗</a>
+              <div class="pair-apikey-row">
+                <input class="pair-apikey" type="password" placeholder="tskey-auth-… or tskey-api-…" autocomplete="off" spellcheck="false">
+                <button class="btn btn-sm pair-apikey-save">Save key</button>
+              </div>
+            </div>
+            <div class="pair-hint">Open the Warden app on your phone, tap <b>Pair</b>, and scan this code to join this tailnet.</div>
+            <div class="pair-key-text"></div>
+            <div class="pair-status"></div>
+            <div class="pair-actions"><button class="btn btn-sm pair-revoke">Revoke key</button></div>
+          </div>
+        </div>
+        <div class="view-header">
+          <h2 class="view-title">Android</h2>
+          <div style="display:flex;gap:8px;align-items:center">
+            <span id="mobile-status-pill" style="padding:3px 10px;border-radius:999px;background:#222;font-size:12px">off</span>
+            <button class="btn btn-sm" id="btn-mobile-connect">Connect phone</button>
+            <button class="btn btn-accent btn-sm" id="btn-mobile-start">Start loop</button>
+            <button class="btn btn-sm" id="btn-mobile-stop">Stop loop</button>
+          </div>
+        </div>
+        <div class="view-body-padded" style="display:grid;grid-template-columns:340px 1fr;gap:20px;align-items:start">
+          <div>
+            <div class="info-banner info-banner-subtle" id="mobile-device">Checking device…</div>
+            <div style="margin-top:8px;display:flex;gap:6px;align-items:center">
+              <input id="mobile-address" placeholder="ip:port (blank = find automatically)" autocomplete="off" spellcheck="false"
+                style="flex:1;min-width:0;background:#0b0d10;border:1px solid #222;color:#ddd;padding:6px;border-radius:6px;font-size:12px">
+            </div>
+            <div style="margin-top:12px;border:1px solid #222;border-radius:12px;overflow:hidden;background:#000">
+              <img id="mobile-frame" alt="phone screen" style="display:block;width:100%;height:auto" src="/api/mobile/frame">
+            </div>
+            <div style="margin-top:8px;font-size:12px;color:#888" id="mobile-meta"></div>
+            <h3 class="alarm-cal-heading" style="margin-top:16px">Objective</h3>
+            <div id="mobile-objective" style="font-size:12px;color:#bbb;white-space:pre-wrap;max-height:240px;overflow:auto"></div>
+          </div>
+          <div>
+            <h3 class="alarm-cal-heading">Talent</h3>
+            <div style="display:flex;gap:8px;margin-bottom:8px;align-items:center">
+              <select id="talent-select" style="flex:1;background:#0b0d10;border:1px solid #222;color:#ddd;padding:6px;border-radius:6px;font-size:12px"></select>
+              <button class="btn btn-sm" id="btn-talent-new">+ New</button>
+            </div>
+            <div style="display:flex;gap:8px;margin-bottom:8px;align-items:center">
+              <select id="talent-skill-picker" style="flex:1;background:#0b0d10;border:1px solid #222;color:#777;padding:6px;border-radius:6px;font-size:12px"></select>
+            </div>
+            <div id="mobile-loop-editor" style="display:none;flex-direction:column;gap:6px;border:1px solid #1c2026;border-radius:8px;padding:8px;font-size:12px"></div>
+            <h3 class="alarm-cal-heading" style="margin-top:16px">Activity</h3>
+            <div id="mobile-journal" style="display:flex;flex-direction:column;gap:6px;height:340px;overflow:auto;border:1px solid #1c2026;border-radius:10px;padding:10px"></div>
+            <div style="margin-top:14px;display:flex;flex-direction:column;gap:6px;border:1px solid #181c22;border-radius:10px;padding:9px 10px;background:#0d1015">
+              <div style="display:flex;align-items:center;gap:10px;font-size:11px;color:#8b95a5;line-height:1"><span style="width:38px;letter-spacing:.5px">CPU</span><canvas id="sys-cpu" width="260" height="18" style="flex:1;height:18px;background:#0b0d10;border-radius:3px"></canvas><span id="sys-cpu-v" style="width:36px;text-align:right;color:#cbd5e1">0%</span></div>
+              <div style="display:flex;align-items:center;gap:10px;font-size:11px;color:#8b95a5;line-height:1"><span style="width:38px;letter-spacing:.5px">GPU 0</span><canvas id="sys-gpu0" width="260" height="18" style="flex:1;height:18px;background:#0b0d10;border-radius:3px"></canvas><span id="sys-gpu0-v" style="width:36px;text-align:right;color:#cbd5e1">0%</span></div>
+              <div style="display:flex;align-items:center;gap:10px;font-size:11px;color:#8b95a5;line-height:1"><span style="width:38px;letter-spacing:.5px">GPU 1</span><canvas id="sys-gpu1" width="260" height="18" style="flex:1;height:18px;background:#0b0d10;border-radius:3px"></canvas><span id="sys-gpu1-v" style="width:36px;text-align:right;color:#cbd5e1">0%</span></div>
+              <div style="font-size:10px;color:#5f6b7a;margin-top:1px" id="sys-mem"></div>
+            </div>
+          </div>
+        </div>
+      </section>
 
       <!-- Logs (chat history browser) -->
 
@@ -1729,8 +1885,10 @@ In parallel, delegate to Atlas: (1) screenshot example.com, AND
 </div>
 
 <script src="/js/pim.js"></script>
-<script src="/js/app.js?v=20261126g"></script>
+<script src="/js/app.js?v=20261130f"></script>
 <script src="/js/userdash-utils.js"></script>
-<script src="/js/userdash-extras.js"></script>
+<script src="/js/userdash-extras.js?v=20261129a"></script>
+<script src="/js/mobile.js"></script>
+<script src="/js/pair.js?v=20261130e"></script>
 </body>
 </html>
