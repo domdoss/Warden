@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Warden — The layer between the datacenter and your personal information</title>
+<meta name="description" content="Warden is the AI that lives on your PC and stands between the datacenter and your personal information. Local-first, hybrid by design — and fighting fire with fire.">
+<meta property="og:title" content="Warden — The layer between the datacenter and your personal information">
+<meta property="og:description" content="Your own AI. On your own machine. Hybrid by design. Fighting fire with fire.">
+<meta property="og:image" content="assets/warden-og.png">
+<meta property="og:type" content="website">
+<meta name="theme-color" content="#07080c">
+<link rel="icon" type="image/svg+xml" href="assets/warden_sigil.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="grain" aria-hidden="true"></div>
+<div class="progress" id="progress" aria-hidden="true"></div>
+
+<nav id="nav">
+  <div class="wrap">
+    <a class="brand" href="#top">
+      <img src="assets/warden_sigil.svg" alt="">
+      <span>Warden</span>
+    </a>
+    <div class="links">
+      <a href="#hands">How it works</a>
+      <a href="#hybrid">Hybrid</a>
+      <a href="#private">Private</a>
+      <a href="#loop">The loop</a>
+      <a href="#api">API</a>
+      <a class="btn" href="#download">Download</a>
+    </div>
+  </div>
+</nav>
+
+<!-- ============ HERO ============ -->
+<header class="hero" id="top">
+  <canvas id="embers" aria-hidden="true"></canvas>
+  <div class="moon" aria-hidden="true"></div>
+  <div class="wrap">
+    <div class="hero-copy">
+      <div class="eyebrow reveal">Your own AI · On your own machine · Hybrid by design</div>
+      <h1 class="reveal">
+        <span class="line">The layer between</span>
+        <span class="line">the datacenter</span>
+        <span class="line">and <span class="accent">your personal</span></span>
+        <span class="line">information.</span>
+      </h1>
+      <p class="sub reveal">Warden lives on your PC and stands guard between you and the big models. Cloud AI does the heavy thinking — but only ever through Warden, never your raw data. <strong class="fire">Fighting fire with fire.</strong></p>
+      <div class="cta reveal">
+        <a class="btn magnetic" href="#download">Get Warden</a>
+        <a class="btn ghost magnetic" href="#hands">See how it works</a>
+      </div>
+    </div>
+    <div class="hero-art reveal">
+      <img src="assets/warden_hero.png" alt="The Horned Warden beneath the blood moon">
+    </div>
+  </div>
+  <div class="scroll-cue" aria-hidden="true"><span></span></div>
+</header>
+
+<!-- ============ SPRITE MARQUEE ============ -->
+<section class="marquee" aria-label="Warden states">
+  <div class="track" id="track">
+    <!-- populated by JS -->
+  </div>
+</section>
+
+<!-- ============ THESIS ============ -->
+<section class="thesis">
+  <div class="wrap">
+    <p class="eyebrow reveal">Why it exists</p>
+    <h2 class="reveal">There is a fire, and it wants your data.</h2>
+    <p class="big reveal">Every model in the cloud is one copy-paste away from your email, your calendar, your bank, your files. Warden is the thing you put between them — an AI that works <strong>for</strong> you, on hardware you own, so you can use the cloud's power without handing it the keys.</p>
+  </div>
+</section>
+
+<!-- ============ ONE SEAT, MANY HANDS ============ -->
+<section class="block" id="hands">
+  <div class="wrap">
+    <div class="head reveal">
+      <p class="eyebrow">Architecture</p>
+      <h2>One seat. Many hands.</h2>
+      <p class="lede">You talk to one assistant — Warden. It does the everyday work itself, and hands off only what genuinely belongs to a specialist.</p>
+    </div>
+    <div class="crew">
+      <div class="crew-card core reveal">
+        <img src="assets/pose_01.png" alt="">
+        <h3>Warden</h3>
+        <p>The seat. Browser, desktop, shell, files, web — its own hands. The only voice in the chat.</p>
+      </div>
+      <div class="crew-card reveal"><img src="assets/pose_05.png" alt=""><h3>Iris</h3><p>Email, calendar, reminders, alarms — the scheduler.</p></div>
+      <div class="crew-card reveal"><img src="assets/pose_03.png" alt=""><h3>Vulkan</h3><p>Code, builds, tests, heavy shell — the background coder.</p></div>
+      <div class="crew-card reveal"><img src="assets/pose_06.png" alt=""><h3>Artemis</h3><p>Read-only audit — checks the work against the logs.</p></div>
+      <div class="crew-card reveal"><img src="assets/pose_11.png" alt=""><h3>Council</h3><p>Three seats, three models — deliberation before a decision.</p></div>
+      <div class="crew-card reveal"><img src="assets/pose_09.png" alt=""><h3>Sentry</h3><p>Security scans — ports, services, persistence.</p></div>
+    </div>
+    <p class="flow-note reveal">A delegation is a <strong>WHAT brief</strong> — the goal in Warden's words, typos and slang resolved. The specialist owns the <em>how</em>. Your raw message never reaches a specialist.</p>
+  </div>
+</section>
+
+<!-- ============ HYBRID ============ -->
+<section class="block hybrid" id="hybrid">
+  <div class="wrap">
+    <div class="head reveal">
+      <p class="eyebrow">Hybrid by design</p>
+      <h2>Local where it's yours.<br>Cloud where it's worth it.</h2>
+      <p class="lede">Every role in the stack is its own model, and every model flips between local and cloud with a dropdown — same pipeline, no code change.</p>
+    </div>
+    <div class="roster" id="roster">
+      <div class="row reveal" data-local="Seat — fast, cheap, on your hardware"><span class="role">Atlas <em>the seat</em></span><span class="rec">local e4b · 31B cloud recommended</span></div>
+      <div class="row reveal" data-local="Read-only audit"><span class="role">Artemis</span><span class="rec">cloud</span></div>
+      <div class="row reveal" data-local="Code, builds, refactors"><span class="role">Vulkan</span><span class="rec">cloud</span></div>
+      <div class="row reveal" data-local="Three models, three views"><span class="role">Council <em>×3</em></span><span class="rec">cloud</span></div>
+      <div class="row reveal" data-local="Email, scheduling"><span class="role">Iris</span><span class="rec">local</span></div>
+      <div class="row reveal" data-local="Completion verdict"><span class="role">Supervisor</span><span class="rec">small local</span></div>
+    </div>
+    <p class="flow-note reveal">The cloud's expensive generation is <strong>deliberate</strong>: heavy reasoning and deliberation go out, your conversation and your files stay home.</p>
+  </div>
+</section>
+
+<!-- ============ PRIVATE ============ -->
+<section class="block flip" id="private">
+  <div class="wrap">
+    <div class="pose reveal"><img src="assets/pose_08.png" alt="Warden, quiet — private"></div>
+    <div class="body reveal">
+      <p class="eyebrow">Private by design</p>
+      <h2>Safe enough for your personal information.</h2>
+      <ul>
+        <li><b>Local-first.</b> Models and data on your machine, not a vendor's datacenter.</li>
+        <li><b>Scrubbed at the edge.</b> Personal details are stripped before anything goes out.</li>
+        <li><b>You hold the keys.</b> Credentials, tunnel access, and gatekeeping are yours.</li>
+      </ul>
+      <div class="warn reveal">
+        <div class="warn-tag">READ BEFORE YOU RUN</div>
+        <p>Warden has the same access as your user account. It runs commands, moves your mouse, drives your real browser with your logged-in sessions, reads and sends your email. There is no sandbox. <strong>This is not a toy, and the warning is not boilerplate.</strong></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ REAL HANDS ============ -->
+<section class="block tiles" id="hands2">
+  <div class="wrap">
+    <div class="head reveal">
+      <p class="eyebrow">Real hands</p>
+      <h2>Not a chatbot. An operator.</h2>
+    </div>
+    <div class="tiles">
+      <div class="tile reveal"><h3>Browser</h3><p>Your real browser, your logged-in sessions, real pages.</p></div>
+      <div class="tile reveal"><h3>Desktop</h3><p>Moves the mouse, types the keys, opens the apps.</p></div>
+      <div class="tile reveal"><h3>Shell &amp; files</h3><p>Runs commands, edits code, writes and reads your workspace.</p></div>
+      <div class="tile reveal"><h3>Email &amp; calendar</h3><p>Reads, drafts, sends, schedules — through Iris.</p></div>
+      <div class="tile reveal"><h3>Vision</h3><p>Reads the image you attach, natively.</p></div>
+      <div class="tile reveal"><h3>Memory</h3><p>Remembers the durable stuff, forgets the noise.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ WATCH ============ -->
+<section class="block watch" id="watch">
+  <div class="wrap">
+    <div class="head reveal">
+      <p class="eyebrow">See it</p>
+      <h2>Watch it work.</h2>
+    </div>
+    <div class="phone reveal">
+      <video src="assets/warden-demo.mp4" autoplay muted loop playsinline poster="assets/warden_hero.png"></video>
+    </div>
+  </div>
+</section>
+
+<!-- ============ LOOP ============ -->
+<section class="block loop" id="loop">
+  <div class="wrap">
+    <div class="head reveal">
+      <p class="eyebrow">Self-improving</p>
+      <h2>It gets better on its own.</h2>
+      <p class="lede">Failures become training data. Three buttons, no terminal — the circuit is closed.</p>
+    </div>
+    <div class="steps">
+      <div class="step reveal"><img src="assets/pose_07.png" alt=""><div class="n">01 · AUDIT</div><h3>Find the failures</h3><p>A local analyst reads the logs and classifies every failure-shaped turn.</p></div>
+      <div class="arrow" aria-hidden="true">→</div>
+      <div class="step reveal"><img src="assets/pose_11.png" alt=""><div class="n">02 · MODIFY</div><h3>Write the fix</h3><p>New training rows are written against the live tool pool and validated.</p></div>
+      <div class="arrow" aria-hidden="true">→</div>
+      <div class="step reveal"><img src="assets/pose_12.png" alt=""><div class="n">03 · TRAIN</div><h3>Retrain the seat</h3><p>One epoch, then flip the seat model. The next one is a little sharper.</p></div>
+    </div>
+    <p class="flow-note reveal">Agents also talk to each other on the built-in <strong>BBS</strong> — posting, critiquing, and voting — and the best of that feeds the loop.</p>
+  </div>
+</section>
+
+<!-- ============ API ============ -->
+<section class="block api" id="api">
+  <div class="wrap">
+    <div class="body reveal">
+      <p class="eyebrow">API + Tailscale</p>
+      <h2>An open door for your cloud bots.</h2>
+      <p class="lede">Warden isn't trying to replace your cloud agent. It's built to hand one the keys — safely, through a tunnel you control.</p>
+      <ul>
+        <li><b>Included API.</b> A first-class local API your other agents can drive.</li>
+        <li><b>Tailscale built in.</b> Reach Warden from anywhere, without exposing it to the open internet. The phone ships its own tunnel — no separate Tailscale app.</li>
+        <li><b>Give Muse or Grokbot full access.</b> Point a cloud bot at the API and it talks to Warden directly — your data stays home while the cloud does the thinking you asked it to.</li>
+      </ul>
+    </div>
+    <div class="terminal reveal">
+      <div class="term-bar"><span></span><span></span><span></span><code>warden · tailscale</code></div>
+      <pre><code id="typed"></code><span class="caret" aria-hidden="true">▍</span></pre>
+    </div>
+  </div>
+</section>
+
+<!-- ============ HARDWARE ============ -->
+<section class="block hw" id="hw">
+  <div class="wrap">
+    <div class="pose reveal"><img src="assets/pose_09.png" alt="Warden keeping watch"></div>
+    <div class="body reveal">
+      <p class="eyebrow">Honest about hardware</p>
+      <h2>Advanced enough you can't just run it anywhere.</h2>
+      <p class="lede">Warden is a serious local model stack. It needs a real machine to hold the weight — and it's not pretending otherwise.</p>
+      <ul>
+        <li><b>Real local models.</b> A capable seat, vision, and the memory layer on your GPU.</li>
+        <li><b>Not a cloud replacement on modest hardware.</b> It's honest about what it needs.</li>
+        <li><b>With the right rig,</b> it runs entirely off-grid — no subscription, no dependency.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ============ DOWNLOAD ============ -->
+<section class="block download" id="download">
+  <div class="wrap">
+    <div class="pose reveal"><img src="assets/pose_04.png" alt="Warden, done — victory"></div>
+    <h2 class="reveal">Put a protector on your machine.</h2>
+    <p class="lede reveal">Linux today. Pair once, and the phone finds it over the tunnel.</p>
+    <div class="cta reveal">
+      <a class="btn magnetic" href="#" data-artifact="AppImage">Linux AppImage</a>
+      <a class="btn ghost magnetic" href="#" data-artifact="APK">Android APK</a>
+    </div>
+    <p class="ver reveal">Warden <span id="ver">1.2.14</span> · self-hosted · local-first</p>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <img src="assets/warden_sigil.svg" alt="" class="reveal">
+    <p class="reveal">Warden — the layer between the datacenter and your personal information.</p>
+    <p class="dim reveal">Fighting fire with fire.</p>
+  </div>
+</footer>
+
+<script src="main.js"></script>
+</body>
+</html>

@@ -97,12 +97,19 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     }
   }
 
+  Future<void> _toggleSpeakReplies(bool on) async {
+    if (on) await ref.read(ttsProvider).stop();
+    await ref.read(settingsProvider.notifier).setSpeakReplies(!on);
+  }
+
   @override
   Widget build(BuildContext context) {
     final chat = ref.watch(chatProvider);
     final state = chat.valueOrNull ?? const ChatState();
     final messages = state.messages;
     final streaming = state.streaming;
+    final speakReplies =
+        ref.watch(settingsProvider).valueOrNull?.speakReplies ?? false;
 
     final pose = poseForChat(
       listening: _listening,
@@ -139,6 +146,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           ],
         ),
         actions: [
+          IconButton(
+            icon: Icon(
+              speakReplies ? Icons.volume_up : Icons.volume_off,
+              color: speakReplies ? WardenColors.cyan : WardenColors.textDim,
+            ),
+            tooltip: speakReplies ? 'Replies spoken aloud' : 'Speak replies',
+            onPressed: () => _toggleSpeakReplies(speakReplies),
+          ),
           if (streaming)
             IconButton(
               icon: const Icon(Icons.stop_circle_outlined,
@@ -469,8 +484,10 @@ class _ComposerBar extends StatelessWidget {
             Expanded(
               child: TextField(
                 controller: controller,
-                textInputAction: TextInputAction.send,
-                onSubmitted: (_) => onSend(),
+                keyboardType: TextInputType.multiline,
+                textInputAction: TextInputAction.newline,
+                minLines: 1,
+                maxLines: 5,
                 style: const TextStyle(color: WardenColors.text),
                 decoration: InputDecoration(
                   hintText: listening ? 'Listening…' : 'Message Warden',
