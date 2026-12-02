@@ -21,7 +21,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { WORKSPACE_ROOT, OLLAMA_URL } from './config.js';
-import { getChatHistory, getRouterState } from './db.js';
+import { getChatHistory, getRouterState, setRouterState } from './db.js';
 import { pushAgentStatus } from './agent-spawn.js';
 import { logger } from './logger.js';
 // Circular with memory-tree.ts (it imports marmLogEntries from here) — safe:
@@ -29,8 +29,8 @@ import { logger } from './logger.js';
 // is a hoisted function declaration.
 import { noteTreeActivity } from './memory-tree.js';
 
-const COOLDOWN_MS = 15 * 60 * 1000; // max one writeback per chat per 15 min
-const MIN_NEW_MESSAGES = 25; // wait for a real run of conversation before distilling
+const COOLDOWN_MS = 0; // no time gate — the trigger is message count (below)
+const MIN_NEW_MESSAGES = 30; // distil every 30 new messages, per the operator's rule
 const TRANSCRIPT_LIMIT = 30; // messages fed to the distiller
 const MEMORY_COMPACT_THRESHOLD = 16_000; // chars — compact MEMORY.md beyond this
 const MEMORY_COMPACT_TARGET = 8_000;
@@ -437,19 +437,30 @@ export async function runMemoryWriteback(chatJid: string): Promise<void> {
     if (history.length === 0) return;
 
     const newest = history[history.length - 1].timestamp;
-    const prev = lastWriteback[chatJid];
+    // Persist the cooldown so a service restart cannot reset it. The in-memory
+    // map made every restart distil the whole window again — MEMORY.md was
+    // rewritten after each restart, minutes apart (2026-12-02).
+    const prevTsRaw = getRouterState('mercury:last_writeback_ts') || '';
+    const prevMsgRaw = getRouterState('mercury:last_writeback_msg') || '';
+    const prev = lastWriteback[chatJid]
+      || (prevTsRaw ? { ts: Date.parse(prevTsRaw) || 0, lastMessageTs: prevMsgRaw } : undefined);
     // Distill only what's NEW since the last writeback (or the whole window on
     // the first run). Re-reading the full 30-message window every turn re-logs
     // old durable facts each time — a growing run-on duplicate. New-only keeps
     // each fact distilled once.
     let toDistill = history;
     if (prev) {
-      if (Date.now() - prev.ts < COOLDOWN_MS) return;
       toDistill = history.filter((m) => m.timestamp > prev.lastMessageTs);
-      if (toDistill.length < MIN_NEW_MESSAGES) return;
     }
+    // The trigger is the count, in BOTH cases: never distil until 30 new
+    // messages have accumulated (a first run included).
+    if (toDistill.length < MIN_NEW_MESSAGES) return;
     // Claim the slot up-front so concurrent calls for the same chat bail out.
     lastWriteback[chatJid] = { ts: Date.now(), lastMessageTs: newest };
+    try {
+      setRouterState('mercury:last_writeback_ts', new Date().toISOString());
+      setRouterState('mercury:last_writeback_msg', newest);
+    } catch { /* best-effort persistence */ }
 
     const configured = resolveMemoryModel();
     if (!configured) return; // no Mercury/Atlas model set in Settings — never fall back to a hardcoded model

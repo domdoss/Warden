@@ -436,7 +436,7 @@ export class MicrosoftProvider implements OAuthProvider {
 
   // ── Private helpers ───────────────────────────────────────────────
 
-  private async fetchUserEmail(accessToken: string): Promise<string> {
+  async fetchUserEmail(accessToken: string): Promise<string> {
     const res = await fetch(`${GRAPH_BASE}`, {
       headers: { Authorization: `Bearer ${accessToken}` },
     });

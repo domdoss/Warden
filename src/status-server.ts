@@ -1014,7 +1014,7 @@ async function handleMessages(
       // Hide legacy AWARENESS trigger rows (pre-2026-09-15 eyes detector) —
       // internal events, not user-facing chat.
       .filter((m: any) => !(m.content || '').startsWith('AWARENESS'));
-    const planMode = getRouterState(`plan:${jid}`) === '1';
+    const planMode = getRouterState('plan') === '1';
     const planReady = readPlanReady(jid);
     return json(res, { messages, jid, planMode, planReady });
   }
@@ -1056,7 +1056,7 @@ async function handleMessages(
         timestamp: new Date().toISOString(),
         is_from_me: false,
         is_bot_message: true,
-        idea: getRouterState(`idea:${jid}`) || '',
+        idea: getRouterState('idea') || '',
       };
       deps.storeMessage(msg);
       if (!jid.startsWith('web:')) {
@@ -1074,37 +1074,37 @@ async function handleMessages(
     if (typeof body.model === 'string' && body.model.startsWith('userkey:')) {
       // User's own API key — store key ID for routing
       const keyId = body.model.slice(8);
-      setRouterState(`mode:${jid}`, 'userkey');
-      setRouterState(`userkey:${jid}`, keyId);
-      setRouterState(`model:${jid}`, '');
+      setRouterState('mode', 'userkey');
+      setRouterState('userkey', keyId);
+      setRouterState('model', '');
     } else if (typeof body.model === 'string' && body.model.startsWith('local:')) {
       const localModel = body.model.slice(6);
-      setRouterState(`mode:${jid}`, 'local');
-      setRouterState(`model:${jid}`, '');
-      setRouterState(`userkey:${jid}`, '');
-      if (localModel) setRouterState(`ollama_chat_model:${jid}`, localModel);
+      setRouterState('mode', 'local');
+      setRouterState('model', '');
+      setRouterState('userkey', '');
+      if (localModel) setRouterState('ollama_chat_model', localModel);
     } else if (body.model === 'local' || body.model === 'hybrid') {
-      setRouterState(`mode:${jid}`, body.model);
-      setRouterState(`model:${jid}`, '');
+      setRouterState('mode', body.model);
+      setRouterState('model', '');
     } else if (body.model === 'auto') {
       // Explicit "auto" resets to default Claude routing
-      setRouterState(`model:${jid}`, '');
-      setRouterState(`mode:${jid}`, '');
+      setRouterState('model', '');
+      setRouterState('mode', '');
     } else if (body.model) {
-      setRouterState(`model:${jid}`, body.model);
-      setRouterState(`mode:${jid}`, '');
+      setRouterState('model', body.model);
+      setRouterState('mode', '');
     }
     // Store verbose preference for this JID (controls thinking output visibility)
     if (typeof body.verbose === 'boolean') {
-      setRouterState(`verbose:${jid}`, body.verbose ? '1' : '0');
+      setRouterState('verbose', body.verbose ? '1' : '0');
     }
     // If body.model is undefined/empty, leave current mode/model untouched
 
     // Store idea scope for prompt injection (not visible in stored message)
     if (body.idea) {
-      setRouterState(`idea:${jid}`, body.idea);
+      setRouterState('idea', body.idea);
     } else {
-      setRouterState(`idea:${jid}`, '');
+      setRouterState('idea', '');
     }
 
     const msg: NewMessage = {
@@ -1150,7 +1150,7 @@ async function handleMessages(
 
 /** Read the pending plan-approval payload for a JID (from the runner's plan_ready callback). */
 function readPlanReady(jid: string): any {
-  const raw = getRouterState(`plan_ready:${jid}`);
+  const raw = getRouterState('plan_ready');
   if (!raw) return null;
   try { return JSON.parse(raw); } catch { return null; }
 }
@@ -1162,8 +1162,8 @@ async function handlePlanModeToggle(
   const body = parseJson(await parseBody(req)) as { jid?: string; planMode?: boolean };
   const jid = body.jid || getMainJid() || WEB_DASHBOARD_JID;
   const on = body.planMode === true;
-  setRouterState(`plan:${jid}`, on ? '1' : '0');
-  if (!on) setRouterState(`plan_ready:${jid}`, ''); // leaving plan mode drops any pending approval
+  setRouterState('plan', on ? '1' : '0');
+  if (!on) setRouterState('plan_ready', ''); // leaving plan mode drops any pending approval
   logger.info({ jid, on }, 'plan mode toggled');
   return json(res, { ok: true, planMode: on });
 }
@@ -1177,8 +1177,8 @@ async function handlePlanApprove(
   const ready = readPlanReady(jid);
   // Turn off plan mode and clear the pending card regardless, so the user can
   // always get back to write mode even if the card data is stale.
-  setRouterState(`plan:${jid}`, '0');
-  setRouterState(`plan_ready:${jid}`, '');
+  setRouterState('plan', '0');
+  setRouterState('plan_ready', '');
   const planPath = ready?.planPath || '';
   const tmpDir = ready?.tmpDir || '';
   const parts = ['Approved. Implement the plan now.'];
@@ -1208,7 +1208,7 @@ async function handlePlanKeep(
 ): Promise<void> {
   const body = parseJson(await parseBody(req)) as { jid?: string };
   const jid = body.jid || getMainJid() || WEB_DASHBOARD_JID;
-  setRouterState(`plan_ready:${jid}`, '');
+  setRouterState('plan_ready', '');
   logger.info({ jid }, 'plan approval dismissed — staying in plan mode');
   return json(res, { ok: true });
 }
@@ -1767,7 +1767,7 @@ async function handleSettings(res: http.ServerResponse): Promise<void> {
     toolPool: await readToolPool(),
     defaultAppCapabilities: DEFAULT_APP_CAPABILITIES,
     thinking: getRouterState('local:thinking')
-      || getRouterState(`thinking:${WEB_DASHBOARD_JID}`)
+      || getRouterState('thinking')
       || 'true',
     verbose: true,
     // Minutes of user-message idle before the Atlas context auto-clears.
@@ -2030,8 +2030,7 @@ async function handleSettingsSave(
   if (body.thinking !== undefined) {
     const t = String(body.thinking);
     const normalized = t === 'max' ? 'max' : t === 'false' || t === '0' ? '0' : 'true';
-    setRouterState('local:thinking', normalized);
-    setRouterState(`thinking:${WEB_DASHBOARD_JID}`, normalized);
+    setRouterState('thinking', normalized);
   }
   // Track whether any router-state settings were saved
   const hadRouterState = body.hybridPrivacy !== undefined || body.localPrivateModel !== undefined ||
@@ -2891,7 +2890,7 @@ async function handleVoice(
       timestamp: new Date().toISOString(),
       is_from_me: true,
       is_bot_message: false,
-      idea: getRouterState(`idea:${jid}`) || '',
+      idea: getRouterState('idea') || '',
     };
     deps.storeMessage(msg);
 
