@@ -12,7 +12,13 @@ set -euo pipefail
 
 REL="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$REL/.." && pwd)"
-OUT="$REL/out"
+# AppImage artifacts land in ~/Warden/built/appimage (single built-artifacts
+# folder); fall back to the repo-local out/ if $HOME/Warden isn't writable.
+if [ -d "$HOME/Warden" ]; then
+  OUT="$HOME/Warden/built/appimage"
+else
+  OUT="$REL/out"
+fi
 TOOLS="$REL/.tools"
 UI="${1:-app}"
 mkdir -p "$OUT" "$TOOLS"
