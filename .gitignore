@@ -220,3 +220,12 @@ warden_app/android/.gradle/
 # Generated native lib — rebuild from warden-android/tsnetproxy with gomobile
 warden_app/android/app/libs/*.aar
 warden-android/app/libs/*.aar
+
+# On-device TTS model (binary artifact) — re-download for builds
+warden_app/assets/kokoro/
+
+# Face-recognition Python venv (scripts/.venv-face)
+scripts/.venv-face/
+
+# Flutter/Dart generated state
+.dart_tool/

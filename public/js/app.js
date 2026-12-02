@@ -53,6 +53,8 @@
     cachedCloudModels: [],
     cachedThinking: {},
     cachedSettings: null,
+    planMode: false,
+    planReady: null,
     renderedMessageIds: new Set(),
     currentIdea: '',
     currentSender: 'the user',
@@ -274,9 +276,9 @@
     else if (name === 'skills') { refreshSkills(); refreshMcp(); }
     else if (name === 'activity') refreshActivity();
     else if (name === 'training') setTrainingTab(STATE.trainingTab || 'loop');
+    else if (name === 'alphastack') refreshAlphaStack();
     else if (name === 'imagegen') refreshImagegen();
     else if (name === 'marm') refreshMarm();
-    else if (name === 'security') refreshSecurity();
     else if (name === 'logs') refreshProcessLogs();
     else if (name === 'accounts') refreshAccounts();
     else if (name === 'friends') refreshFriends();
@@ -570,6 +572,68 @@
     }
   }
 
+  // ── Plan mode UI ──────────────────────────────────────────────────────────
+  function renderPlanMode() {
+    const pill = $('planPill');
+    const banner = $('planBanner');
+    const input = $('chatInput');
+    const sendLabel = $('btnSendLabel');
+    const btn = $('btnPlanMode');
+    if (pill) {
+      pill.textContent = STATE.planMode ? 'Plan · read-only' : 'Plan';
+      pill.classList.toggle('active', STATE.planMode);
+    }
+    if (btn) btn.classList.toggle('btn-plan-on', STATE.planMode);
+    if (banner) banner.style.display = STATE.planMode ? '' : 'none';
+    if (input) input.placeholder = STATE.planMode ? 'Describe what you want to plan…' : 'Message Warden';
+    if (sendLabel) sendLabel.textContent = STATE.planMode ? 'Plan' : 'Send';
+  }
+
+  function renderPlanReadyCard() {
+    const card = $('planReadyCard');
+    if (!card) return;
+    const ready = STATE.planReady;
+    if (!ready) { card.style.display = 'none'; return; }
+    card.style.display = '';
+    if ($('planReadyTitle')) $('planReadyTitle').textContent = ready.title || 'Plan';
+    if ($('planReadySummary')) $('planReadySummary').textContent = ready.summary || '';
+    if ($('planReadyPath')) $('planReadyPath').textContent = ready.planPath || '';
+  }
+
+  async function togglePlanMode() {
+    const next = !STATE.planMode;
+    STATE.planMode = next;
+    renderPlanMode();
+    try {
+      await postJson('/api/chat/plan', { jid: STATE.currentJid, planMode: next });
+      STATE.planReady = next ? STATE.planReady : null;
+      renderPlanReadyCard();
+    } catch (e) {
+      toast('Failed to switch mode: ' + e.message, 'error');
+      STATE.planMode = !next;
+      renderPlanMode();
+    }
+  }
+
+  async function planApprove() {
+    try {
+      await postJson('/api/chat/plan/approve', { jid: STATE.currentJid });
+      STATE.planMode = false;
+      STATE.planReady = null;
+      renderPlanMode();
+      renderPlanReadyCard();
+      startChatPolling();
+    } catch (e) { toast('Failed to approve: ' + e.message, 'error'); }
+  }
+
+  async function planKeep() {
+    try {
+      await postJson('/api/chat/plan/keep', { jid: STATE.currentJid });
+      STATE.planReady = null;
+      renderPlanReadyCard();
+    } catch (e) { toast('Failed: ' + e.message, 'error'); }
+  }
+
   async function pollChat() {
     if (STATE.polling) return;
     STATE.polling = true;
@@ -579,6 +643,13 @@
         '&limit=100&idea=' + encodeURIComponent(STATE.currentIdea);
       const d = await api(url);
       const msgs = d.messages || [];
+      // Sync plan mode + pending approval card (server is the source of truth).
+      if (typeof d.planMode === 'boolean' && d.planMode !== STATE.planMode) {
+        STATE.planMode = d.planMode;
+        renderPlanMode();
+      }
+      STATE.planReady = d.planReady || null;
+      renderPlanReadyCard();
       if (msgs.length) {
         for (const m of msgs) {
           appendMessage(m);
@@ -968,11 +1039,11 @@
       </div>
 
       <div class="setting-card">
-        <h3>Model Configuration</h3>
-        <div class="hint"><b>Atlas</b> is the one seat you talk to: it replies <em>and</em> does the work itself — browser, desktop, files, shell, web — and it owns multi-specialist chains: it calls the specialists directly (Vulkan, Iris, Artemis, Sentry) and verifies each result. Long jobs run as a background copy of it, on these same settings. Supervisor runs the checks on background jobs (small/cloud model recommended). Artemis is the read-only audit seat. Vulkan codes. The Council uses three separate seats. Iris is the single <b>Toolcall agent</b> — the fast local agent for email, scheduling, and work management, and email always routes there. Mercury (memory) and Oculus (awareness) have their own rows below.</div>
+        <h3>Atlas — the seat</h3>
+        <div class="hint">The model you talk to. It replies and runs every turn.</div>
         <div class="setting-row"><label>Atlas</label>
           <select class="select" id="sAtlas">${orchHtml}</select>
-          <span class="dim mono" style="font-size:10px">Atlas IS the seat — this model replies to you and runs every turn.</span>
+          <span class="dim mono" style="font-size:10px">this model replies to you and runs every turn</span>
         </div>
         <div class="setting-row"><label>Atlas ctx</label>
           <select class="select small" id="sAtlasCtx">${buildCtxOptions(d.atlasCtx)}</select>
@@ -989,20 +1060,19 @@
           <select class="select" id="sDrivingForce">${drivingForceHtml}</select>
           <span class="dim mono" style="font-size:10px">seat persona; switching clears context</span>
         </div>
-        <div class="setting-row"><label>Artemis</label>
-          <select class="select" id="sArtemis">${orchHtml}</select>
+        <div class="setting-row"><label>Thinking</label>
+          <select class="select" id="sThinking">
+            <option value="true">On — first turn + always-think models</option>
+            <option value="max">Max — every iteration</option>
+            <option value="false">Off — no reasoning blocks</option>
+          </select>
+          <span class="dim mono" style="font-size:10px">global default; chat-level override removed</span>
         </div>
-        <div class="setting-row"><label>Artemis ctx</label>
-          <select class="select small" id="sArtemisCtx">${buildCtxOptions(d.artemisCtx)}</select>
-          <span class="dim mono" style="font-size:10px">common values; blank = model default</span>
-        </div>
-        <div class="setting-row"><label>Sentry</label>
-          <select class="select" id="sSentry">${orchHtml}</select>
-        </div>
-        <div class="setting-row"><label>Sentry ctx</label>
-          <select class="select small" id="sSentryCtx">${buildCtxOptions(d.sentryCtx)}</select>
-          <span class="dim mono" style="font-size:10px">common values; blank = model default</span>
-        </div>
+      </div>
+
+      <div class="setting-card">
+        <h3>Vulkan — reinforcements</h3>
+        <div class="hint">The step-up Atlas escalates to when a task needs more.</div>
         <div class="setting-row"><label>Vulkan</label>
           <select class="select" id="sVulkan">${orchHtml}</select>
         </div>
@@ -1014,6 +1084,19 @@
           <select class="select small" id="sVulkanCtx">${buildCtxOptions(d.vulkanCtx)}</select>
           <span class="dim mono" style="font-size:10px">common values; blank = model default</span>
         </div>
+      </div>
+
+      <div class="setting-card">
+        <h3>Specialists</h3>
+        <div class="hint">Agents Atlas calls directly, each with its own job.</div>
+        <div class="setting-row"><label>Artemis</label>
+          <select class="select" id="sArtemis">${orchHtml}</select>
+          <span class="dim mono" style="font-size:10px">read-only audit seat — the big guns</span>
+        </div>
+        <div class="setting-row"><label>Artemis ctx</label>
+          <select class="select small" id="sArtemisCtx">${buildCtxOptions(d.artemisCtx)}</select>
+          <span class="dim mono" style="font-size:10px">common values; blank = model default</span>
+        </div>
         <div class="setting-row" style="align-items:flex-start">
           <label>The Council</label>
           <div class="council-grid" style="flex:1">
@@ -1023,7 +1106,7 @@
           </div>
         </div>
         <div class="setting-row" style="align-items:flex-start">
-          <label>Toolcall model</label>
+          <label>Steward</label>
           <div style="flex:1">
             <select class="select" id="sToolcallModel">${orchHtml}</select>
             <div class="dim mono" style="font-size:10px;margin-top:2px">The fast local tool-call agent — email, scheduling, work management.</div>
@@ -1034,44 +1117,58 @@
             <label class="check" style="margin-top:6px"><input type="checkbox" id="sToolcallKeepAlive"> Keep alive — hold in VRAM between turns (no reload)</label>
           </div>
         </div>
-        <div class="setting-row"><label>Ollama URL</label><input class="input" id="sOllamaUrl" value="${escAttr(d.ollamaUrl || '')}" placeholder="http://127.0.0.1:11434"></div>
+      </div>
+
+      <div class="setting-card">
+        <h3>Memory — Mercury</h3>
+        <div class="hint">Context memory: what older turns carry forward.</div>
         <div class="setting-row"><label>Mercury</label>
-          <select class="select" id="sMercuryModel">${orchHtml}</select>
+          <select class="select" id="sMercuryModel">${orchHtml.replace(/<option value="granite4\.2:3b">/, '<option value="granite4.2:3b" selected>')}</select>
         </div>
         <div class="setting-row"><label>Mercury ctx</label>
           <select class="select small" id="sMercuryCtx">${buildCtxOptions(d.mercuryCtx)}</select>
-          <span class="dim mono" style="font-size:10px">blank = inherits Toolcall ctx</span>
+          <span class="dim mono" style="font-size:10px">blank = inherits Steward ctx</span>
         </div>
-        <div class="setting-row"><label>Mercury mode</label>
+        <div class="setting-row" style="margin-top:6px">
+          <label class="check"><input type="checkbox" id="sMercuryKeepAlive"> Keep alive — hold in VRAM between turns (no reload)</label>
+        </div>
+        <div class="setting-row"><label>Mercury memory</label>
           <select class="select" id="sMercury">
-            <option value="off">Off — no automatic context</option>
-            <option value="rag">RAG — inject relevant older turns</option>
-            <option value="summary">Summary — rolling memory only</option>
-            <option value="full">Full — summary + RAG</option>
+            <option value="on">On — compact conversation into MARM</option>
+            <option value="off">Off — no automatic memory</option>
           </select>
+          <span class="dim mono" style="font-size:10px">background compaction distills durable facts into MARM</span>
         </div>
+        <div class="setting-row"><label>Compaction every</label>
+          <select class="select small" id="sMercuryTurns">
+            <option value="10">10 turns</option>
+            <option value="20">20 turns</option>
+            <option value="30">30 turns</option>
+            <option value="40">40 turns</option>
+            <option value="50">50 turns</option>
+          </select>
+          <span class="dim mono" style="font-size:10px">compact after this many user turns</span>
+        </div>
+        <div class="setting-row"><label>Idle trigger</label>
+          <select class="select small" id="sMercuryIdle">
+            <option value="0">Off</option>
+            <option value="3">3 min</option>
+            <option value="5">5 min</option>
+            <option value="10">10 min</option>
+            <option value="15">15 min</option>
+            <option value="30">30 min</option>
+          </select>
+          <span class="dim mono" style="font-size:10px">also compact after this long with no activity</span>
+        </div>
+      </div>
+
+      <div class="setting-card">
+        <h3>Runtime</h3>
+        <div class="hint">Where models run and the shared limits.</div>
+        <div class="setting-row"><label>Ollama URL</label><input class="input" id="sOllamaUrl" value="${escAttr(d.ollamaUrl || '')}" placeholder="http://127.0.0.1:11434"></div>
         <div class="setting-row"><label>Ops model</label>
           <select class="select" id="sOpsModel">${anyModelHtml}</select>
           <span class="dim mono" style="font-size:10px">model for heavy utility tools &amp; external integrations — Alpha Stack analysis + MARM topic model today; blank = leave each to its own config</span>
-        </div>
-        <div class="setting-row"><label>Oculus</label>
-          <select class="select" id="sOculusModel">${orchHtml}</select>
-        </div>
-        <div class="setting-row"><label>Oculus ctx</label>
-          <select class="select small" id="sOculusCtx">${buildCtxOptions(d.oculusCtx)}</select>
-          <span class="dim mono" style="font-size:10px">blank = inherits Toolcall ctx</span>
-        </div>
-        <div class="setting-row"><label>Oculus Ollama</label>
-          <select class="select" id="sOculusOllamaServer"></select>
-          <span class="dim mono" style="font-size:10px">blank = default server</span>
-        </div>
-        <div class="setting-row"><label>Thinking</label>
-          <select class="select" id="sThinking">
-            <option value="true">On — first turn + always-think models</option>
-            <option value="max">Max — every iteration</option>
-            <option value="false">Off — no reasoning blocks</option>
-          </select>
-          <span class="dim mono" style="font-size:10px">global default; chat-level override removed</span>
         </div>
         <div class="setting-row"><label>Idle clear</label>
           <select class="select small" id="sContextIdleClear">
@@ -1083,27 +1180,6 @@
             <option value="240">4 h</option>
           </select>
           <span class="dim mono" style="font-size:10px">clear context if the last user message was older than this</span>
-        </div>
-        <div class="setting-row"><label>Mercury interval</label>
-          <select class="select small" id="sMercuryInterval">
-            <option value="0">Off</option>
-            <option value="5">5 min</option>
-            <option value="10">10 min</option>
-            <option value="15">15 min</option>
-            <option value="30">30 min</option>
-            <option value="60">1 h</option>
-          </select>
-          <span class="dim mono" style="font-size:10px">compact the conversation at least this often (0 = only on downtime)</span>
-        </div>
-        <div class="setting-row"><label>Mercury downtime</label>
-          <select class="select small" id="sMercuryDowntime">
-            <option value="0">Off</option>
-            <option value="3">3 min</option>
-            <option value="5">5 min</option>
-            <option value="10">10 min</option>
-            <option value="15">15 min</option>
-          </select>
-          <span class="dim mono" style="font-size:10px">also compact after this long with no activity (0 = interval only)</span>
         </div>
         <div class="save-row"><button class="btn btn-primary btn-sm" id="btnSaveModels">Save</button><span class="status" id="modelStatus"></span></div>
       </div>
@@ -1130,26 +1206,6 @@
         <div class="hint">Rename Ollama models for display in dropdowns. Blank = use original tag.</div>
         <div id="friendlyList"></div>
         <div class="save-row"><button class="btn btn-primary btn-sm" id="btnSaveFriendly">Save</button><span class="status" id="friendlyStatus"></span></div>
-      </div>
-
-      <div class="setting-card">
-        <h3>Oculus rules</h3>
-        <div class="hint">Edit eyes_ears/oculus.md. Oculus reads this file to know how to silently log camera events.</div>
-        <textarea class="input" id="sOculusMd" rows="16" style="font-family:monospace;font-size:12px;white-space:pre-wrap">${escAttr(d.oculusMd || '')}</textarea>
-        <div class="save-row">
-          <button class="btn btn-primary btn-sm" id="btnSaveOculusMd">Save Oculus.md</button>
-          <span class="status" id="oculusMdStatus"></span>
-        </div>
-      </div>
-
-      <div class="setting-card">
-        <h3>Oculus — watch out for</h3>
-        <div class="hint">One situation per line. When an awareness event clearly matches one, Oculus saves the photo to uploads and logs it silently (it does not message you).</div>
-        <textarea class="input" id="sWatchOut" rows="6" placeholder="e.g. someone taking food from the fridge"></textarea>
-        <div class="save-row">
-          <button class="btn btn-primary btn-sm" id="btnSaveWatchOut">Save list</button>
-          <span class="status" id="watchOutStatus"></span>
-        </div>
       </div>
 
       <div class="setting-card">
@@ -1199,12 +1255,14 @@
       });
       const map = {
         'General': 'assistant',
-        'Model Configuration': 'models',
+        'Atlas — the seat': 'models',
+        'Vulkan — reinforcements': 'models',
+        'Specialists': 'models',
+        'Memory — Mercury': 'models',
+        'Runtime': 'models',
         'Default apps': 'tools',
         'Servers': 'servers',
         'Friendly model names': 'advanced',
-        'Oculus rules': 'advanced',
-        'Oculus — watch out for': 'advanced',
         'Chat logs': 'advanced',
         'Danger': 'advanced'
       };
@@ -1217,8 +1275,36 @@
       db.appendChild(shell);
 
       const lead = (txt) => { const p = document.createElement('p'); p.className = 'settings-lead'; p.textContent = txt; return p; };
-      panels.models.prepend(lead('One model per role. Atlas is the seat; Vulkan escalates; Iris executes tools.'));
+      panels.models.prepend(lead('Atlas is the seat; Vulkan is the reinforcements; Artemis, the Council and Steward are the specialists; Mercury is memory.'));
       panels.tools.prepend(lead('What each capability uses, which tools are always visible, and how the seat finds the rest.'));
+
+      const pairCard = document.createElement('div');
+      pairCard.className = 'setting-card';
+      pairCard.innerHTML = `
+        <h3>Pair your phone</h3>
+        <p class="hint">Install the Warden APK, then scan this code to join this tailnet. The same code lives in the Android tab.</p>
+        <div class="pair-card" data-pair-card>
+          <div class="pair-qr-wrap">
+            <img class="pair-qr" alt="pair QR">
+            <div class="pair-qr-empty">no pairing key set</div>
+          </div>
+          <div class="pair-info">
+            <div class="pair-host"></div>
+            <div class="pair-setup">
+              <div class="pair-hint">Paste a Tailscale <b>auth key</b> (<code>tskey-auth-…</code>) to use directly, or an <b>API token</b> (<code>tskey-api-…</code>) and Warden mints a fresh one.</div>
+              <a class="pair-apikey-link" href="https://login.tailscale.com/admin/settings/keys" target="_blank" rel="noopener">Open Tailscale → Settings → Keys ↗</a>
+              <div class="pair-apikey-row">
+                <input class="pair-apikey" type="password" placeholder="tskey-auth-… or tskey-api-…" autocomplete="off" spellcheck="false">
+                <button class="btn btn-sm pair-apikey-save">Save key</button>
+              </div>
+            </div>
+            <div class="pair-key-text"></div>
+            <div class="pair-status"></div>
+            <div class="pair-actions"><button class="btn btn-sm pair-revoke">Revoke key</button></div>
+          </div>
+        </div>`;
+      panels.assistant.prepend(pairCard);
+      if (window.wardenPairRefresh) window.wardenPairRefresh();
 
       const keepSel = (cur) => {
         const opts = ['24h','12h','1h','30m','5m','-1'];
@@ -1267,8 +1353,6 @@
       }
     };
     setSelect('sArtemis', (d.artemisModel || '').replace(/^local:/, ''));
-    setSelect('sSentry', (d.sentryModel || '').replace(/^local:/, ''));
-    setSelect('sSentryCtx', d.sentryCtx || '');
     setSelect('sVulkan', (d.vulkanModel || '').replace(/^local:/, ''));
     setSelect('sToolcallModel', (d.ollamaChatModel || '').replace(/^local:/, ''));
     setSelect('sToolcallCtx', d.subagentCtx || '');
@@ -1278,8 +1362,8 @@
     setSelect('sSynthesist', (d.councilSynthesistModel || '').replace(/^local:/, ''));
     setSelect('sMercuryModel', (d.mercuryModel || '').replace(/^local:/, ''));
     setSelect('sMercuryCtx', d.mercuryCtx || '');
-    setSelect('sOculusModel', (d.oculusModel || '').replace(/^local:/, ''));
-    setSelect('sMercury', d.mercuryMode || 'full');
+    $('sMercuryKeepAlive').checked = d.mercuryKeepAlive === 'true' || d.mercuryKeepAlive === true;
+    setSelect('sMercury', (d.mercuryMode || 'on').toLowerCase() === 'off' ? 'off' : 'on');
     setSelect('sOpsModel', (d.opsModel || '').replace(/^local:/, ''));
     setSelect('sThinking', d.thinking || 'true');
     // Default apps: one row per capability, options = built-in + every
@@ -1371,8 +1455,8 @@
     $('sAtlasKeepAlive').checked = d.atlasKeepAlive === '-1';
     $('sToolcallKeepAlive').checked = d.toolcallKeepAlive === '-1';
     setSelect('sContextIdleClear', d.contextIdleClearMinutes || '0');
-    setSelect('sMercuryInterval', d.mercuryIntervalMinutes || '30');
-    setSelect('sMercuryDowntime', d.mercuryDowntimeMinutes || '5');
+    setSelect('sMercuryTurns', d.mercuryTurns || '30');
+    setSelect('sMercuryIdle', d.mercuryIdleMinutes || '5');
     // Timezone dropdown: select the saved zone, appending it as an extra
     // option if it isn't in the curated list (preserves custom values).
     (function () {
@@ -1390,7 +1474,6 @@
     setSelect('sArtemisCtx', d.artemisCtx || '');
     setSelect('sVulkanCtx', d.vulkanCtx || '');
     setSelect('sIrisCtx', d.irisCtx || '');
-    setSelect('sOculusCtx', d.oculusCtx || '');
 
     // Servers card
     $('sAudioServerUrl').value = esc(d.audioServerUrl || '');
@@ -1426,7 +1509,6 @@
       if (opt) sel.value = v;
     };
     fillAgentServerSelect('sVulkanOllamaServer', d.vulkanOllamaServer || '');
-    fillAgentServerSelect('sOculusOllamaServer', d.oculusOllamaServer || '');
 
     // Friendly names list
     const fl = $('friendlyList');
@@ -1460,11 +1542,8 @@
     if ($('btnSaveRag')) $('btnSaveRag').addEventListener('click', saveRag);
     $('btnSaveServers').addEventListener('click', saveServers);
     $('btnSaveFriendly').addEventListener('click', saveFriendly);
-    $('btnSaveOculusMd').addEventListener('click', saveOculusMd);
-    $('btnSaveWatchOut').addEventListener('click', saveWatchOut);
     $('btnRestartServer2').addEventListener('click', restartServer);
 
-    loadWatchOut();
 
     refreshLogInfo();
     $('btnRefreshLogInfo').addEventListener('click', refreshLogInfo);
@@ -1534,8 +1613,6 @@
       const prevDrivingForce = (STATE.cachedSettings && STATE.cachedSettings.drivingForce) || '';
       const body = {
         artemisModel: stripLocal($('sArtemis').value),
-        sentryModel: stripLocal($('sSentry').value),
-        sentryCtx: $('sSentryCtx').value,
         vulkanModel: stripLocal($('sVulkan').value),
         ollamaChatModel: stripLocal($('sToolcallModel').value),
         drivingForce: $('sDrivingForce').value,
@@ -1544,14 +1621,13 @@
         councilSynthesistModel: stripLocal($('sSynthesist').value),
         mercuryModel: stripLocal($('sMercuryModel').value),
         mercuryCtx: $('sMercuryCtx').value,
-        oculusModel: stripLocal($('sOculusModel').value),
-        oculusCtx: $('sOculusCtx').value,
+        mercuryKeepAlive: $('sMercuryKeepAlive').checked ? '-1' : '300',
         mercuryMode: $('sMercury').value,
         opsModel: stripLocal($('sOpsModel').value),
         thinking: $('sThinking').value,
         contextIdleClearMinutes: $('sContextIdleClear').value,
-        mercuryIntervalMinutes: $('sMercuryInterval').value,
-        mercuryDowntimeMinutes: $('sMercuryDowntime').value,
+        mercuryTurns: $('sMercuryTurns').value,
+        mercuryIdleMinutes: $('sMercuryIdle').value,
         atlasModel: stripLocal($('sAtlas').value),
         atlasCtx: $('sAtlasCtx').value,
         maxOutputTokens: $('sMaxOutput').value,
@@ -1560,7 +1636,6 @@
         subagentCtx: $('sToolcallCtx').value,
         ollamaUrl: $('sOllamaUrl').value,
         vulkanOllamaServer: $('sVulkanOllamaServer').value,
-        oculusOllamaServer: $('sOculusOllamaServer').value,
         atlasKeepAlive: $('sAtlasKeepAlive').checked ? '-1' : '300',
         toolcallKeepAlive: $('sToolcallKeepAlive').checked ? '-1' : '300',
       };
@@ -1624,7 +1699,6 @@
         ollamaDefaultServerId: defIdx >= 1 && defIdx <= 3 ? slotIds[defIdx - 1] : '',
         ollamaServers,
         vulkanOllamaServer: $('sVulkanOllamaServer').value,
-        oculusOllamaServer: $('sOculusOllamaServer').value,
       };
       await postJson('/api/settings', body);
       st.textContent = 'saved'; st.className = 'status ok';
@@ -1653,42 +1727,8 @@
     }
   }
 
-  async function saveOculusMd() {
-    const st = $('oculusMdStatus');
-    st.textContent = 'saving…'; st.className = 'status';
-    try {
-      const content = $('sOculusMd').value;
-      await postJson('/api/oculus/rules', { content });
-      st.textContent = 'saved'; st.className = 'status ok';
-      toast('Oculus rules saved', 'success');
-    } catch (e) {
-      st.textContent = 'failed: ' + e.message; st.className = 'status err';
-    }
-  }
 
-  async function loadWatchOut() {
-    const ta = $('sWatchOut');
-    if (!ta) return;
-    try {
-      const data = await api('/api/oculus/watch-out');
-      ta.value = Array.isArray(data.items) ? data.items.join('\n') : '';
-    } catch (e) {
-      // leave the textarea blank on first load
-    }
-  }
 
-  async function saveWatchOut() {
-    const st = $('watchOutStatus');
-    st.textContent = 'saving…'; st.className = 'status';
-    try {
-      const items = $('sWatchOut').value.split('\n').map(s => s.trim()).filter(Boolean);
-      await postJson('/api/oculus/watch-out', { items });
-      st.textContent = 'saved'; st.className = 'status ok';
-      toast('Watch-out-for list saved', 'success');
-    } catch (e) {
-      st.textContent = 'failed: ' + e.message; st.className = 'status err';
-    }
-  }
 
   // ============================================================= Chat model dropdown
   // per-chat model dropdown removed; model is only configured in Settings
@@ -4382,42 +4422,7 @@
     return `gone ${h}h${rm ? ' ' + rm + 'm' : ''}`;
   }
 
-  async function refreshSecurity() {
-    const el = $('securityList');
-    if (!el) return;
-    el.innerHTML = '<div class="task-empty">Loading…</div>';
-    try {
-      const data = await api('/api/oculus/awareness-log?limit=50');
-      const rows = data.rows || [];
-      if (!rows.length) { el.innerHTML = '<div class="task-empty">No security events yet.</div>'; return; }
-      el.innerHTML = rows.map(r => {
-        const who = r.label ? esc(r.label) : (r.is_known != null ? (r.is_known ? 'known' : 'unknown') : '');
-        const absence = r.event === 'arrival' && r.seconds_empty != null ? ' · ' + esc(fmtAbsence(r.seconds_empty)) : '';
-        let extra = '';
-        if (r.data) { try { const d = typeof r.data === 'string' ? JSON.parse(r.data) : r.data; if (d && d.person_count != null) extra = 'people: ' + esc(String(d.person_count)); } catch {}
-        }
-        return '<div class="activity-item"><div class="row1">' +
-          '<span class="name">' + esc(r.event || '?') + (who ? ' · ' + who : '') + '</span>' +
-          '<span class="ts">' + fmtTime(r.ts) + absence + '</span></div>' +
-          (extra ? '<div class="tools">' + extra + '</div>' : '') +
-          '</div>';
-      }).join('');
-    } catch (e) {
-      el.innerHTML = '<div class="task-empty">' + esc(e.message) + '</div>';
-    }
-  }
 
-  async function clearOculusLogs() {
-    if (!confirm('Clear all Oculus awareness + security logs on the laptop store?')) return;
-    try {
-      const d = await api('/api/oculus/logs', { method: 'DELETE' });
-      if (!d.ok) { toast(d.error || 'Clear failed', 'error'); return; }
-      toast('Oculus logs cleared', 'success');
-      refreshSecurity();
-    } catch (e) {
-      toast(e.message || 'Clear failed', 'error');
-    }
-  }
 
   // ============================================================= Process logs
   async function refreshProcessLogs() {
@@ -4557,6 +4562,51 @@
   // 127.0.0.1:8765). The webapp is spawned on demand by the server — we just
   // check it's up, start it if not, then load the iframe. The src is set once
   // so re-opening the view doesn't reload the webapp out from under the user.
+  function showAlphaStackFrame() {
+    const chip = $('alphaStackStatus'), frame = $('alphaStackFrame'), fallback = $('alphaStackFallback');
+    const meta = document.querySelector('#view-alphastack .chat-meta-row');
+    chip.textContent = 'ready';
+    fallback.style.display = 'none';
+    frame.style.display = '';
+    // Hide Warden's chip/refresh row while live — the webapp has its own
+    // top chrome, and a second header is what made it read as a frame.
+    if (meta) meta.style.display = 'none';
+    // Use the dashboard's own hostname, not a hardcoded localhost: the
+    // dashboard is reached from other devices (phone), where localhost
+    // would point at the phone itself and the iframe would die.
+    // ?embed=1 → webapp hides its own sidebar (no dashboard-in-dashboard);
+    // &theme= → webapp matches Warden's theme (synced live on toggle below).
+    if (!frame.getAttribute('src'))
+      frame.setAttribute('src', 'http://' + location.hostname + ':8765/?embed=1&theme='
+        + (document.documentElement.getAttribute('data-theme') || 'dark'));
+  }
+  async function refreshAlphaStack() {
+    const chip = $('alphaStackStatus'), fallback = $('alphaStackFallback');
+    // (Re)show the chip/refresh row while checking; showAlphaStackFrame hides
+    // it again once the webapp is live.
+    const meta = document.querySelector('#view-alphastack .chat-meta-row');
+    if (meta) meta.style.display = '';
+    try {
+      const d = await api('/api/alphastack/status');
+      if (!d.ok) { chip.textContent = 'error'; fallback.style.display = ''; fallback.textContent = d.error || 'unavailable'; return; }
+      if (d.webappUp) { showAlphaStackFrame(); return; }
+      chip.textContent = 'starting webapp…';
+      fallback.style.display = '';
+      fallback.textContent = 'Starting the alpha-stack webapp…';
+      const s = await postJson('/api/alphastack/webapp/start', {});
+      if (!s.ok) {
+        chip.textContent = 'webapp down';
+        fallback.textContent = s.error || 'failed to start the webapp';
+        return;
+      }
+      showAlphaStackFrame();
+    } catch (e) {
+      chip.textContent = 'error';
+      fallback.style.display = '';
+      fallback.textContent = 'Failed: ' + e.message;
+    }
+  }
+
   // ── Phone (Twilio voice line) ───────────────────────────────────────────
   async function refreshPhone() {
     const pill = $('phone-status-pill');
@@ -5326,7 +5376,7 @@
       const sheet = $('navSheet');
       if (!sheet) return;
       const body = sheet.querySelector('.navsheet-body');
-      const PRIMARY = ['chat', 'talk'];
+      const PRIMARY = ['chat', 'alphastack', 'talk'];
       const svgOf = (btn) => { const s = btn.querySelector('svg'); return s ? s.outerHTML : ''; };
       qsa('.rail-nav > *').forEach(el => {
         if (el.classList.contains('rail-group-label')) {
@@ -5428,11 +5478,16 @@
     const ta = $('chatInput');
     ta.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChat(); }
+      else if (e.key === 'Tab' && e.shiftKey) { e.preventDefault(); togglePlanMode(); }
     });
     ta.addEventListener('input', () => {
       ta.style.height = 'auto';
       ta.style.height = Math.min(ta.scrollHeight, 200) + 'px';
     });
+    // Plan mode controls
+    $('btnPlanMode')?.addEventListener('click', togglePlanMode);
+    $('btnPlanApprove')?.addEventListener('click', planApprove);
+    $('btnPlanKeep')?.addEventListener('click', planKeep);
 
     // Tasks
     $('btnNewTask').addEventListener('click', showTaskForm);
@@ -5514,8 +5569,6 @@
 
     // MARM Console — the view embeds MARM's own webapp; Refresh re-probes health.
     $('btnMarmRefresh')?.addEventListener('click', refreshMarm);
-    const btnSec = $('btnRefreshSecurity'); if (btnSec) btnSec.addEventListener('click', refreshSecurity);
-    const btnClear = $('btnClearOculusLogs'); if (btnClear) btnClear.addEventListener('click', clearOculusLogs);
 
     // MCP + Skills mutation controls
     $('btnMcpAdd').addEventListener('click', mcpAddSubmit);
@@ -5552,6 +5605,11 @@
       }
     });
     $('btnRefreshLogs').addEventListener('click', refreshProcessLogs);
+    $('btnAlphaStackRefresh').addEventListener('click', async () => {
+      await refreshAlphaStack();
+      const frame = $('alphaStackFrame');
+      if (frame.getAttribute('src')) frame.setAttribute('src', frame.getAttribute('src')); // force a reload
+    });
     $('btnTrainingAudit').addEventListener('click', () => startTrainingStep('audit', { days: parseInt($('trainingDays').value, 10) || 3 }));
     $('btnTrainingModify').addEventListener('click', () => startTrainingStep('modify', {}));
     $('trainingFailSearch').addEventListener('input', e => { TRAINING_FILTER.q = e.target.value.trim(); renderTrainingFailures(); });
@@ -5634,5 +5692,5 @@
   }
 
   // Expose a small surface for debugging and inline handlers
-  window.Warden = { STATE, sendChat, pollChat, pollStatus, refreshTasks, refreshSkills, refreshActivity, refreshSecurity, refreshAccounts, deleteApiKey, syncThinkingBar, stopAgent };
+  window.Warden = { STATE, sendChat, pollChat, pollStatus, refreshTasks, refreshSkills, refreshActivity, refreshAccounts, deleteApiKey, syncThinkingBar, stopAgent };
 })();

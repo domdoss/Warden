@@ -35,6 +35,13 @@ const QUERY_CACHE_MAX = 200;
 type ToolDef = any;
 
 const queryCache = new Map<string, number[]>();
+// Common action verbs that appear in many tool names. A keyword equal to one of
+// these is not evidence the user named a tool, so it earns no name bonus.
+const GENERIC_NAME_WORDS = new Set([
+    'save', 'load', 'read', 'write', 'list', 'get', 'set', 'run', 'check', 'make',
+    'add', 'create', 'update', 'delete', 'remove', 'open', 'close', 'send', 'post',
+    'put', 'file', 'files', 'data', 'text', 'new', 'show', 'find', 'search', 'call',
+]);
 // Pools are keyed by signature: the seat and each sub-agent delegate carry
 // different tool sets, and a single global slot made them evict each other's
 // vectors on every alternating call.
@@ -192,7 +199,6 @@ export async function semanticToolScores(defs: ToolDef[], query: string): Promis
 function fuseScores(defs: ToolDef[], lexical: { name: string; score: number }[], sem: Map<string, number>, keywords: string[], topK: number): string[] {
     const lexMax = Math.max(...lexical.map((s) => s.score), 1e-9);
     const lexMap = new Map(lexical.map((s) => [s.name, s.score]));
-    const semMax = Math.max(...[...sem.values()], 1e-9);
     const kw = new Set(keywords.filter((k) => !k.includes(' ')));
 
     const scored = defs
@@ -201,13 +207,26 @@ function fuseScores(defs: ToolDef[], lexical: { name: string; score: number }[],
             if (!n) return null;
             const lexNorm = (lexMap.get(n) || 0) / lexMax;
             const semRaw = sem.get(n);
-            const semNorm = semRaw === undefined ? 0 : Math.max(0, semRaw) / semMax;
+            // ABSOLUTE cosine, not max-normalised. Dividing by the pool max gave
+            // a perfect 1.0 to whichever tool was merely best in a bad pool, so
+            // "check disk space" ranked twelve BBS/friend tools and dropped Bash
+            // (cos 0.61 vs their 0.49) out of the menu — the seat then told the
+            // user it had no shell (2026-12-02). Raw similarity keeps ordering.
+            const semNorm = semRaw === undefined ? 0 : Math.max(0, semRaw);
+            // Generic damping happens ONCE, in scoreTools (lexical). Doing it
+            // again here multiplied Bash/Read/Write by 0.7 a second time and
+            // pushed the seat's own hands below every specialised tool that
+            // merely shared a keyword.
             let final = SEMANTIC_WEIGHT * semNorm + LEXICAL_WEIGHT * lexNorm;
             const words = nameWords(n);
             for (const k of kw) {
-                if (words.has(k)) { final += NAME_BONUS; break; }
+                // A name hit only counts for a DISTINCTIVE word. Common action
+                // verbs ("save", "read", "list") appear in dozens of tool names,
+                // so "save the report" was handing bbs_file_save a bigram bonus
+                // over write_file — the board tool outranked the one that owns
+                // the job (2026-12-02).
+                if (words.has(k) && !GENERIC_NAME_WORDS.has(k)) { final += NAME_BONUS; break; }
             }
-            if (isGenericTool(n)) final *= GENERIC_WEIGHT;
             return { name: n, final };
         })
         .filter((x): x is { name: string; final: number } => !!x)

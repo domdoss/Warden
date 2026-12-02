@@ -479,3 +479,42 @@ class Friend {
     );
   }
 }
+
+// ---- botnet feed ----
+
+/// A unified timeline entry for the BotNet feed — bulletins, mail, mentions,
+/// and board activity, merged client-side.
+class FeedEvent {
+  final String kind; // bulletin | mail | mention | thread
+  final String id; // thread / mail / bulletin / mention id (navigation + reply)
+  final String author;
+  final String title;
+  final String body;
+  final String meta;
+  final DateTime? ts;
+  const FeedEvent({
+    required this.kind,
+    this.id = '',
+    this.author = '',
+    this.title = '',
+    this.body = '',
+    this.meta = '',
+    this.ts,
+  });
+}
+
+/// Deterministic short "npub"-style id from a name/hostname. Cosmetic only —
+/// stable per input, not cryptographic.
+String shortId(String input) {
+  var h = 0x811c9dc5;
+  for (final c in input.codeUnits) {
+    h ^= c;
+    h = (h * 0x01000193) & 0x7fffffff;
+  }
+  const alphabet = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
+  final sb = StringBuffer('npub1');
+  for (var i = 0; i < 10; i++) {
+    sb.write(alphabet[(h >> (i * 5)) & 0x1f]);
+  }
+  return sb.toString();
+}

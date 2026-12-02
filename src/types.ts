@@ -60,7 +60,12 @@ export interface AgentInput {
   history: NewMessage[];      // recent messages for context
   timeoutMs: number;
   memoryContext?: string;
+  /** Base64 images attached to this turn (chat attachments). The seat's model
+   *  is a vision model, so the bytes ride with the first user message. */
+  images?: string[];
   showThinking?: boolean | string;
+  /** Plan mode — read-only planning phase. Mirrors router_state `plan:<jid>`. */
+  planMode?: boolean;
   /** Default apps: capability -> 'builtin' | 'mcp:<server>'. An MCP server named here replaces that capability's built-in tools. */
   defaultApps?: Record<string, string>;
   /** The agent's own name as set for the dash — spoken in the seat's own prompt. */
@@ -92,6 +97,8 @@ export interface NewMessage {
   is_from_me?: boolean;
   is_bot_message?: boolean;
   idea?: string;
+  /** File attachment (JSON string: {"name":..., "path":...}) carried on a chat message. */
+  attachment?: string;
   /** Source channel that delivered this message: 'telegram' | 'whatsapp' | 'slack' | 'web'. */
   channel?: string;
 }

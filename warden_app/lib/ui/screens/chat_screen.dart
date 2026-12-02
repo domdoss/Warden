@@ -1,7 +1,9 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:file_selector/file_selector.dart';
 
 import '../../models/models.dart';
 import '../../providers/chat_provider.dart';
@@ -21,7 +23,6 @@ class ChatScreen extends ConsumerStatefulWidget {
 class _ChatScreenState extends ConsumerState<ChatScreen> {
   final _composer = TextEditingController();
   final _scroll = ScrollController();
-  bool _listening = false;
   bool _showJump = false;
   int _lastCount = -1;
   String? _avatarPath;
@@ -77,29 +78,38 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     _scrollToBottom();
   }
 
-  Future<void> _toggleMic() async {
-    final notifier = ref.read(chatProvider.notifier);
-    if (_listening) {
-      await ref.read(speechProvider).stop();
-      setState(() => _listening = false);
-      notifier.setListening(false);
-      return;
-    }
-    setState(() => _listening = true);
-    notifier.setListening(true);
-    final text = await ref.read(speechProvider).listen();
-    if (!mounted) return;
-    setState(() => _listening = false);
-    notifier.setListening(false);
-    if (text != null && text.trim().isNotEmpty) {
-      await notifier.send(text);
-      _scrollToBottom();
-    }
-  }
-
   Future<void> _toggleSpeakReplies(bool on) async {
     if (on) await ref.read(ttsProvider).stop();
     await ref.read(settingsProvider.notifier).setSpeakReplies(!on);
+  }
+
+  Future<void> _attach() async {
+    final file =
+        await openFile(acceptedTypeGroups: const [XTypeGroup(label: 'files')]);
+    if (file == null || !mounted) return;
+    try {
+      final bytes = await file.readAsBytes();
+      final name = file.name.toLowerCase();
+      final isImage = name.endsWith('.jpg') ||
+          name.endsWith('.jpeg') ||
+          name.endsWith('.png') ||
+          name.endsWith('.webp') ||
+          name.endsWith('.gif');
+      if (isImage) {
+        final content = await ref.read(apiProvider).attachImage(base64Encode(bytes));
+        if (content.isNotEmpty) await ref.read(chatProvider.notifier).send(content);
+      } else {
+        final p = await ref.read(apiProvider).filesUpload(file.name, bytes);
+        await ref.read(chatProvider.notifier)
+            .send('I attached a file for you to read: $p');
+      }
+      _scrollToBottom();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('attach failed: $e')));
+      }
+    }
   }
 
   @override
@@ -108,11 +118,20 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final state = chat.valueOrNull ?? const ChatState();
     final messages = state.messages;
     final streaming = state.streaming;
+    final planMode = state.planMode;
+    final planReady = state.planReady;
     final speakReplies =
         ref.watch(settingsProvider).valueOrNull?.speakReplies ?? false;
 
+    final statusLine = state.error != null
+        ? '⚠ something went wrong'
+        : state.sending
+            ? 'sending…'
+            : streaming
+                ? 'thinking…'
+                : 'your advocate, on your machine';
+
     final pose = poseForChat(
-      listening: _listening,
       sending: state.sending,
       streaming: streaming,
       error: state.error != null,
@@ -131,13 +150,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           children: [
             WardenMascot(pose: pose, size: 38),
             const SizedBox(width: 10),
-            const Column(
+            Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Warden',
+                const Text('Warden',
                     style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
-                Text('your advocate, on your machine',
-                    style: TextStyle(
+                Text(statusLine,
+                    style: const TextStyle(
                         fontSize: 11,
                         color: WardenColors.textDim,
                         fontWeight: FontWeight.w400)),
@@ -182,7 +201,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               children: [
                 Positioned.fill(
                   child: messages.isEmpty && !streaming
-                      ? _EmptyState(onTap: _toggleMic)
+                      ? const _EmptyState()
                       : ListView.builder(
                           controller: _scroll,
                           padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
@@ -190,8 +209,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                           itemBuilder: (context, i) {
                             if (i == messages.length) {
                               return _StreamingBubble(
-                                  text: state.streamingText,
-                                  listening: _listening);
+                                  text: state.streamingText);
                             }
                             return _MessageBubble(
                               message: messages[i],
@@ -201,25 +219,45 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                           },
                         ),
                 ),
-                if (_showJump && messages.isNotEmpty)
-                  Positioned(
-                    right: 12,
-                    bottom: 12,
-                    child: FloatingActionButton.small(
-                      backgroundColor: WardenColors.surfaceAlt,
-                      onPressed: _scrollToBottom,
-                      child: const Icon(Icons.arrow_downward,
-                          color: WardenColors.cyan),
-                    ),
+                Positioned(
+                  right: 12,
+                  bottom: 12,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      _PlanToggle(
+                        active: planMode,
+                        onTap: () =>
+                            ref.read(chatProvider.notifier).togglePlanMode(),
+                      ),
+                      if (_showJump && messages.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        FloatingActionButton.small(
+                          backgroundColor: WardenColors.surfaceAlt,
+                          onPressed: _scrollToBottom,
+                          child: const Icon(Icons.arrow_downward,
+                              color: WardenColors.cyan),
+                        ),
+                      ],
+                    ],
                   ),
+                ),
               ],
             ),
           ),
+          if (planMode || planReady != null)
+            _PlanStatusBanner(
+              planMode: planMode,
+              planReady: planReady,
+              onApprove: () => ref.read(chatProvider.notifier).approvePlan(),
+              onKeep: () => ref.read(chatProvider.notifier).keepPlan(),
+            ),
           _ComposerBar(
             controller: _composer,
-            listening: _listening,
-            onMic: _toggleMic,
+            onAttach: _attach,
             onSend: _send,
+            planMode: planMode,
           ),
         ],
       ),
@@ -228,8 +266,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 }
 
 class _EmptyState extends StatelessWidget {
-  final VoidCallback onTap;
-  const _EmptyState({required this.onTap});
+  const _EmptyState();
 
   @override
   Widget build(BuildContext context) {
@@ -244,16 +281,6 @@ class _EmptyState extends StatelessWidget {
           const SizedBox(height: 6),
           const Text('Your AI, on your phone, from anywhere.',
               style: TextStyle(color: WardenColors.textDim)),
-          const SizedBox(height: 24),
-          FilledButton.icon(
-            style: FilledButton.styleFrom(
-              backgroundColor: WardenColors.cyan,
-              foregroundColor: WardenColors.background,
-            ),
-            onPressed: onTap,
-            icon: const Icon(Icons.mic),
-            label: const Text('Talk to Warden'),
-          ),
         ],
       ),
     );
@@ -375,8 +402,7 @@ class _MessageBubble extends StatelessWidget {
 
 class _StreamingBubble extends StatelessWidget {
   final String text;
-  final bool listening;
-  const _StreamingBubble({required this.text, required this.listening});
+  const _StreamingBubble({required this.text});
 
   @override
   Widget build(BuildContext context) {
@@ -454,15 +480,15 @@ class _DotState extends State<_Dot> with SingleTickerProviderStateMixin {
 
 class _ComposerBar extends StatelessWidget {
   final TextEditingController controller;
-  final bool listening;
-  final VoidCallback onMic;
+  final VoidCallback onAttach;
   final VoidCallback onSend;
+  final bool planMode;
 
   const _ComposerBar({
     required this.controller,
-    required this.listening,
-    required this.onMic,
+    required this.onAttach,
     required this.onSend,
+    this.planMode = false,
   });
 
   @override
@@ -475,11 +501,8 @@ class _ComposerBar extends StatelessWidget {
         child: Row(
           children: [
             IconButton(
-              onPressed: onMic,
-              icon: Icon(
-                listening ? Icons.stop : Icons.mic_none,
-                color: listening ? WardenColors.red : WardenColors.cyan,
-              ),
+              onPressed: onAttach,
+              icon: const Icon(Icons.attach_file, color: WardenColors.textDim),
             ),
             Expanded(
               child: TextField(
@@ -490,7 +513,9 @@ class _ComposerBar extends StatelessWidget {
                 maxLines: 5,
                 style: const TextStyle(color: WardenColors.text),
                 decoration: InputDecoration(
-                  hintText: listening ? 'Listening…' : 'Message Warden',
+                  hintText: planMode
+                      ? 'Describe what you want to plan…'
+                      : 'Message Warden',
                   hintStyle: const TextStyle(color: WardenColors.textDim),
                   filled: true,
                   fillColor: WardenColors.surfaceAlt,
@@ -512,6 +537,141 @@ class _ComposerBar extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// Floating read-only/plan toggle — hovers over the chat, stacked above the
+/// jump-to-bottom button, so it never consumes a row of the composer.
+class _PlanToggle extends StatelessWidget {
+  final bool active;
+  final VoidCallback onTap;
+  const _PlanToggle({required this.active, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final fg = active ? WardenColors.amber : WardenColors.textDim;
+    final border = active
+        ? WardenColors.amber
+        : WardenColors.textDim.withValues(alpha: 0.35);
+    return Material(
+      color: WardenColors.surface,
+      elevation: 3,
+      shape: StadiumBorder(side: BorderSide(color: border)),
+      child: InkWell(
+        onTap: onTap,
+        customBorder: const StadiumBorder(),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(active ? Icons.edit_off : Icons.visibility_outlined,
+                  size: 16, color: fg),
+              const SizedBox(width: 6),
+              Text('Plan',
+                  style: TextStyle(
+                      color: fg, fontSize: 13, fontWeight: FontWeight.w600)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Banner under the composer: read-only notice, or the approval card.
+class _PlanStatusBanner extends StatelessWidget {
+  final bool planMode;
+  final Map<String, dynamic>? planReady;
+  final VoidCallback onApprove;
+  final VoidCallback onKeep;
+  const _PlanStatusBanner({
+    required this.planMode,
+    required this.planReady,
+    required this.onApprove,
+    required this.onKeep,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final ready = planReady;
+    if (ready != null) {
+      final title = (ready['title'] ?? 'Plan').toString();
+      final summary = (ready['summary'] ?? '').toString();
+      return SafeArea(
+        top: false,
+        child: Container(
+          margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: WardenColors.surfaceAlt,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: WardenColors.amber),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Plan ready for approval',
+                  style: const TextStyle(
+                      color: WardenColors.amber,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 13)),
+              if (title.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text(title,
+                    style: const TextStyle(
+                        fontWeight: FontWeight.w600, fontSize: 14)),
+              ],
+              if (summary.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text(summary,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        color: WardenColors.textDim, fontSize: 12)),
+              ],
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: onApprove,
+                      child: const Text('Approve & implement'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: onKeep,
+                      child: const Text('Keep planning'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    if (planMode) {
+      return SafeArea(
+        top: false,
+        child: Container(
+          width: double.infinity,
+          margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          decoration: BoxDecoration(
+            color: WardenColors.amber.withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: const Text(
+            'Plan mode — read-only. Warden can look, not touch.',
+            style: TextStyle(color: WardenColors.amber, fontSize: 12),
+          ),
+        ),
+      );
+    }
+    return const SizedBox.shrink();
   }
 }
 

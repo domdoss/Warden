@@ -423,3 +423,15 @@
    SCRUB TOGGLE
 ---------------------------------------------------------------------------- */
 .scrub-toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-dim); }
+
+/* ----------------------------------------------------------------------------
+   CHAT DRAG & DROP
+   The composer anchors the drop target, so it gets a visible outline while a
+   file is dragged over the chat view. Without it the drag looked dead: the
+   handler added .drag-over and no loaded stylesheet ever styled it.
+---------------------------------------------------------------------------- */
+.composer.drag-over {
+  outline: 2px dashed var(--accent);
+  outline-offset: 4px;
+  border-radius: var(--r-lg);
+}

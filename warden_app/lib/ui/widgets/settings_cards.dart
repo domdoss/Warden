@@ -67,38 +67,42 @@ class _Card extends StatelessWidget {
 class _ModelRow extends StatelessWidget {
   final String label;
   final String value;
-  final VoidCallback onTap;
-  const _ModelRow({required this.label, required this.value, required this.onTap});
+  final VoidCallback? onTap;
+  final bool locked;
+  const _ModelRow({required this.label, required this.value, this.onTap, this.locked = false});
 
   @override
   Widget build(BuildContext context) {
+    final row = Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 96,
+            child: Text(label,
+                style: const TextStyle(
+                    color: WardenColors.textDim, fontSize: 13)),
+          ),
+          Expanded(
+            child: Text(
+              value.isEmpty ? '— tap to choose —' : value,
+              style: TextStyle(
+                  color: value.isEmpty
+                      ? WardenColors.textDim
+                      : WardenColors.text,
+                  fontSize: 14),
+            ),
+          ),
+          if (!locked)
+            const Icon(Icons.expand_more, color: WardenColors.textDim, size: 20),
+        ],
+      ),
+    );
+    if (locked) return row;
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(8),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        child: Row(
-          children: [
-            SizedBox(
-              width: 96,
-              child: Text(label,
-                  style: const TextStyle(
-                      color: WardenColors.textDim, fontSize: 13)),
-            ),
-            Expanded(
-              child: Text(
-                value.isEmpty ? '— tap to choose —' : value,
-                style: TextStyle(
-                    color: value.isEmpty
-                        ? WardenColors.textDim
-                        : WardenColors.text,
-                    fontSize: 14),
-              ),
-            ),
-            const Icon(Icons.expand_more, color: WardenColors.textDim, size: 20),
-          ],
-        ),
-      ),
+      child: row,
     );
   }
 }
@@ -108,8 +112,32 @@ Future<String?> _pickModel(
   String title,
   String current,
   List<String> options,
+  List<Map<String, dynamic>> cloud,
 ) async {
   final ctrl = TextEditingController(text: current);
+  final deepseek = cloud.where((m) => m['provider'] == 'deepseek').toList();
+  final otherCloud = cloud.where((m) => m['provider'] != 'deepseek').toList();
+  final deepseekIds = deepseek.map((m) => m['id']?.toString() ?? '').toSet();
+  final local = options.where((o) => !deepseekIds.contains(o)).toList();
+
+  Widget tile(String value, String label) => ListTile(
+        dense: true,
+        title: Text(label,
+            style: const TextStyle(color: WardenColors.text, fontSize: 13)),
+        trailing: value == current
+            ? const Icon(Icons.check, color: WardenColors.crimson, size: 18)
+            : null,
+        onTap: () => Navigator.of(context).pop(value),
+      );
+  Widget header(String t) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 2),
+        child: Text(t,
+            style: const TextStyle(
+                color: WardenColors.textDim,
+                fontSize: 11,
+                fontWeight: FontWeight.bold,
+                letterSpacing: 1.5)),
+      );
   final picked = await showModalBottomSheet<String>(
     context: context,
     backgroundColor: WardenColors.surface,
@@ -131,26 +159,27 @@ Future<String?> _pickModel(
                         fontSize: 15,
                         fontWeight: FontWeight.w600)),
               ),
-              if (options.isNotEmpty)
-                Flexible(
-                  child: ListView(
-                    shrinkWrap: true,
-                    children: [
-                      for (final o in options)
-                        ListTile(
-                          dense: true,
-                          title: Text(o,
-                              style: const TextStyle(
-                                  color: WardenColors.text, fontSize: 13)),
-                          trailing: o == current
-                              ? const Icon(Icons.check,
-                                  color: WardenColors.crimson, size: 18)
-                              : null,
-                          onTap: () => Navigator.of(context).pop(o),
-                        ),
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  children: [
+                    if (deepseek.isNotEmpty) ...[
+                      header('DEEPSEEK API'),
+                      for (final m in deepseek)
+                        tile(m['id']?.toString() ?? '', m['label']?.toString() ?? ''),
                     ],
-                  ),
+                    if (otherCloud.isNotEmpty) ...[
+                      header('CLOUD'),
+                      for (final m in otherCloud)
+                        tile(m['id']?.toString() ?? '', m['label']?.toString() ?? ''),
+                    ],
+                    if (local.isNotEmpty) ...[
+                      header('OLLAMA'),
+                      for (final o in local) tile(o, o),
+                    ],
+                  ],
                 ),
+              ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
                 child: Row(
@@ -198,9 +227,10 @@ class _ModelsCardState extends ConsumerState<ModelsCard> {
   bool _saving = false;
   String? _error;
   List<String> _models = const [];
+  List<Map<String, dynamic>> _cloud = const [];
+  String _toolcall = '';
   String _atlas = '';
   String _vulkan = '';
-  String _toolcall = '';
   bool _escalate = false;
 
   @override
@@ -214,13 +244,15 @@ class _ModelsCardState extends ConsumerState<ModelsCard> {
       final api = ref.read(apiProvider);
       final s = await api.settings();
       final models = await api.allModels();
+      final cloud = await api.cloudModels();
       if (!mounted) return;
       setState(() {
+        _toolcall = (s['irisModel'] ?? '').toString();
         _atlas = (s['atlasModel'] ?? '').toString();
         _vulkan = (s['vulkanModel'] ?? '').toString();
-        _toolcall = (s['irisModel'] ?? '').toString();
         _escalate = s['escalateVulkan'] == true;
         _models = models;
+        _cloud = cloud;
         _loading = false;
         _error = null;
       });
@@ -237,8 +269,6 @@ class _ModelsCardState extends ConsumerState<ModelsCard> {
     setState(() => _saving = true);
     try {
       await ref.read(apiProvider).saveSettings({
-        'atlasModel': _atlas,
-        'vulkanModel': _vulkan,
         'irisModel': _toolcall,
         'escalateVulkan': _escalate,
       });
@@ -257,7 +287,7 @@ class _ModelsCardState extends ConsumerState<ModelsCard> {
   }
 
   Future<void> _choose(String title, String cur, void Function(String) set) async {
-    final v = await _pickModel(context, title, cur, _models);
+    final v = await _pickModel(context, title, cur, _models, _cloud);
     if (v != null) set(v);
   }
 
@@ -282,14 +312,12 @@ class _ModelsCardState extends ConsumerState<ModelsCard> {
                 _ModelRow(
                   label: 'Atlas',
                   value: _atlas,
-                  onTap: () => _choose('Atlas (background)', _atlas,
-                      (v) => setState(() => _atlas = v)),
+                  locked: true,
                 ),
                 _ModelRow(
                   label: 'Vulkan',
                   value: _vulkan,
-                  onTap: () => _choose('Vulkan (coding)', _vulkan,
-                      (v) => setState(() => _vulkan = v)),
+                  locked: true,
                 ),
                 _ModelRow(
                   label: 'Toolcall',
@@ -341,6 +369,7 @@ class _TrainingCardState extends ConsumerState<TrainingCard> {
   String? _running;
   String _tail = '';
   List<String> _models = const [];
+  List<Map<String, dynamic>> _cloud = const [];
   String _model = '';
   int _pendingFlags = 0;
   int _days = 3;
@@ -368,6 +397,7 @@ class _TrainingCardState extends ConsumerState<TrainingCard> {
       final md = await api.trainingModels();
       final fl = await api.trainingFlags();
       final allModels = await api.allModels();
+      final cloud = await api.cloudModels();
       if (!mounted) return;
       final counts = (fl['counts'] as Map?) ?? const {};
       final runRaw = st['running'];
@@ -377,6 +407,7 @@ class _TrainingCardState extends ConsumerState<TrainingCard> {
         _running = run;
         _tail = _cleanLog((st['tail'] ?? '').toString());
         _models = allModels;
+        _cloud = cloud;
         _model = (md['current'] ?? '').toString();
         _pendingFlags = (counts['pending'] as num?)?.toInt() ?? 0;
         _locked = st['locked'] == true;
@@ -617,7 +648,7 @@ class _TrainingCardState extends ConsumerState<TrainingCard> {
                   value: _model,
                   onTap: () async {
                     final v = await _pickModel(
-                        context, 'Reading / modifying model', _model, _models);
+                        context, 'Reading / modifying model', _model, _models, _cloud);
                     if (v != null) {
                       setState(() => _model = v);
                       await _saveModel();

@@ -7,6 +7,7 @@ import {
   AGENT_TIMEOUT,
   ASSISTANT_NAME,
   DATA_DIR,
+  GROUPS_DIR,
   OLLAMA_URL,
   POLL_INTERVAL,
   TIMEZONE,
@@ -87,7 +88,7 @@ import { findChannel, formatMessages, formatOutbound } from './router.js';
 import { formatLocalTime } from './timezone.js';
 import { CronExpressionParser } from 'cron-parser';
 import { computeNextRun, buildDeterministicDigest, startSchedulerLoop } from './task-scheduler.js';
-import { runMemoryWriteback } from './memory-writeback.js';
+import { runMemoryWriteback, marmLogEntries } from './memory-writeback.js';
 import { startCalendarSyncPoller } from './calendar-sync.js';
 import { startStatusServer, pushNotification, pushActivityLine, getCachedInboxEmails } from './status-server.js';
 import { startBbsd, startBbsSsh } from './bbsd.js';
@@ -186,12 +187,8 @@ function saveState(): void {
 const MERCURY_MEMORY_FILE = 'MERCURY_MEMORY.md';
 // The last N messages are ignored by the mercury summary WHOLESALE: they stay
 // verbatim in <chat_history> and are never compacted into the summary, so the
-// summary cannot duplicate turns the model is already reading live (2026-09-19:
-// with 12, fresh turns landed in the summary and got re-injected next to
-// themselves). Compaction only folds material OLDER than this window; RAG also
-// only retrieves from beyond it, so there is no dead zone between the two.
+// summary cannot duplicate turns the model is already reading live.
 const MERCURY_RECENT_MESSAGES = 30;
-const MERCURY_CONTEXT_TURNS = 8;
 
 // Mercury's I/O contract. Mercury shares the toolcall fine-tune with iris, so
 // the task is shaped the way Granite is strongest and the way that model is
@@ -215,13 +212,14 @@ INPUT
 - TURNS: conversation turns that have scrolled out of the live window, oldest first. The most recent turns are kept verbatim elsewhere and are not shown to you.
 
 FIELDS
-- facts: durable statements about the user, the project, or the world.
+- facts: durable statements about the user, the project, or the world that will still matter weeks later. Never greetings, acknowledgements, thanks, small talk, or one-off chatter.
 - decisions: choices that were made, each with the reason when the turns give one.
 - open: questions still unanswered and tasks still outstanding.
 - refs: file paths, URLs, and ids worth keeping.
 
 GUIDELINES
-- Carry every STATE item forward unless a turn supersedes it or resolves it.
+- Carry a STATE item forward only while it is still useful. Drop items that are stale, trivial, or no longer relevant — not just the ones a turn contradicts.
+- Never record "X said hello/hi/hey/yo/thanks/ok", "is back", "ready to go", or similar greetings and acknowledgements as facts.
 - Add what the TURNS establish, placing each item in the field that fits it.
 - Merge two items that say the same thing into one. Replace a superseded item with its current version.
 - Drop an open item once a turn answers it, and record the answer as a fact or a decision.
@@ -252,6 +250,12 @@ interface MercuryState { facts: string[]; decisions: string[]; open: string[]; r
 const MERCURY_FIELDS: (keyof MercuryState)[] = ['facts', 'decisions', 'open', 'refs'];
 const EMPTY_MERCURY_STATE: MercuryState = { facts: [], decisions: [], open: [], refs: [] };
 
+/** Greetings, acknowledgements, and one-off chatter are not durable memory. */
+const SMALL_TALK_RE = /(?:\b(?:said|says|greeted|told|requested|asked for)\s+(?:hello|hi|hey|yo|ok|okay|thanks|thank you|good morning|good night|bye)\b)|(?:\b(?:i'?m here|you'?re back|ready to go|is back)\b)/i;
+function isSmallTalk(s: string): boolean {
+  return SMALL_TALK_RE.test(s);
+}
+
 /** Coerce whatever the model returned into a MercuryState, dropping junk. */
 function parseMercuryState(raw: string): MercuryState | null {
   if (!raw?.trim()) return null;
@@ -270,6 +274,10 @@ function parseMercuryState(raw: string): MercuryState | null {
     if (!Array.isArray(v)) continue;
     out[f] = v.map((x: any) => String(x ?? '').trim()).filter(Boolean);
   }
+  // Backstop: the 3B sometimes keeps greetings/chatter even when the prompt
+  // forbids it. Never let those survive into facts or open items.
+  out.facts = out.facts.filter((x) => !isSmallTalk(x));
+  out.open = out.open.filter((x) => !isSmallTalk(x));
   return MERCURY_FIELDS.some((f) => out[f].length > 0) ? out : null;
 }
 
@@ -285,91 +293,9 @@ function renderMercuryState(s: MercuryState): string {
   ].filter(Boolean).join('\n\n');
 }
 
-function mercuryMode(): 'off' | 'rag' | 'summary' | 'full' {
-  const m = (getRouterState('mercury:mode') || 'full').toLowerCase();
-  if (m === 'off' || m === 'rag' || m === 'summary') return m;
-  return 'full';
-}
-
-function loadMercurySummary(clearAt = ''): string | undefined {
-  try {
-    const root = WORKSPACE_ROOT.replace(/^~(?=\/|$)/, process.env.HOME ?? '');
-    const text = fs.readFileSync(path.join(root, MERCURY_MEMORY_FILE), 'utf-8').trim();
-    if (!text) return undefined;
-    // A context clear (New Thought / driving-force switch / idle auto-clear /
-    // clear_context tool) sets atlas:context_clear_at. The summary file
-    // carries its own write timestamp on its first line; if it predates the
-    // clear boundary, ignore it — otherwise pre-clear topics (e.g. an old
-    // TaskPoints scope draft) keep bleeding into the fresh conversation even
-    // though <chat_history> is correctly empty post-clear.
-    if (clearAt) {
-      const m = text.match(/^#\s*Mercury summary updated\s+(\S+)/i);
-      const stamp = m?.[1] ?? '';
-      if (stamp && stamp <= clearAt) return undefined;
-    }
-    return text;
-  } catch { return undefined; }
-}
-
-const STOPWORDS = new Set([
-  'the','and','for','are','but','not','you','all','any','can','her','was','one','our','out','his','has','have','had','how','its','may','new','now','old','see','two','way','who','did','get','got','him','she','too','use','that','this','with','from','they','will','would','there','their','what','about','which','when','were','them','then','than','some','into','only','over','such','your','just','also','like','want','need','make','made','please','could','should','been','being','does','done','here','each','very','more','most','much','many','after','before','where','while','these','those','because','between','something','anything','thing','things','give','know','let','lets','tell','show','okay','yes','no','hey','hello','thanks','thank','going','doing','really','good','bad','yes','no',
-]);
-
-function tokenizeMercury(text: string): string[] {
-  return (text || '').toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 3 && !STOPWORDS.has(w) && !/^\d+$/.test(w));
-}
-
-/** Lightweight RAG over conversation history: retrieve older turns relevant to the current user message(s). */
-function mercuryRetrieveRelevant(newMessages: NewMessage[], topK = MERCURY_CONTEXT_TURNS, clearAt = ''): NewMessage[] {
-  const query = newMessages
-    .filter((m) => !m.is_bot_message)
-    .map((m) => m.content || '')
-    .join(' ');
-  const keywords = tokenizeMercury(query);
-  if (keywords.length === 0) return [];
-
-  // Search a deeper window of older messages, excluding the recent verbatim window.
-  const deepHistory = getChatHistory(OWNER_JID, 120) as unknown as NewMessage[];
-  // Gate by the clear boundary so a context clear also empties Mercury RAG —
-  // otherwise pre-clear turns resurface here even though <chat_history> is
-  // correctly empty post-clear (this was the "worse than overfilling" leak:
-  // the model answered stale topics pulled in only via Mercury).
-  const gated = clearAt ? deepHistory.filter((m) => (m.timestamp || '') > clearAt) : deepHistory;
-  const candidates = gated.slice(0, -MERCURY_RECENT_MESSAGES);
-  if (candidates.length === 0) return [];
-
-  // Evidence floor: a longer query collides with old turns on single keywords
-  // by chance (the "5 concrete examples" ask matched a day-old eyes_ears
-  // thread purely on the word "concrete" and the model replayed it as current).
-  // Require ≥2 DISTINCT keyword matches once the query carries 3+ keywords;
-  // shorter queries keep the ≥1 floor so single-topic recalls still work.
-  const minMatches = keywords.length >= 3 ? 2 : 1;
-
-  const scored = candidates.map((m, i) => {
-    const words = tokenizeMercury(m.content || '');
-    const lower = (m.content || '').toLowerCase();
-    let score = 0;
-    let matched = 0;
-    for (const kw of keywords) {
-      const whole = words.includes(kw);
-      if (whole) matched += 1;
-      if (whole) score += 1;
-      if (lower.includes(kw)) score += 0.5;
-    }
-    // Recency prior: a position bonus (0 = oldest candidate, 1 = newest) breaks
-    // score ties toward recent turns. Without it the stable sort + topK slice
-    // favored the OLDEST equally-scoring messages — exactly how stale threads
-    // crowded out fresh ones. The bonus can lift a tie but never outrank a
-    // genuinely stronger keyword match.
-    const recency = candidates.length > 1 ? i / (candidates.length - 1) : 1;
-    return { m, score, matched, rank: score + recency };
-  });
-  scored.sort((a, b) => b.rank - a.rank);
-  return scored
-    .filter((s) => s.matched >= minMatches)
-    .slice(0, topK)
-    .map((s) => s.m)
-    .sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+/** Mercury's background compaction is on unless explicitly turned off. */
+function mercuryEnabled(): boolean {
+  return (getRouterState('mercury:mode') || 'on').toLowerCase() !== 'off';
 }
 
 /**
@@ -448,6 +374,20 @@ function cleanAgentText(raw: string): string {
 /** Set when the seat calls clear_context mid-turn; consumed by the next stored
  *  reply so the boundary lands AFTER that reply (see deliverReply). */
 let pendingContextClear = false;
+// Was the last cancel a real user "stop"? Only then should the stopped turn's
+// text be replayed into the NEXT message. A lock/harness cancel replaying its
+// prompt into the following turn is what made an inbox task call
+// WebFetch(notion.com/pricing) six times (2026-12-02).
+let lastCancelWasUserStop = false;
+
+/**
+ * Quiet mode (e2e/test runs): persist replies to the DB but do NOT fan them out
+ * to Telegram/WhatsApp. Set via POST /api/e2e/quiet. Off by default; real user
+ * messages are unaffected when it is off.
+ */
+function isE2eQuiet(): boolean {
+  return getRouterState('e2e:quiet') === '1';
+}
 
 /** Forward the bot's reply to every connected channel + persist to DB. */
 async function deliverReply(text: string): Promise<void> {
@@ -471,6 +411,10 @@ async function deliverReply(text: string): Promise<void> {
     pendingContextClear = false;
     setRouterState('atlas:context_clear_at', timestamp);
     logger.info({ timestamp }, 'clear_context: boundary moved past the clearing turn reply');
+  }
+  if (isE2eQuiet()) {
+    logger.info({ messageId, chars: text.length }, 'deliverReply: e2e quiet mode — stored, channel fan-out skipped');
+    return;
   }
   await Promise.allSettled(
     channels.map((ch) =>
@@ -641,6 +585,24 @@ export function buildAgentCallbacks(): CallbackMap {
         // send_message. The voice client deduplicates by content to handle this.
         pushNotification('owner', { type: 'chat_complete', message: finalText, from: OWNER_JID });
         return { ok: true, messageId };
+      } catch (err: any) {
+        return { ok: false, error: String(err?.message ?? err) };
+      }
+    },
+
+    plan_ready: async (args: any) => {
+      try {
+        const payload = {
+          title: typeof args?.title === 'string' ? args.title : 'Plan',
+          planPath: typeof args?.planPath === 'string' ? args.planPath : '',
+          tmpDir: typeof args?.tmpDir === 'string' ? args.tmpDir : '',
+          summary: typeof args?.summary === 'string' ? args.summary : '',
+          at: new Date().toISOString(),
+        };
+        setRouterState(`plan_ready:${OWNER_JID}`, JSON.stringify(payload));
+        logger.info({ planPath: payload.planPath }, 'plan_ready callback: plan awaiting approval');
+        pushNotification('owner', { type: 'plan_ready', message: payload.title, from: OWNER_JID });
+        return { ok: true };
       } catch (err: any) {
         return { ok: false, error: String(err?.message ?? err) };
       }
@@ -2609,39 +2571,52 @@ export async function runColab(task: string, fromHost = 'dashboard'): Promise<{ 
 }
 
 // Mercury scheduling — runs on the 2s poll loop (see startMessageLoop), not
-// the per-turn tail. ONE trigger, locked (2026-09-19): fire after 30 new user
-// turns since the last compaction. No time-based interval/downtime triggers —
-// those compacted mid-conversation and folded fresh turns into the summary
-// while the model was still reading them live in <chat_history>. Idle-gated
+// the per-turn tail. TWO triggers, both locked to the same mercury:lastrun
+// cursor: (1) after mercury:turns new user turns (default 30), or (2) after
+// mercury:idle_minutes of no user activity (default 5) when there is
+// something new to compact. Idle compaction is safe because updateMercurySummary
+// only folds turns OLDER than the recent verbatim window — it never re-injects
+// fresh turns the model is still reading in <chat_history>. Idle-gated
 // (agent:processing !== 'true') so a compaction never contends with an
 // in-flight seat turn. cleanerBusy is the shared stagger lock (see
 // digestMonitorBusy): Mercury compaction, the Iris digests, and memory
 // writeback all acquire it so no two cleaners run at once.
-// mercury:interval_minutes / mercury:downtime_minutes are no longer read; the
-// dashboard rows are inert.
 let cleanerBusy = false;
 let mercuryRunning = false;
 
-// Compaction fires every this many user turns, locked.
-const MERCURY_TURNS_PER_COMPACTION = 30;
+const MERCURY_TURNS_DEFAULT = 30;
+const MERCURY_IDLE_MINUTES_DEFAULT = 5;
 
 function maybeScheduleMercury(): void {
-  if (mercuryMode() === 'off') return;
+  if (!mercuryEnabled()) return;
   if (cleanerBusy || mercuryRunning) return;
   const now = Date.now();
   // Lazy first-boot seed (mirrors digest:lastrun seeding): advance to now and
-  // wait for the turn count rather than compacting immediately at boot.
+  // wait for the triggers rather than compacting immediately at boot.
   const lastRaw = getRouterState('mercury:lastrun') || '';
   const last = Date.parse(lastRaw) || 0;
   if (!last) {
     setRouterState('mercury:lastrun', new Date(now).toISOString());
     return;
   }
-  // Turn-count trigger: user turns (non-bot messages) newer than the last run.
-  // A deep window so a burst of short turns cannot hide below the horizon.
-  const turnsSince = (getChatHistory(OWNER_JID, 200) as unknown as NewMessage[])
-    .filter((m) => !m.is_bot_message && (m.timestamp || '') > lastRaw).length;
-  if (turnsSince < MERCURY_TURNS_PER_COMPACTION) return;
+  const turnsTarget = Math.max(1, Number(getRouterState('mercury:turns') || String(MERCURY_TURNS_DEFAULT)) || MERCURY_TURNS_DEFAULT);
+  const idleMin = Math.max(0, Number(getRouterState('mercury:idle_minutes') || String(MERCURY_IDLE_MINUTES_DEFAULT)) || 0);
+
+  // User turns (non-bot messages) newer than the last run. Deep window so a
+  // burst of short turns cannot hide below the horizon.
+  const fresh = (getChatHistory(OWNER_JID, 200) as unknown as NewMessage[])
+    .filter((m) => !m.is_bot_message && (m.timestamp || '') > lastRaw);
+  const turnsSince = fresh.length;
+
+  // Idle trigger: minutes since the newest user message, only when there is
+  // something new to compact (turnsSince > 0) so it cannot loop while idle.
+  let idleTrigger = false;
+  if (idleMin > 0 && turnsSince > 0) {
+    const lastUserTs = Date.parse(fresh[fresh.length - 1]!.timestamp || '');
+    if (Number.isFinite(lastUserTs)) idleTrigger = now - lastUserTs >= idleMin * 60_000;
+  }
+  const turnsTrigger = turnsSince >= turnsTarget;
+  if (!turnsTrigger && !idleTrigger) return;
   if (getRouterState('agent:processing') === 'true') return; // idle-gate
 
   // Advance lastrun BEFORE firing so a slow run can't double-fire on the next tick.
@@ -2733,7 +2708,7 @@ async function updateMercurySummary(): Promise<void> {
     const ctxRaw = (getRouterState('local:mercury_ctx') || getRouterState('local:subagent_ctx') || '').trim();
     const ctxNum = Number(ctxRaw);
     const numCtx = Number.isFinite(ctxNum) && ctxNum > 0 ? ctxNum : undefined;
-    const keepRaw = (getRouterState('local:toolcall_keep_alive') || '').trim();
+    const keepRaw = (getRouterState('local:mercury_keep_alive') || '').trim();
     const keepAlive = keepRaw === '-1' ? -1 : (Number.isFinite(Number(keepRaw)) && keepRaw ? Number(keepRaw) : 300);
 
     const controller = new AbortController();
@@ -2786,6 +2761,25 @@ async function updateMercurySummary(): Promise<void> {
     const entry = `# Mercury summary updated ${stamp}\n\n${rendered}\n\n---\n\n`;
     fs.writeFileSync(mercuryPath, entry, 'utf8');
     setRouterState('mercury:state', JSON.stringify({ ts: stamp, state: merged }));
+
+    // Land the merge where the seat can actually use it. MERCURY_MEMORY.md and
+    // mercury:state were write-only: buildPrompt injects no mercury section and
+    // the runner never reads memoryContext, so the summary reached nothing.
+    // MARM auto-recall IS the live long-term path, so durable items go there —
+    // only the ones that are new or changed, or every 30-turn compaction would
+    // re-log the 40 items it just carried forward.
+    const prev = new Set(
+      [...state.facts, ...state.decisions, ...state.open, ...state.refs]
+        .map((x) => x.trim())
+        .filter(Boolean),
+    );
+    const fresh = MERCURY_FIELDS.flatMap((f) => merged[f])
+      .map((x) => x.trim())
+      .filter((x) => x && !prev.has(x));
+    if (fresh.length > 0) {
+      const ok = await marmLogEntries(fresh.slice(0, 20));
+      logger.info({ fresh: fresh.length, logged: ok }, 'Mercury → MARM');
+    }
     logger.info(
       { facts: merged.facts.length, decisions: merged.decisions.length, open: merged.open.length, refs: merged.refs.length },
       'Mercury state updated',
@@ -2911,6 +2905,44 @@ async function processOwnerMessages(): Promise<void> {
     // killed real work. Cleared on normal completion (agent-spawn turnTimeout clear).
     timeoutMs: 3 * 60 * 60 * 1000 + 5 * 60 * 1000,
     memoryContext,
+    // Chat attachments arrive as "[Image: attachments/<file>]" text refs from
+    // /api/chat/attach. Atlas is a vision model, so the bytes ride with the
+    // turn. Leaving it as a bare ref made the seat answer about a path instead
+    // of a picture: `attachments/…` resolves against WORKSPACE_ROOT, but the
+    // file is written under groups/owner/, so nothing was ever found and the
+    // model invented paths like /groups/<uuid>.png.
+    images: (() => {
+      try {
+        const dir = path.join(GROUPS_DIR, 'owner');
+        const out: string[] = [];
+        const seen = new Set<string>();
+        for (const m of pending) {
+          const re = /\[Image: ([^\]]+)\]/g;
+          let hit: RegExpExecArray | null;
+          while ((hit = re.exec(m.content || '')) !== null && out.length < 4) {
+            const ref = hit[1].trim();
+            const base = path.basename(ref);
+            // Whatever shape the ref arrives in, find the real file: the
+            // attach endpoint writes under groups/owner/attachments, but refs
+            // have shown up as absolute /groups/<uuid>.png — a path that exists
+            // nowhere on this host. Try the literal ref first, then the places
+            // the file can actually be.
+            const cands = path.isAbsolute(ref)
+              ? [ref, path.join(dir, 'attachments', base), path.join(dir, 'uploads', base), path.join(dir, base)]
+              : [path.join(dir, ref), path.join(dir, 'attachments', base), path.join(dir, 'uploads', base)];
+            for (const c of cands) {
+              try {
+                if (!fs.existsSync(c) || seen.has(c)) continue;
+                seen.add(c);
+                out.push(fs.readFileSync(c).toString('base64'));
+                break;
+              } catch { /* try the next candidate */ }
+            }
+          }
+        }
+        return out.length ? out : undefined;
+      } catch { return undefined; }
+    })(),
     // Output cap straight from settings (blank = the runner's default).
     maxOutputTokens: (getRouterState('local:max_output_tokens') || '').trim(),
     // Atlas IS the chat seat; this is the model that replies and runs
@@ -2944,6 +2976,7 @@ async function processOwnerMessages(): Promise<void> {
     showThinking: getRouterState(`thinking:${OWNER_JID}`)
       || getRouterState('local:thinking')
       || 'true',
+    planMode: getRouterState(`plan:${OWNER_JID}`) === '1',
     verbose: true,
   };
 
@@ -2963,6 +2996,14 @@ async function processOwnerMessages(): Promise<void> {
   agentProcessing = false;
   setRouterState('agent:processing', 'false');
   if (output.userStopped) {
+    if (!lastCancelWasUserStop) {
+      // A programmatic cancel (lock / harness) must not requeue its prompt into
+      // the next message.
+      logger.info('turn cancelled programmatically — not requeuing its text into the next message');
+      lastCancelWasUserStop = false;
+      return;
+    }
+    lastCancelWasUserStop = false;
     // Mark the window BEFORE this turn's first message so the next real message
     // re-includes the stopped turn's text (see the extension above). `since`
     // still holds the pre-turn cursor value at this point.
@@ -3022,8 +3063,9 @@ async function processOwnerMessages(): Promise<void> {
 
   await deliverReply(text);
 
-  // Mercury compaction now runs on the 2s poll loop (maybeScheduleMercury in
-  // startMessageLoop) on a time/downtime schedule — not after every turn.
+  // Mercury compaction runs on the 2s poll loop (maybeScheduleMercury in
+  // startMessageLoop): after mercury:turns user turns, or after
+  // mercury:idle_minutes of inactivity — never after every turn.
 
   // Memory writeback (Mercury's durable-memory half): distill durable facts
   // + a journal entry from this turn's conversation and append them to
@@ -3747,6 +3789,13 @@ async function startMessageLoop(): Promise<void> {
   // Whether the chat lock was engaged on the previous poll tick — used to fire
   // a one-shot "cancel the in-flight turn" when a heavy job grabs the lock.
   let lastChatLocked = false;
+  // Grace window for the chat lock. Mercury and other short housekeeping jobs
+  // grab the lock for ~4s; cancelling a live turn for that silently dropped the
+  // user's answer ("Agent run stopped by user"). Only a job that HOLDS the lock
+  // past this window is treated as heavy enough to yield the GPU to.
+  const CHAT_LOCK_GRACE_MS = 20000;
+  let lockEngagedAt = 0;
+  let cancelledForLock = false;
 
   while (true) {
     try {
@@ -3763,6 +3812,7 @@ async function startMessageLoop(): Promise<void> {
           const stopMsg = [...messages].reverse().find((m) => STOP_COMMAND_RE.test(m.content || ''));
           if (stopMsg) {
             logger.info({ text: stopMsg.content }, 'Stop command received mid-run — interrupting agent');
+            lastCancelWasUserStop = true;
             // Soft-interrupt so the warm runner child survives the stop; fall
             // back to a kill only when there is no persistent child.
             if (!cancelCurrentTurn()) killCurrentAgent();
@@ -3788,8 +3838,13 @@ async function startMessageLoop(): Promise<void> {
       // GPU without contention; the held messages are processed on unlock.
       void refreshChatLocks().then(() => {
         const lockedNow = isChatLocked();
-        if (lockedNow && !lastChatLocked && agentRunInFlight) {
-          logger.info(getChatLock(), 'chat lock engaged mid-turn — cancelling the running turn');
+        if (lockedNow && !lastChatLocked) { lockEngagedAt = Date.now(); cancelledForLock = false; }
+        if (!lockedNow) { lockEngagedAt = 0; cancelledForLock = false; }
+        const heldMs = lockEngagedAt ? Date.now() - lockEngagedAt : 0;
+        if (lockedNow && agentRunInFlight && !cancelledForLock && heldMs >= CHAT_LOCK_GRACE_MS) {
+          cancelledForLock = true;
+          lastCancelWasUserStop = false;
+          logger.info({ heldMs, lock: getChatLock() }, 'chat lock held past grace — cancelling the running turn');
           if (!cancelCurrentTurn()) killCurrentAgent();
         }
         lastChatLocked = lockedNow;
@@ -3811,6 +3866,10 @@ async function startMessageLoop(): Promise<void> {
       // until the backlog is finished, cursor-persisted, aborts if the
       // machine is claimed again.
       void maybeClassifyMemoryTree(agentRunInFlight);
+      // Mercury compaction: the turn-count/idle-gated scheduler. It was
+      // DEFINED and never called — the comment above pointed here, but this
+      // loop never called it, so Mercury could not run on any settings.
+      maybeScheduleMercury();
     } catch (err) {
       logger.error({ err }, 'Error in message loop');
     }
@@ -3861,18 +3920,26 @@ function seedPerAgentModelSettings(): void {
   seed('local:subagent_model', toolcall);
   // Atlas IS the seat and has historically been resident (keep_alive -1);
   // materialize that as the default so the checkbox reflects reality.
-  // Toolcall stays unset → the runner defaults to 300 (its historic
-  // sub-agent TTL).
-  seed('local:atlas_keep_alive', '-1');
+  // But if atlas is a llama.cpp baked model (qwen3.6:35b / qwen3.8:27b),
+  // it's served by the llama.cpp router, not Ollama — don't pin it on Ollama.
+  const atlasModelName = (atlas || '').replace(/^local:/, '').trim();
+  if (!atlasModelName || (atlasModelName !== 'qwen3.6:35b' && atlasModelName !== 'qwen3.8:27b')) {
+    seed('local:atlas_keep_alive', '-1');
+  }
   seed('local:sentry_keep_alive', '300');
+  seed('local:mercury_keep_alive', '300');
   // New per-agent model keys inherit the legacy shared value.
   seed('iris:model', toolcall);
   seed('artemis:model', atlas);
   // Existing keys that previously fell back to the seat at runtime — seed
   // them too so that runtime fallback can be removed without breaking agents.
   seed('vulkan:model', atlas);
-  seed('mercury:model', atlas);
-  // Supervisor (completion-verdict) model inherits the seat model on first
+  // Mercury runs a small LOCAL model by default (granite4.2:3b — the structured
+  // JSON contract was shaped around Granite), not the seat, so a background
+  // compaction never fights the chat seat for VRAM. Mode summary = compaction
+  // only, output lands in MARM.
+  seed('mercury:model', 'granite4.2:3b');
+  seed('mercury:mode', 'summary');
   // boot — no blank anywhere: every dashboard model dropdown always shows a
   // concrete model. The user picks a small/cloud one afterward if they want.
   seed('supervisor:model', atlas);
@@ -3951,7 +4018,11 @@ async function warmResidentOllamaModels(): Promise<void> {
     ...new Set(
       candidates
         .map((m) => (m || '').replace(/^local:/, '').trim())
-        .filter((m) => m && !/cloud/i.test(m)),
+        // llama.cpp baked models are served by the llama.cpp router (port 8083),
+        // never warmed on Ollama. Warming them here loads them on Ollama at boot,
+        // which the user doesn't want — and the llama.cpp side already manages
+        // its own load-on-startup presets.
+        .filter((m) => m && !/cloud/i.test(m) && m !== 'qwen3.6:35b' && m !== 'qwen3.8:27b'),
     ),
   ];
   const ctxFor = (m: string): number | undefined => {
@@ -4143,6 +4214,7 @@ async function main(): Promise<void> {
     getAllTasks: () => getAllTasks(),
     storeMessage,
     sendChannelMessage: async (jid: string, text: string, _senderName?: string) => {
+      if (isE2eQuiet()) return;
       const formatted = formatOutbound(text);
       if (!formatted) return;
       const channel = findChannel(channels, jid);
