@@ -943,6 +943,7 @@ export function runAgent(input: AgentRunInput): Promise<AgentOutput> {
             councilSynthesistModel: input.councilSynthesistModel,
             drivingForce: input.drivingForce || '',
             contextClearAt: input.contextClearAt || '',
+            memoryContext: input.memoryContext,
             subagentModel: process.env.SUBAGENT_MODEL || '',
             subagentCtx: process.env.SUBAGENT_NUM_CTX || '',
             atlasCtx: process.env.ATLAS_NUM_CTX || '',

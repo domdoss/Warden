@@ -2910,13 +2910,35 @@ async function processOwnerMessages(): Promise<void> {
   // turns and ollama never sees the smaller ctx.
   syncAgentCtxEnv();
 
-  // Load workspace memory files and inject into agent context every turn.
+  // Inject the rolling mercury summary (the ONE summary the seat sees) + any
+  // workspace MEMORY.md into the agent context every turn. Built fresh from
+  // mercury:state each turn, sent on the per-turn IPC payload, and merged into
+  // the system prompt by the runner — never written into chat history.
   const memoryContext = (() => {
-    const root = WORKSPACE_ROOT.replace(/^~(?=\/|$)/, process.env.HOME ?? '');
+    const parts: string[] = [];
     try {
+      const stored = getRouterState('mercury:state');
+      if (stored) {
+        const parsed = JSON.parse(stored) as { state?: Partial<MercuryState> };
+        const cand = parsed?.state;
+        if (cand) {
+          const pick = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+          const rendered = renderMercuryState({
+            facts: pick(cand.facts),
+            decisions: pick(cand.decisions),
+            open: pick(cand.open),
+            refs: pick(cand.refs),
+          }).trim();
+          if (rendered) parts.push(rendered);
+        }
+      }
+    } catch { /* ignore corrupt state */ }
+    try {
+      const root = WORKSPACE_ROOT.replace(/^~(?=\/|$)/, process.env.HOME ?? '');
       const content = fs.readFileSync(path.join(root, 'MEMORY.md'), 'utf-8').trim();
-      return content || undefined;
-    } catch { return undefined; }
+      if (content) parts.push(content);
+    } catch { /* no MEMORY.md */ }
+    return parts.length ? parts.join('\n\n') : undefined;
   })();
 
   const input: AgentInput = {
