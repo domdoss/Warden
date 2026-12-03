@@ -733,6 +733,9 @@ function applySettingsSync(data: any) {
     if (data.drivingForce !== undefined) {
         DRIVING_FORCE_ID = data.drivingForce || '';
     }
+    if (data.memoryContext !== undefined) {
+        MERCURY_SUMMARY = String(data.memoryContext || '');
+    }
     // A new context-clear marker from the host (set when the driving force
     // changes, or any explicit clear) arms the in-loop reset. Only fire on a
     // real change, not the first sight of a value.
@@ -1649,6 +1652,11 @@ let VULKAN_MODEL = '';
 // selected from the Agents-panel dropdown (no blank, no `||` fallback). Empty →
 // the agent errors out rather than silently running on the wrong model.
 let IRIS_MODEL = '';
+// The rolling mercury summary, refreshed from the host on each per-turn IPC
+// payload (applySettingsSync). Injected into the system prompt as ONE block,
+// rebuilt only when it changes — never written into chat history.
+let MERCURY_SUMMARY = '';
+let lastMercInSystem: string | null = null;
 let ARTEMIS_MODEL = '';
 // Sentry (software-security scanner) model — same per-agent pattern: a concrete
 // dashboard-selected value, no fallback, empty errors inside runSubAgent.
@@ -5046,7 +5054,12 @@ const marmRecallSection = marmEnabled
                 // conversation state is initialized.)
                 + fabricSection + skillIndexSection
                 + defaultsSection()
-                + orchestratorNowLine + marmRecallSection;
+                + orchestratorNowLine + marmRecallSection
+                // The ONE rolling summary, injected as a single block. It is
+                // rebuilt only when the host sends a changed summary (see the
+                // turn loop), so the KV prefix survives unchanged turns and it
+                // never enters chat history.
+                + (MERCURY_SUMMARY ? `\n\n<mercury_summary>\n${MERCURY_SUMMARY}\n</mercury_summary>` : '');
     };
     // Per-agent model system — every agent has its own concrete model from
     // dashboard settings, re-synced each turn via applySettingsSync(). No
@@ -5155,8 +5168,19 @@ const marmRecallSection = marmEnabled
         if ((globalThis as any)._clearContextRequested) {
             (globalThis as any)._clearContextRequested = false;
             messages = [{ role: 'system', content: buildSystemPrompt() }];
+            lastMercInSystem = MERCURY_SUMMARY;
             isFirstUserTurn = true;
             log(`Context cleared — conversation reset, system prompt rebuilt with driving force "${DRIVING_FORCE_ID || 'default'}"`);
+        }
+        // Refresh the single mercury-summary block in the system prompt when the
+        // host sent a changed summary this turn. Replaced in place — never
+        // appended to history — and rebuilt only on change so unchanged turns
+        // keep the KV prefix cache.
+        if (MERCURY_SUMMARY !== lastMercInSystem) {
+            lastMercInSystem = MERCURY_SUMMARY;
+            if (messages[0] && messages[0].role === 'system') {
+                messages[0] = { role: 'system', content: buildSystemPrompt() };
+            }
         }
         // Re-sync the SEAT's model each turn from ATLAS_MODEL, which
         // applySettingsSync() keeps fresh on every IPC message. Without this
