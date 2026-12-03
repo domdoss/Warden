@@ -269,6 +269,26 @@
                 ringSpeed: 1.0,
                 pulseAmp: 0.12,
                 flash: true
+            },
+            // Researching — the hologram becomes a slowly-turning "map" globe:
+            // the wireframe turns like lat/long lines, teal, steadier drift.
+            researching: {
+                color: 0x14e0c8,
+                coreSpeed: 0.0018,
+                particleDrift: 0.9,
+                ringSpeed: 0.6,
+                pulseAmp: 0.06,
+                flash: false,
+                map: true
+            },
+            // Generic working/writing — calm cyan, gentle spin.
+            working: {
+                color: 0x22ddff,
+                coreSpeed: 0.003,
+                particleDrift: 2.2,
+                ringSpeed: 1.6,
+                pulseAmp: 0.12,
+                flash: false
             }
         };
 
@@ -493,6 +513,11 @@
                     mat.color.copy(this.currentColor);
                 }
 
+                // Idle "hiding": the hologram recedes when nothing is happening,
+                // and comes back forward when Warden is active.
+                const camTarget = (this.state === 'idle') ? 11.5 : 8;
+                this.camera.position.z += (camTarget - this.camera.position.z) * 0.04;
+
                 // Core pulsing — coreSpeed drives the sin frequency, pulseAmp its amplitude.
                 // When speaking, audio level contributes prominently to the core pulse.
                 const audioWeight = this.state === 'speaking' ? 1.4 : 0.5;
@@ -513,9 +538,16 @@
                 // Rotation — processing spins the wireframe the opposite way ("thinking").
                 this.core.rotation.y += 0.003 * params.ringSpeed + this.audioLevel * 0.02;
                 this.core.rotation.x += 0.002 * params.ringSpeed + this.audioLevel * 0.01;
-                const wireDir = this.state === 'processing' ? 1 : -1;
-                this.wireframeSphere.rotation.y += wireDir * (0.004 * params.ringSpeed - this.audioLevel * 0.015);
-                this.wireframeSphere.rotation.x += wireDir * 0.002;
+                if (this.state === 'researching') {
+                    // Map mode: the wireframe turns like a globe on its axis,
+                    // tilted so the "lat/long" lines read as a map.
+                    this.wireframeSphere.rotation.y += 0.012;
+                    this.wireframeSphere.rotation.x += (0.35 - this.wireframeSphere.rotation.x) * 0.05;
+                } else {
+                    const wireDir = this.state === 'processing' ? 1 : -1;
+                    this.wireframeSphere.rotation.y += wireDir * (0.004 * params.ringSpeed - this.audioLevel * 0.015);
+                    this.wireframeSphere.rotation.x += wireDir * 0.002;
+                }
 
                 // Rings animation
                 this.rings.forEach((ring, i) => {

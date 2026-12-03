@@ -118,6 +118,23 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     return stops.contains(s);
   }
 
+  /// Map Warden's live activity line to a hologram phase. Researching turns
+  /// the hologram into a map-globe; writing/docs is the generic "working"
+  /// spin; everything else is the "processing" swirl.
+  String _phaseFromActivity(String text) {
+    final lines = text.split('\n');
+    final last = (lines.isNotEmpty ? lines.last : text).toLowerCase();
+    if (RegExp(r'research|search|brows|web|fetch|look.?up|news|scan|navigat')
+        .hasMatch(last)) {
+      return 'researching';
+    }
+    if (RegExp(r'writ|doc|file|convert|create|pdf|sheet|render|edit|save|build')
+        .hasMatch(last)) {
+      return 'working';
+    }
+    return 'processing';
+  }
+
   @override
   Widget build(BuildContext context) {
     final chat = ref.watch(chatProvider);
@@ -127,7 +144,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final state = _listening
         ? 'listening'
         : s.streaming
-            ? 'processing'
+            ? _phaseFromActivity(s.streamingText)
             : (s.error != null ? 'error' : 'idle');
 
     return Stack(
