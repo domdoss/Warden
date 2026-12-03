@@ -7,7 +7,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 import '../../providers/chat_provider.dart';
 import '../../providers/providers.dart';
 import '../../theme.dart';
-import '../hologram_view.dart';
+import '../mascot.dart';
 import '../voice_level.dart';
 import 'agenda_screen.dart';
 import 'botnet_screen.dart';
@@ -135,6 +135,26 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     return 'processing';
   }
 
+  /// Map the activity phase to a Warden mascot pose. "researching" shows the
+  /// scroll/parchment (the map); idle shows the peeking-over-a-rock "hiding"
+  /// pose; the rest follow the knight's actions.
+  MascotPose _poseForState(String state) {
+    switch (state) {
+      case 'listening':
+        return MascotPose.guide; // pointing — "this way"
+      case 'researching':
+        return MascotPose.scroll; // the map
+      case 'working':
+        return MascotPose.charging; // cape flying, on the move
+      case 'processing':
+        return MascotPose.search; // lantern, looking into it
+      case 'error':
+        return MascotPose.alert; // battle stance — needs you
+      default:
+        return MascotPose.watch; // peeking over a rock — hiding / idle
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final chat = ref.watch(chatProvider);
@@ -150,7 +170,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     return Stack(
       fit: StackFit.expand,
       children: [
-        HologramView(state: state, level: voiceLevel, onTap: _talk),
+        GestureDetector(
+          onTap: _talk,
+          behavior: HitTestBehavior.opaque,
+          child: Center(
+            child: WardenMascot(
+              pose: _poseForState(state),
+              size: MediaQuery.of(context).size.shortestSide * 0.6,
+            ),
+          ),
+        ),
         Positioned(
           top: 14,
           left: 0,
