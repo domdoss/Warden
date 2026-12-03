@@ -253,8 +253,31 @@ StandardError=append:${INSTALL_DIR}/logs/warden.error.log
 WantedBy=default.target
 EOF
 
+# Router wedge watchdog — recovers from the llama.cpp MTP/tensor-split decode
+# freeze (upstream #32475/#33274: GPU 0%, no tokens, /health OK but /slots
+# hangs). Pulled in by warden.service (Wants) so it starts with normal warden,
+# and survives warden restarts (Wants only starts; it never restarts it).
+cat > ~/.config/systemd/user/warden-router-watchdog.service <<EOF
+[Unit]
+Description=Warden router wedge watchdog (llama.cpp MTP/tensor-split freeze recovery)
+After=warden.service
+
+[Service]
+Type=simple
+ExecStart=${INSTALL_DIR}/scripts/router-watchdog.sh
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target
+EOF
+mkdir -p ~/.config/systemd/user/warden.service.d
+printf '[Unit]\nWants=warden-router-watchdog.service\n' \
+  > ~/.config/systemd/user/warden.service.d/watchdog.conf
+
 systemctl --user daemon-reload
 systemctl --user enable --now warden 2>/dev/null || true
+systemctl --user enable warden-router-watchdog.service 2>/dev/null || true
 loginctl enable-linger "$USER" 2>/dev/null || true
 
 # NOTE: no browser-bridge repair drop-in is provisioned. The browser MCP
