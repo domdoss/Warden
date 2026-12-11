@@ -480,24 +480,18 @@ async function runTask(
     }
   }
 
-  // Two firing modes:
+  // Two firing modes, keyed off task.kind:
   //
-  // 1. REMINDERS (every non-heartbeat task): the chamber prompt — set by iris
-  //    at creation time — fires directly into chat as a visible notification.
-  //    No seat turn, no model reply. The message is stored with
-  //    is_bot_message=true + idea='' so getMessagesForDashboard shows it but
-  //    getNewMessages/getMessagesSince (which filter is_bot_message=0) skip it,
-  //    so the message loop never routes it to the seat. The user sees
-  //    exactly what was chambered, the moment it's due — no rephrasing, no
-  //    duplicate, no model latency.
+  // 1. AUTOMATION (default): a call to action. The prompt is injected on the
+  //    bot's inbound side — idea='scheduled' (hidden from the chat view) +
+  //    enqueueMessageCheck — so processOwnerMessages → getMessagesSince picks
+  //    it up and the seat runs it, exactly like a user message. Heartbeat
+  //    tasks are automations too (their ids start with 'heartbeat-').
   //
-  // 2. HEARTBEAT (id 'heartbeat-*'): a system automation that EXECUTES the
-  //    group's HEARTBEAT.md instructions, not a display notification. It keeps
-  //    the inject-and-poke path: idea='scheduled' (hidden from the chat view)
-  //    + enqueueMessageCheck so processOwnerMessages → getMessagesSince picks
-  //    it up and the seat runs the instructions. Iris digests are
-  //    already skipped in the scheduler loop (fired by checkDigestsDue).
-  const isAutomation = task.id.startsWith('heartbeat-');
+  // 2. ALARM: a notification posted to the user. Stored with
+  //    is_bot_message=true + idea='' so it shows in the dashboard but the
+  //    message loop (is_bot_message=0 filter) never routes it to the seat.
+  const isAutomation = task.kind !== 'alarm';
 
   if (isAutomation) {
     const group = Object.values(deps.registeredGroups()).find(
@@ -533,7 +527,7 @@ async function runTask(
         id: `automation-${task.id}-${Date.now()}`,
         chat_jid: task.chat_jid,
         sender: 'automation',
-        sender_name: '⏰ Reminder',
+        sender_name: '⏰ Alarm',
         content: `⏰ ${prompt}`,
         timestamp: new Date().toISOString(),
         is_from_me: false,
@@ -545,7 +539,7 @@ async function runTask(
         // idea='' so getMessagesForDashboard shows it in the chat view.
         idea: '',
       });
-      logger.info({ taskId: task.id }, 'Reminder fired directly into chat');
+      logger.info({ taskId: task.id }, 'Alarm fired directly into chat');
     } catch (err) {
       logger.warn({ taskId: task.id, err }, 'Failed to store reminder chat message');
     }
@@ -558,7 +552,7 @@ async function runTask(
     run_at: new Date().toISOString(),
     duration_ms: Date.now() - startTime,
     status: 'success',
-    result: isAutomation ? 'Prompt injected into chat' : 'Reminder fired into chat',
+    result: isAutomation ? 'Prompt injected into chat' : 'Alarm fired into chat',
     error: null,
   });
 
@@ -568,10 +562,10 @@ async function runTask(
   // sets status='completed') so fired timer reminders stay visible in the
   // reminders list instead of vanishing. Recurring tasks recompute next_run.
   if (task.schedule_type === 'once') {
-    updateTaskAfterRun(task.id, null, 'Reminder fired into chat');
-    logger.info({ taskId: task.id }, 'One-time reminder fired and marked completed');
+    updateTaskAfterRun(task.id, null, 'Alarm fired into chat');
+    logger.info({ taskId: task.id }, 'One-time alarm fired and marked completed');
   } else {
-    updateTaskAfterRun(task.id, nextRun, 'Reminder fired into chat');
+    updateTaskAfterRun(task.id, nextRun, 'Alarm fired into chat');
   }
 }
 

@@ -13,12 +13,12 @@ import { promisify } from 'util';
 
 import { logger } from './logger.js';
 import { DATA_DIR, OLLAMA_URL } from './config.js';
-import { ollamaChat, type OllamaTool, type OllamaMessage } from './ollama-native.js';
+import { ollamaChat, ollamaChatStream, type OllamaTool, type OllamaMessage, type OllamaToolCall } from './ollama-native.js';
 
 const execFileAsync = promisify(execFile);
 
-const ADB = '/home/user/.local/share/android-platform-tools/platform-tools/adb';
-const PHONE = '/home/user/your-project/.opencode/skills/phone-control/scripts/phone-control';
+const ADB = '/home/dominic/.local/share/android-platform-tools/platform-tools/adb';
+const PHONE = '/home/dominic/.opencode/skills/phone-control/scripts/phone-control';
 
 const STATE_PATH = path.join(DATA_DIR, 'mobile-state.json');
 const JOURNAL_PATH = path.join(DATA_DIR, 'mobile-journal.jsonl');
@@ -124,8 +124,9 @@ function journal(action: string, text: string, result: string, error?: string): 
 }
 
 const TOOL_PATH = [
-  '/home/user/.local/share/android-platform-tools/platform-tools',
-  '/home/user/.local/bin',
+  '/home/dominic/.local/share/android-platform-tools/platform-tools',
+  '/home/dominic/.opencode/skills/phone-control/scripts',
+  '/home/dominic/.local/bin',
   '/usr/local/bin', '/usr/bin', '/bin',
 ].join(':');
 
@@ -269,6 +270,20 @@ function normalizeAddress(v: string): string {
   return `${s}:5555`; // classic tcpip port
 }
 
+/** Discover wireless-debugging endpoints via adb's own mDNS daemon (most reliable). */
+async function adbMdnsTargets(): Promise<Array<{ host: string; port: number }>> {
+  try {
+    const r = await run(ADB, ['mdns', 'services'], 10_000);
+    const out: Array<{ host: string; port: number }> = [];
+    for (const line of r.out.split('\n')) {
+      // "<service>\t_adb-tls-connect._tcp\t<host>:<port>"
+      const m = /_adb-tls-connect\._tcp\s+([^:\s]+):(\d+)/.exec(line);
+      if (m) out.push({ host: m[1], port: Number(m[2]) });
+    }
+    return out;
+  } catch { return []; }
+}
+
 /** Connect (or report the already-connected) phone. Safe to call repeatedly. */
 async function connectPhone(address?: string): Promise<{ ok: boolean; device?: string; error?: string }> {
   try {
@@ -277,10 +292,13 @@ async function connectPhone(address?: string): Promise<{ ok: boolean; device?: s
     if (already) { state.device = already; state.lastError = ''; save(); return { ok: true, device: already }; }
 
     const candidates: string[] = [];
+    let sawTarget = false;
     const manual = normalizeAddress(address || '');
     if (manual) candidates.push(manual);
+    // adb's native mDNS first (reliable), then the hand-rolled lookup, then the last-known.
+    for (const t of await adbMdnsTargets()) { candidates.push(`${t.host}:${t.port}`); sawTarget = true; }
     try {
-      for (const t of await mdnsAndroidTargets()) candidates.push(`${t.host}:${t.port}`);
+      for (const t of await mdnsAndroidTargets()) { candidates.push(`${t.host}:${t.port}`); sawTarget = true; }
     } catch (err) {
       logger.warn({ err: String(err) }, 'mobile: mdns lookup failed');
     }
@@ -310,7 +328,11 @@ async function connectPhone(address?: string): Promise<{ ok: boolean; device?: s
       }
     }
 
-    const error = 'No phone found. Use the same Wi‑Fi, turn on Wireless debugging, and check the address.';
+    // We could see the phone (mDNS answered) but adb connect was refused: the
+    // wireless-debug pairing has lapsed and must be re-paired.
+    const error = sawTarget
+      ? 'Phone found but not paired — open Wireless debugging → “Pair device with pairing code” on the phone, then pair it here.'
+      : 'No phone found. Use the same Wi‑Fi, turn on Wireless debugging, and check the address.';
     state.lastError = error; save();
     return { ok: false, error };
   } catch (err) {
@@ -318,6 +340,18 @@ async function connectPhone(address?: string): Promise<{ ok: boolean; device?: s
     state.lastError = error; save();
     return { ok: false, error };
   }
+}
+
+/** Pair via the 6-digit code (Android 11+ wireless-debug pairing). */
+async function pairPhone(address: string, code: string): Promise<{ ok: boolean; error?: string }> {
+  const a = normalizeAddress(address);
+  if (!a || !/^\d{6}$/.test(code)) return { ok: false, error: 'pairing needs an address (ip:port) and a 6-digit code' };
+  const r = await run(ADB, ['pair', a, code], 30_000);
+  if (/Successfully paired/.test(r.out) || /paired/i.test(r.out)) {
+    state.lastError = ''; save();
+    return { ok: true };
+  }
+  return { ok: false, error: r.out || 'pairing failed' };
 }
 
 const GBOARD = 'com.google.android.inputmethod.latin/com.android.inputmethod.latin.LatinIME';
@@ -521,6 +555,104 @@ function send(res: any, obj: unknown): void {
   res.end(JSON.stringify(obj));
 }
 
+// ── Android chat: conversational tool-calling beside the viewer ──
+// Uses the Warden model through the shim (OLLAMA_URL), with the `bash` tool
+// (phone-control) pinned so it can read the screen and drive the phone while
+// talking to the user in prose.
+
+const ANDROID_CHAT_MODEL = 'warden';
+const ANDROID_SKILL_PATH = path.join(DATA_DIR, 'skills', 'android', 'SKILL.md');
+
+interface AndroidChatMessage { role: 'user' | 'assistant'; content: string }
+const androidChatHistory: AndroidChatMessage[] = [];
+
+function androidSystemPrompt(): string {
+  const skill = readSkill(ANDROID_SKILL_PATH);
+  return (skill || 'Operate the paired Android phone via the phone-control CLI.') +
+    '\n\nYou are Warden\'s Android operator, chatting with the user beside a live view of the phone screen. ' +
+    'Answer conversationally. To inspect or control the phone, call the `bash` tool with a `phone-control …` command. ' +
+    'Read the screen first (`phone-control frame /tmp/frame.jpg`), then act one step at a time, then describe what you saw and did.';
+}
+
+function sseWrite(res: any, obj: unknown): void {
+  try { res.write(`data: ${JSON.stringify(obj)}\n\n`); } catch { /* client gone */ }
+}
+
+async function androidChatTurn(res: any, message: string): Promise<void> {
+  const tools: OllamaTool[] = [{
+    type: 'function',
+    function: {
+      name: 'bash',
+      description: 'Run a shell command (phone-control …) on the phone and read its output.',
+      parameters: {
+        type: 'object',
+        properties: {
+          command: { type: 'string', description: 'Shell command, e.g. "phone-control frame /tmp/frame.jpg" or "phone-control tap 100 200"' },
+        },
+        required: ['command'],
+      },
+    },
+  }];
+
+  const msgs: OllamaMessage[] = [
+    { role: 'system', content: androidSystemPrompt() },
+    ...androidChatHistory.slice(-16).map((m): OllamaMessage => ({ role: m.role, content: m.content })),
+    { role: 'user', content: message },
+  ];
+
+  let assistantText = '';
+  let guard = 0;
+  while (guard < 12) {
+    guard++;
+    let content = '';
+    let toolCalls: OllamaToolCall[] | undefined;
+    try {
+      const r = await ollamaChatStream({
+        model: ANDROID_CHAT_MODEL,
+        messages: msgs,
+        tools,
+        options: { temperature: 0.5 },
+      }, (chunk) => {
+        if (chunk.content) sseWrite(res, { type: 'delta', text: chunk.content });
+      }, OLLAMA_URL);
+      content = r.content;
+      toolCalls = r.tool_calls;
+    } catch (err) {
+      sseWrite(res, { type: 'error', text: String(err) });
+      return;
+    }
+
+    if (content) assistantText += content;
+
+    if (toolCalls && toolCalls.length) {
+      msgs.push({ role: 'assistant', content, tool_calls: toolCalls });
+      for (const tc of toolCalls) {
+        const name = tc.function?.name || 'bash';
+        const args = (tc.function?.arguments || {}) as Record<string, any>;
+        sseWrite(res, { type: 'tool', name, args });
+        let resultText = 'ok';
+        if (name === 'bash') {
+          const cmd = String(args.command || '');
+          const r = await run('/bin/sh', ['-lc', cmd], 60_000);
+          resultText = r.out.trim() || `(exit ${r.code}, no output)`;
+        }
+        sseWrite(res, { type: 'tool_result', name, text: resultText.slice(-2000) });
+        msgs.push({ role: 'tool', content: resultText.slice(-4000) });
+      }
+      continue;
+    }
+
+    // No tool calls — this is the final answer.
+    msgs.push({ role: 'assistant', content });
+    break;
+  }
+
+  androidChatHistory.push({ role: 'user', content: message });
+  if (assistantText.trim()) androidChatHistory.push({ role: 'assistant', content: assistantText.trim() });
+  if (androidChatHistory.length > 40) androidChatHistory.splice(0, androidChatHistory.length - 40);
+  sseWrite(res, { type: 'done' });
+}
+
 export async function handleMobileRequest(req: any, res: any, pathname: string): Promise<boolean> {
   try {
     if (pathname === '/api/mobile/state') {
@@ -541,6 +673,17 @@ export async function handleMobileRequest(req: any, res: any, pathname: string):
       try { address = String((JSON.parse((await body(req)).toString() || '{}')).address || ''); } catch { /* empty body */ }
       const result = await connectPhone(address);
       journal('connect', address || 'auto', result.ok ? `connected ${result.device}` : 'failed', result.error);
+      send(res, result);
+      return true;
+    }
+    if (pathname === '/api/mobile/pair' && req.method === 'POST') {
+      let address = '', code = '';
+      try {
+        const b = JSON.parse((await body(req)).toString() || '{}');
+        address = String(b.address || ''); code = String(b.code || '');
+      } catch { /* empty */ }
+      const result = await pairPhone(address, code);
+      journal('pair', `${address} ${code ? '******' : ''}`, result.ok ? 'paired' : 'failed', result.error);
       send(res, result);
       return true;
     }
@@ -639,6 +782,20 @@ export async function handleMobileRequest(req: any, res: any, pathname: string):
       if (!img) { res.writeHead(503); res.end('no frame'); return true; }
       res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store' });
       res.end(img);
+      return true;
+    }
+    if (pathname === '/api/android/history' && req.method === 'GET') {
+      send(res, { messages: androidChatHistory });
+      return true;
+    }
+    if (pathname === '/api/android/chat' && req.method === 'POST') {
+      let message = '';
+      try { message = String((JSON.parse((await body(req)).toString() || '{}')).message || ''); } catch { /* empty */ }
+      if (!message.trim()) { send(res, { ok: false, error: 'message required' }); return true; }
+      res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
+      res.write(': connected\n\n');
+      await androidChatTurn(res, message.trim());
+      res.end();
       return true;
     }
     res.writeHead(404); res.end('not found');

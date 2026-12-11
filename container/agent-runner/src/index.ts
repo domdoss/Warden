@@ -545,6 +545,7 @@ function untrustedContextMessage(content: string): string {
 const TRUSTED_RESULT_TOOLS = new Set(['activate_skill', 'deactivate_skill', 'list_skills', 'fabric_pattern']);
 
 const DUP_TOOL_ABORT = 3;       // consecutive IDENTICAL tool calls before the stream is aborted (repetition-loop guard)
+
 function writeOutput(output) {
     console.log(OUTPUT_START_MARKER);
     console.log(JSON.stringify(output));
@@ -1280,6 +1281,8 @@ Decide on the first turn: when the ask needs an action, pick the tool and call i
   "steer": "nudge_agent steers a job; stop_agent stops a stuck one",
   "after": "read_job_result; report_task_failure records a proven failure, then re-delegate once with the gap named"
  },
+ "hands": "You have direct hands on this machine: run shell commands (Bash), read/write files, open apps, control media, browse. Do the thing. If you are unsure which tool, call list_skills first — but never answer that you lack a tool before checking.",
+ "memory": "Write things down in MARM so you keep them: aliases, shorthand, preferences, facts — marm_notebook (action:add) for reusable notes/aliases, marm_log_entry for decisions/fixes; recall with marm_smart_recall. Build your own shorthand instead of re-deriving.",
  "skills": {
   "find": "list_skills",
   "load": "activate_skill — this turn",
@@ -2890,6 +2893,10 @@ function qwenSampling(model: string, thinking = false): Record<string, number> {
 // (think off never 400s).
 const MODEL_CTX_CACHE = new Map<string, number>();
 const MODEL_THINKING_CACHE = new Map<string, boolean>();
+// The dashboard Thinking row for THIS turn, mirrored as a module value so
+// delegated agents (runSubAgentInner) obey it too. They used to hardcode
+// "first iteration only", which silently ignored Off and Max.
+let TURN_THINK_MODE: 'off' | 'first' | 'max' = 'first';
 async function fetchModelCtx(ollamaUrl: string, model: string): Promise<number | undefined> {
     if (!model) return undefined;
     const cached = MODEL_CTX_CACHE.get(model);
@@ -3317,17 +3324,25 @@ const ORCHESTRATOR_MSG_BUDGET_CHARS = 20000;    // fallback / floor when the mod
  *  than the pinned head plus real working room: a budget under the head makes
  *  every trim drop all but the newest group, which is how immediate context
  *  (the live question and its sub-agent results) gets stripped mid-turn. */
+// Chars-per-token for converting the token budget to a char budget. Dense
+// content (Bash output, log lines, JSON, code) tokenizes at ~2.5-3 chars/token;
+// the old "3 chars/token" assumption OVER-ALLOWED dense output, so the real
+// token count crossed num_ctx before the trim ever fired (done_reason=length,
+// 2026-12-08 diagnosis task: 59 iterations, zero trims, truncated useless
+// output). 2.5 is conservative: it trims slightly early on prose, but never
+// lets dense output overflow the window.
+const ORCH_CHARS_PER_TOKEN = 2.5;
 function orchestratorMsgBudgetChars(model: string, headChars: number, toolsChars: number): number {
     const ctx = getNumCtx(model, seatCtxOverride(model));
     const floor = Math.max(ORCHESTRATOR_MSG_BUDGET_CHARS, headChars + 20000);
     if (!ctx || ctx <= 0) return floor; // window unknown — flat cap, but never below head + working room
-    const toolsTokens = Math.ceil(toolsChars / 3.5);
+    const toolsTokens = Math.ceil(toolsChars / ORCH_CHARS_PER_TOKEN);
     const outputReserve = 4096;                   // generation headroom
     const availTokens = ctx - toolsTokens - outputReserve;
     // The window is genuinely too small for even this configuration — fall back
     // to the floor rather than a budget that instantly collapses the tail.
-    if (availTokens * 3 < floor) return floor;
-    return Math.min(availTokens * 3, 600000);     // ~3 chars/token (conservative)
+    if (availTokens * ORCH_CHARS_PER_TOKEN < floor) return floor;
+    return Math.min(availTokens * ORCH_CHARS_PER_TOKEN, 600000);
 }
 
 function truncateToolResult(toolName: string, result: string, maxChars: number = SUBAGENT_MAX_TOOL_RESULT_CHARS): string {
@@ -3456,6 +3471,30 @@ function stubStaleBrowserSnapshots(msgs: any[]): number {
  *     and the prefix stays valid (append-only) in between. */
 const TRIM_WATERMARK = 0.7;
 
+// Recent-verbatim floor: the number of recent real turns (user asks + assistant
+// FINAL replies) that must survive context trimming verbatim. Must match the
+// host's MERCURY_RECENT_MESSAGES (src/index.ts) — the host keeps this many
+// recent messages verbatim and re-sends them as <chat_history> every turn; the
+// runner strips that <chat_history> on persistent turns (see below) on the
+// assumption its own in-memory tail already carries the same window. If this
+// floor lags the host's window, a recent ask gets trimmed from the tail AND
+// stripped from <chat_history> — the "lost context" bug (2026-12-08: "find
+// wed-9-2026.pdf" was the 5th-oldest group and got trimmed away). Older turns
+// are Mercury's job (folded into the system-prompt summary), so trimming past
+// this window is correct.
+const RECENT_VERBATIM_TURNS = 30;
+
+/** A "real turn" is a user ask or an assistant FINAL reply — the verbatim-worthy
+ *  conversation, as opposed to tool-call/tool-result chatter (disposable, the
+ *  final reply already summarizes it) or bracketed system injections. */
+function isRealTurn(m: any): boolean {
+    if (!m) return false;
+    const c = typeof m?.content === 'string' ? m.content : '';
+    if (m.role === 'user') return c.trim() !== '' && !c.trim().startsWith('[');
+    if (m.role === 'assistant') return c.trim() !== '' && !(m.tool_calls && m.tool_calls.length);
+    return false;
+}
+
 function trimMessagesToBudget(msgs: any[], budgetChars: number): any[] {
     if (msgs.length <= 2) return msgs;
     let total = estimateMessagesChars(msgs);
@@ -3488,19 +3527,41 @@ function trimMessagesToBudget(msgs: any[], budgetChars: number): any[] {
     const headMsgs = [system, initialUser];
     const headChars = estimateMessagesChars(headMsgs);
     let groupChars = groups.reduce((s, g) => s + estimateMessagesChars(g), 0);
-    let start = 0;
+    // Recent-verbatim floor: find the group holding the
+    // RECENT_VERBATIM_TURNS-th-from-last real turn. Groups at/after this
+    // boundary are protected — the host re-sends the same window as
+    // <chat_history> and the runner strips it (see the persistent-turn strip
+    // below), so a recent real turn dropped here is lost from BOTH sides. If
+    // fewer than RECENT_VERBATIM_TURNS real turns exist, every real turn is
+    // protected (protectedFrom stays 0).
+    let realSeen = 0;
+    let protectedFrom = 0;
+    for (let g = groups.length - 1; g >= 0; g--) {
+        if (isRealTurn(groups[g]?.[0])) {
+            realSeen++;
+            if (realSeen >= RECENT_VERBATIM_TURNS) { protectedFrom = g; break; }
+        }
+    }
     // Watermark: trim well below budget (not barely under) so the next trim
     // fires several iterations later — each fire invalidates the KV prefix
     // cache and costs a full re-prefill, so firing every iteration (the old
     // just-under behavior) paid that cost on EVERY model turn.
     const tailTarget = (budgetChars - headChars) * TRIM_WATERMARK;
-    while (start < groups.length - 1 && groupChars > tailTarget) {
-        groupChars -= estimateMessagesChars(groups[start]!);
-        start++;
+    // Drop trimmable groups oldest-first — tool chatter always, real turns only
+    // once they fall outside the recent window — skipping protected real turns.
+    // The last group is always kept.
+    const dropFlags = new Array<boolean>(groups.length).fill(false);
+    let trimmed = 0;
+    for (let i = 0; i < groups.length - 1 && groupChars > tailTarget; i++) {
+        if (!(isRealTurn(groups[i]?.[0]) && i >= protectedFrom)) {
+            groupChars -= estimateMessagesChars(groups[i]!);
+            dropFlags[i] = true;
+            trimmed++;
+        }
     }
-    const kept = groups.slice(start).flat();
+    const kept = groups.filter((_, i) => !dropFlags[i]).flat();
     const headLen = headMsgs.length;
-    log(`[context] trimmed ${start} oldest group(s); ${kept.length + headLen} of ${msgs.length} remain (~${(estimateMessagesChars([...headMsgs, ...kept]) / 1000).toFixed(0)}K chars)`);
+    log(`[context] trimmed ${trimmed} group(s); ${kept.length + headLen} of ${msgs.length} remain (~${(estimateMessagesChars([...headMsgs, ...kept]) / 1000).toFixed(0)}K chars)`);
     return [...headMsgs.filter(Boolean), ...kept];
 }
 
@@ -4016,7 +4077,18 @@ async function runSubAgentInner(
             // turn 1. Models that reason inside their normal turn (granite)
             // simply do not advertise thinking, so they stay on the plain path.
             const forcedFirstThink = (agentName === 'atlas' || agentName === 'vulkan') && i === 0 && modelThinksCached(model);
-            let subThink = forcedFirstThink;
+            // Obey the dashboard Thinking row for delegated runs too:
+            //   off   → never think
+            //   max   → think every iteration (capability-gated)
+            //   first → one planning pass on iteration 0 (atlas/vulkan), the old
+            //           hardcoded behaviour — now a setting, not a constant.
+            let subThink = PLAN_MODE
+                ? modelThinksCached(model)
+                : TURN_THINK_MODE === 'off'
+                    ? false
+                    : TURN_THINK_MODE === 'max'
+                        ? modelThinksCached(model)
+                        : forcedFirstThink;
             // Re-rank the tool catalogue for THIS step of a long chain. The seat
             // does the same every turn; a 30-step job must not be stuck with the
             // top-12 of step 0, nor carry all 88 schemas into prefill every step.
@@ -4418,6 +4490,8 @@ async function runNativeOllama(input: ContainerInput) {
     const thinkingMode = String(input.showThinking ?? '').trim().toLowerCase();
     const thinkingAlways = thinkingMode === 'max';
     const showThinking = thinkingAlways || ['1', 'true', 'on', 'yes'].includes(thinkingMode);
+    // Mirror the setting for delegated agents (atlas/vulkan/artemis runs).
+    TURN_THINK_MODE = thinkingAlways ? 'max' : (showThinking ? 'first' : 'off');
     log(`Using ${API_PROXY_URL ? 'proxy' : 'Ollama'}: ${API_PROXY_URL || OLLAMA_URL}`);
     log(`Idle timeout: ${IDLE_TIMEOUT_MS / 1000 / 60} minutes`);
     // Orchestrator sees: every tool not owned by a sub-agent (plus shared tools), and one delegate stub per sub-agent.
@@ -4630,14 +4704,24 @@ async function runNativeOllama(input: ContainerInput) {
         const recallWanted = marmEnabled && shouldAutoRecall(lastUserText);
         const alwaysIn = skillTools.filter((t) => {
             const n = nameOf(t);
-            return isPinnedTool(n) || ALWAYS_IN_FILE.has(n) || (recallWanted && n === 'mcp__marm__marm_smart_recall');
+            // mcp__marm__marm_log_entry is the seat's WRITE path into MARM. Like
+            // smart_recall it can never win the RAG rank (its description carries
+            // none of the words people say — "remember", "save this", "note
+            // this") and, unlike smart_recall, it had no force-include, so the
+            // seat that wanted to save a process note couldn't see the tool and
+            // fell back to activate_skill("marm-memory") → "no such skill"
+            // (2026-12-11). It's passive — the routing prompt gates it to actual
+            // remember requests — so always including it is safe.
+            return isPinnedTool(n) || ALWAYS_IN_FILE.has(n)
+                || n === 'mcp__marm__marm_log_entry'
+                || (recallWanted && n === 'mcp__marm__marm_smart_recall');
         });
         // Discovery + delegation bookkeeping stay unconditional: the model
         // cannot ask for what it can no longer see (list_skills/activate_skill
         // are the escape hatch to load a skill/MCP server on demand), and a
         // delegated job needs its result reader (read_job_result) and failure
         // reporter (report_task_failure).
-        const ALWAYS_IN_CORE = new Set(['list_skills', 'activate_skill', 'read_job_result', 'report_task_failure', 'read_file', 'write_file', 'list_file']);
+        const ALWAYS_IN_CORE = new Set(['list_skills', 'activate_skill', 'read_job_result', 'report_task_failure', 'read_file', 'write_file', 'list_file', 'Bash']);
         // A document-shaped ask always gets the document tools, whatever RAG
         // thinks. Keeping them permanently visible made the seat call
         // create_docx on "morning", so they are forced in ONLY when the ask
@@ -5197,30 +5281,39 @@ const marmRecallSection = marmEnabled
         await fetchModelCtx(OLLAMA_URL, model);
         // No per-turn flow-control reminder — the model replies when done and emits a
         // tool call when it needs one. (Completion guidance lives in the system prompt.)
-        // The parent composes the prompt with <chat_history> baked in. The
-        // persistent `messages` layout is [system, initialUser, ...verbatimTail].
-        // The verbatim tail carries the live conversation; <chat_history> is pure
-        // duplication on persistent turns and is stripped below.
+        // The parent composes the prompt with <chat_history> baked in — the
+        // rolling recent window (the last RECENT_VERBATIM_TURNS messages). The
+        // persistent tail carries the same window as real user/assistant
+        // messages, so <chat_history> is redundant once the tail has rebuilt.
+        // It is stripped ONLY when the tail already holds >= RECENT_VERBATIM_TURNS
+        // real turns. Stripping it while the tail was still thin is what dropped
+        // turns 2..30 after a runner restart (the "forgot where it put things"
+        // bug): the fresh child's tail is empty, turn 1 kept <chat_history>, then
+        // the strip removed the only copy before the tail caught up.
         let cleanedPrompt = prompt;
-        if (!isFirstUserTurn) {
-            // Persistent turn: strip the host's re-composed <chat_history> so it
-            // isn't duplicated — the in-memory verbatim tail already carries the
-            // conversation (Dockbox parity: history is injected once, then the
-            // live tail carries it).
+        const realTurnsInTail = messages.slice(2).filter((m: any) => isRealTurn(m)).length;
+        const stripHistory = !isFirstUserTurn && realTurnsInTail >= RECENT_VERBATIM_TURNS;
+        if (stripHistory) {
             const before = cleanedPrompt.length;
             cleanedPrompt = cleanedPrompt.replace(/<chat_history[\s\S]*?<\/chat_history>\s*/g, '');
             if (cleanedPrompt.length !== before) {
-                log(`Persistent turn: stripped ${before - cleanedPrompt.length} chars of re-injected chat_history`);
+                log(`Persistent turn: stripped ${before - cleanedPrompt.length} chars of re-injected chat_history (tail has ${realTurnsInTail} real turns)`);
             }
-            // The first ask (messages[1]) kept <chat_history> on turn 1 for
-            // follow-up referents. Strip it once now that the verbatim tail
-            // carries the live conversation.
             const m2 = messages[1];
             if (m2 && typeof m2?.content === 'string' && /<chat_history/.test(m2.content)) {
                 m2.content = m2.content.replace(/<chat_history[\s\S]*?<\/chat_history>\s*/g, '').trim();
             }
         }
         isFirstUserTurn = false;
+        // <recalled_history> is recomputed every turn for the current ask, so a
+        // prior turn's block is stale the moment its turn ends. Strip it from the
+        // retained tail so it never accumulates — the fresh block rides the new
+        // user message built below this turn.
+        for (const m of messages) {
+            if (m && typeof m?.content === 'string' && m.content.includes('<recalled_history')) {
+                m.content = m.content.replace(/<recalled_history[\s\S]*?<\/recalled_history>\s*/g, '').trim();
+            }
+        }
         // Auto-recall MARM memory, gated to entity-naming asks (NOT every turn
         // — unconditional per-turn injection is what resurrected stale facts,
         // 2026-10-23). Only an ask that names a specific entity or asks about
@@ -5304,7 +5397,19 @@ const marmRecallSection = marmEnabled
         if (!sideTurnMarker && PLAN_MODE) {
             userMsg.content = buildPlanModePrompt() + '\n\n' + String(userMsg.content || '');
         }
-        messages.push(userMsg);
+        if (sideTurnMarker) {
+            // Side turn (autonomous BotNet sweep): append — rolled back out of
+            // `messages` after the turn so it never leaks into the seat's chat.
+            messages.push(userMsg);
+        } else {
+            // Persistent turn: append normally. The conversation accumulates as
+            // real user/assistant messages; the host's <chat_history> is only a
+            // cold-start seed (see the strip above) until the tail holds the
+            // RECENT_VERBATIM_TURNS window on its own. trimMessagesToBudget
+            // protects those recent real turns and lets mercury carry the older
+            // block, so the last 30 are never lost across turns.
+            messages.push(userMsg);
+        }
         // Re-rank tools for this turn (never throws — falls back to full list)
         refreshActiveToolDefs();
         // Tool execution loop (model may call tools multiple times before giving a final answer)
@@ -5329,13 +5434,11 @@ const marmRecallSection = marmEnabled
         const delegatesCalledThisTurn = new Set<string>();
         let thinkBudgetRetries = 0;        // #3c: times a length-capped thinking-only round was retried with thinking off
         let emptyStopRetries = 0;          // clean stop that delivered nothing — re-asked once before giving up
-        let repeatGuard: { sig: string; count: number } = { sig: '', count: 0 };  // cross-iteration identical-tool-call guard
         // Names actually offered to the model on this iteration. A call to
         // anything else is a hallucination and must NOT be executed: the seat
         // kept "calling" bbs_digest/friend_list that had been filtered out of
         // its menu, and the registry happily ran them (2026-12-02).
         let offeredToolNames = new Set<string>();
-        let repeatLoopBroken = false;
         let suppressThinkOnce = false;     // #3c: forces the next round's think=false
         // Pipe status updates through stdout — no file I/O. `fg:1` marks this
         // as the ORCHESTRATOR'S OWN turn status: the host routes fg entries to
@@ -5392,6 +5495,10 @@ const marmRecallSection = marmEnabled
             let wroteThinkingStatus = false;
             let wroteRespondingStatus = false;
             let doneReason = '';
+            // Throttle for the live reply stream (see the `stream` status below):
+            // emit the accumulated reply content ~2.5×/s so the chat frontends
+            // render it incrementally instead of one blob at turn end.
+            let lastStreamEmitAt = 0;
             const collectedToolCalls = [];
             // Repetition-loop guard (2026-09-21 11:57: a temp-0 youtube play
             // looped 91× in one stream — 112s to the num_predict cap, then all
@@ -5428,7 +5535,13 @@ const marmRecallSection = marmEnabled
                 // 'max' forces thinking on every iteration; 'false'/'off' disables it.
                 // The flag is gated on the model's advertised thinking CAPABILITY,
                 // never a name guess — a model without it gets think:false.
-                if (showThinking) {
+                // PLAN MODE always thinks: a plan written without reasoning is a
+                // guess, and plan mode has no tools to iterate with later in the
+                // turn. This overrides the chat-level Thinking row for that turn
+                // only — the stored setting is never rewritten.
+                if (PLAN_MODE) {
+                    requestBody.think = modelThinksCached(model);
+                } else if (showThinking) {
                     // A one-call mechanical ask (play/skip/pause — the playback
                     // classifier) skips the planning pass entirely: 4.4k think
                     // tokens before a single youtube call was ten seconds of
@@ -5596,6 +5709,15 @@ const marmRecallSection = marmEnabled
                                 }
                                 else if (!inThinkingBlock) {
                                     process.stderr.write(content);
+                                    // Live reply stream: carry the accumulated answer
+                                    // content on a throttled status so the web/Android
+                                    // chat can render it as it is generated. Only real
+                                    // content (never the <think> block) reaches chat.
+                                    const emitNow = Date.now();
+                                    if (emitNow - lastStreamEmitAt > 40) {
+                                        lastStreamEmitAt = emitNow;
+                                        appendStatus({ phase: 'responding', label: 'Warden is generating...', stream: fullContent.slice(-16000) });
+                                    }
                                 }
                             }
                             // Collect tool calls from streaming response
@@ -5780,29 +5902,6 @@ const marmRecallSection = marmEnabled
                     // Log each individual tool step
                     for (const step of statusSteps) {
                         appendStatus({ phase: 'tool', label: '▸ ' + step, tools: toolNames });
-                    }
-                    // Cross-iteration repetition guard. The per-stream dedupe
-                    // above only collapses duplicates inside ONE model reply;
-                    // a model that re-emits the same call on every iteration
-                    // loops until MAX_TOOL_ITERATIONS. Observed 2026-12-02:
-                    // WebFetch(notion.com/pricing) ran 91 times, ~4s apart, for
-                    // 6+ minutes, and the turn never reached a reply. Three
-                    // identical consecutive calls is not progress — stop,
-                    // answer with what we have, and never spin.
-                    {
-                        const sig = collectedToolCalls.map((c: any) => `${c.function?.name}:${JSON.stringify(c.function?.arguments || {})}`).join('|');
-                        if (sig === repeatGuard.sig) repeatGuard.count++;
-                        else repeatGuard = { sig, count: 1 };
-                        if (repeatGuard.count >= 3) {
-                            log(`[repeat-guard] identical tool call repeated ${repeatGuard.count}x — breaking the tool loop: ${sig.slice(0, 160)}`);
-                            repeatLoopBroken = true;
-                        }
-                    }
-                    if (repeatLoopBroken) {
-                        finalContent = fullContent?.trim()
-                            ? fullContent
-                            : `I kept calling the same tool (${collectedToolCalls.map((c: any) => c.function?.name).join(', ')}) without making progress, so I stopped. That usually means the data isn't where I expected it. Want me to try a different source?`;
-                        break;
                     }
                     // Execute all tool calls in parallel for swarm/parallel agent support
                     const toolResults = await Promise.all(collectedToolCalls.map(async (toolCall, idx) => {
@@ -6011,7 +6110,18 @@ const marmRecallSection = marmEnabled
                         // an empty remainder hits the empty-reply fallback.
                         const visible = new Set((await buildToolMenu()).map((t: any) => String(t?.function?.name || '')));
                         const bareFull = resolveBareMcpName(fnName);
-                        const callName = visible.has(fnName) ? fnName : (bareFull && visible.has(bareFull) ? bareFull : '');
+                        // A pasted call to a MARM memory tool is not a hallucination:
+                        // these are always-allowed (MCP_SEAT_ALLOW) but RAG can rank
+                        // them out of this turn's top-12, so the model — which the
+                        // routing prompt tells to log via marm_log_entry — hand-writes
+                        // the call as text. The old rule stripped it and shipped an
+                        // empty reply instead of the finding (2026-12-09).
+                        const isMarmMemory = /^mcp__marm__(marm_log_entry|marm_smart_recall)$/.test(fnName)
+                            || (!!bareFull && /^mcp__marm__(marm_log_entry|marm_smart_recall)$/.test(bareFull));
+                        const callName = visible.has(fnName) ? fnName
+                            : (bareFull && visible.has(bareFull)) ? bareFull
+                            : isMarmMemory ? (fnName || bareFull)
+                            : '';
                         if (!callName) {
                             log(`[pasted-call] <function=${fnName}> names a tool outside this turn's menu — stripped, not run`);
                             // Strip the wrapper too — matching only the
@@ -6095,7 +6205,9 @@ const marmRecallSection = marmEnabled
                             const trimmedRetry = trimMessagesToBudget(messages, retryBudget);
                             if (trimmedRetry !== messages) { messages.length = 0; messages.push(...trimmedRetry); }
                             const retryBody: any = { model, messages, tools: await buildToolMenu(), stream: true, keep_alive: orchestratorKeepAlive(), options: { num_predict: maxOutput('orchestrator'), temperature: 0.3, num_ctx: getNumCtx(model, seatCtxOverride(model)), ...graniteSampling(model) } };
-                            if (showThinking) {
+                            if (PLAN_MODE) {
+                                retryBody.think = modelThinksCached(model);
+                            } else if (showThinking) {
                                 retryBody.think = modelThinksCached(model) && (thinkingAlways || toolIteration <= 1);
                             } else {
                                 retryBody.think = false;

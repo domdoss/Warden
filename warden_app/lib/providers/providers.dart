@@ -131,6 +131,22 @@ class SettingsNotifier extends AsyncNotifier<AppSettings> {
     TailscaleService.instance.configure(authKey: key.trim(), host: host.trim());
     unawaited(TailscaleService.instance.start());
   }
+
+  /// Disconnect the tunnel and clear the stored pairing so the app returns to
+  /// the QR pairing screen to re-scan a new code.
+  Future<void> clearPairing() async {
+    const sec = FlutterSecureStorage();
+    try {
+      await sec.delete(key: _kPairHost);
+      await sec.delete(key: _kAuthKey);
+    } catch (_) {}
+    final cur = state.valueOrNull;
+    state = AsyncData((cur ?? const AppSettings()).copyWith(
+      pairHost: '',
+      authKey: '',
+    ));
+    unawaited(TailscaleService.instance.stop());
+  }
 }
 
 final settingsProvider =

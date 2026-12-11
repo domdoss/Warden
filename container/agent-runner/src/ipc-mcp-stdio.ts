@@ -212,7 +212,11 @@ server.tool(
 
 server.tool(
   'schedule_task',
-  `Schedule a recurring or one-time task. The task will run as a full agent with access to all tools. Returns the task ID for future reference. To modify an existing task, use update_task instead.
+  `Schedule a recurring or one-time task. Returns the task ID for future reference. To modify an existing task, use update_task instead.
+
+KIND - Two different things. Pick explicitly:
+\u2022 "automation" (DEFAULT): a call to action. The task runs as a full agent with access to all tools and DOES the work described in the prompt. Use for anything that should actually execute (run a check, post content, process files, produce a report).
+\u2022 "alarm": a notification only. At the scheduled time it posts the prompt text to the user as a reminder and NOTHING executes. Use only for "remind me to..."-style nudges.
 
 CONTEXT MODE - Choose based on task type:
 \u2022 "group": Task runs in the group's conversation context, with access to chat history. Use for tasks that need context about ongoing discussions, user preferences, or recent interactions.
@@ -238,6 +242,7 @@ SCHEDULE VALUE FORMAT (all times are LOCAL timezone):
     schedule_type: z.enum(['cron', 'interval', 'once']).describe('cron=recurring at specific times, interval=recurring every N ms, once=run once at specific time'),
     schedule_value: z.string().describe('cron: "*/5 * * * *" | interval: milliseconds like "300000" | once: local timestamp like "2026-02-01T15:30:00" (no Z suffix!)'),
     context_mode: z.enum(['group', 'isolated']).default('group').describe('group=runs with chat history and memory, isolated=fresh session (include context in prompt)'),
+    kind: z.enum(['automation', 'alarm']).default('automation').describe('automation=runs the task as an agent (does the work); alarm=posts the prompt to the user as a notification only, nothing executes'),
     target_group_jid: z.string().optional().describe('(Main group only) JID of the group to schedule the task for. Defaults to the current group.'),
   },
   async (args) => {
@@ -286,6 +291,7 @@ SCHEDULE VALUE FORMAT (all times are LOCAL timezone):
       schedule_type: args.schedule_type,
       schedule_value: args.schedule_value,
       context_mode: args.context_mode || 'group',
+      kind: args.kind || 'automation',
       targetJid,
       createdBy: groupFolder,
       timestamp: new Date().toISOString(),
@@ -323,8 +329,8 @@ server.tool(
 
       const formatted = tasks
         .map(
-          (t: { id: string; prompt: string; schedule_type: string; schedule_value: string; status: string; next_run: string }) =>
-            `- [${t.id}] ${t.prompt.slice(0, 50)}... (${t.schedule_type}: ${t.schedule_value}) - ${t.status}, next: ${t.next_run || 'N/A'}`,
+          (t: { id: string; prompt: string; schedule_type: string; schedule_value: string; status: string; next_run: string; kind?: string }) =>
+            `- [${t.id}] ${t.prompt.slice(0, 50)}... (${t.schedule_type}: ${t.schedule_value}) - ${t.status}, kind: ${t.kind || 'automation'}, next: ${t.next_run || 'N/A'}`,
         )
         .join('\n');
 
@@ -402,6 +408,7 @@ server.tool(
     prompt: z.string().optional().describe('New prompt for the task'),
     schedule_type: z.enum(['cron', 'interval', 'once']).optional().describe('New schedule type'),
     schedule_value: z.string().optional().describe('New schedule value (see schedule_task for format)'),
+    kind: z.enum(['automation', 'alarm']).optional().describe('automation=runs as an agent (does the work); alarm=posts a notification only'),
   },
   async (args) => {
     // Schedule validation is performed host-side in ipc.ts where the task is actually updated.
@@ -417,6 +424,7 @@ server.tool(
     if (args.prompt !== undefined) data.prompt = args.prompt;
     if (args.schedule_type !== undefined) data.schedule_type = args.schedule_type;
     if (args.schedule_value !== undefined) data.schedule_value = args.schedule_value;
+    if (args.kind !== undefined) data.kind = args.kind;
 
     writeCallback('ipc', data);
 

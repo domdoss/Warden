@@ -185,6 +185,7 @@ import {
   deleteEmailDraft,
   insertNotification,
   getNotifications,
+  getNotificationsForUsers,
   getUnreadNotificationCount,
   markAllNotificationsRead,
   markNotificationRead,
@@ -374,6 +375,19 @@ export function pushActivityLine(userId: string, line: string, chatJid: string):
       buf.push(...words);
       while (buf.length > 50) buf.shift();
       thinkingBuffer.set(chatJid, buf);
+    }
+  }
+}
+
+// Live reply stream: pushed word-by-word as the seat generates, so the web and
+// Android chat render the answer incrementally instead of one blob at turn end.
+export function pushReplyStream(userId: string, text: string, chatJid: string): void {
+  const payload = JSON.stringify({ type: 'reply_stream', text, from: chatJid });
+  // Broadcast to ALL connected SSE clients (they register under the
+  // '__broadcast__' bucket — single-user, no per-user routing).
+  for (const [, clients] of sseClients) {
+    for (const client of clients) {
+      try { client.write(`data: ${payload}\n\n`); } catch {}
     }
   }
 }
@@ -610,6 +624,15 @@ function parseJson(buf: Buffer): unknown {
   return JSON.parse(buf.toString('utf-8'));
 }
 
+/** Same as parseJson but tolerates an empty body. A POST with no payload is
+ *  legitimate for action endpoints (the app's Approve / Keep buttons send none),
+ *  and JSON.parse('') used to throw a 500 — the "approve plan does nothing" bug. */
+function parseJsonBody(buf: Buffer): any {
+  const raw = buf.toString('utf-8').trim();
+  if (!raw) return {};
+  try { return JSON.parse(raw); } catch { return {}; }
+}
+
 function parseUrl(raw: string): { pathname: string; params: URLSearchParams } {
   const idx = raw.indexOf('?');
   if (idx === -1) return { pathname: raw, params: new URLSearchParams() };
@@ -692,7 +715,7 @@ function serveStatic(res: http.ServerResponse, urlPath: string): void {
     res.writeHead(200, {
       'Content-Type': mime,
       'Content-Length': stat.size,
-      'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
+      'Cache-Control': 'public, max-age=3600',
       ...SECURITY_HEADERS,
     });
     fs.createReadStream(filePath).pipe(res);
@@ -907,6 +930,8 @@ function getStatusData() {
       livePhase: live.phase || '',
       liveTools: live.tools || [],
       liveTs: live.ts || 0,
+      liveStream: live.stream || '',
+      liveStreamAt: live.streamAt || 0,
     };
   });
 
@@ -1015,7 +1040,11 @@ async function handleMessages(
       // internal events, not user-facing chat.
       .filter((m: any) => !(m.content || '').startsWith('AWARENESS'));
     const planMode = getRouterState('plan') === '1';
-    const planReady = readPlanReady(jid);
+    // The approval card only exists in plan mode. A planning turn that was in
+    // flight when the user approved can write plan_ready AFTER the approval
+    // cleared it; gating the read keeps that stale row from pinning a card on
+    // a chat that is no longer planning (the "Approve & Implement is stuck" bug).
+    const planReady = planMode ? readPlanReady() : null;
     return json(res, { messages, jid, planMode, planReady });
   }
 
@@ -1149,21 +1178,31 @@ async function handleMessages(
 }
 
 /** Read the pending plan-approval payload for a JID (from the runner's plan_ready callback). */
-function readPlanReady(jid: string): any {
-  const raw = getRouterState('plan_ready');
+function readPlanReady(): any {
+  // One user, one row: `plan_ready`. (The runner used to write a
+  // `plan_ready:<jid>` suffix that nothing read — that was the broken card.)
+  const raw = getRouterState('plan_ready') || '';
   if (!raw) return null;
   try { return JSON.parse(raw); } catch { return null; }
+}
+
+function clearPlanReady(): void {
+  setRouterState('plan_ready', '');
+}
+
+function setPlanModeState(on: boolean): void {
+  setRouterState('plan', on ? '1' : '0');
 }
 
 async function handlePlanModeToggle(
   req: http.IncomingMessage,
   res: http.ServerResponse,
 ): Promise<void> {
-  const body = parseJson(await parseBody(req)) as { jid?: string; planMode?: boolean };
+  const body = parseJsonBody(await parseBody(req)) as { jid?: string; planMode?: boolean };
   const jid = body.jid || getMainJid() || WEB_DASHBOARD_JID;
   const on = body.planMode === true;
-  setRouterState('plan', on ? '1' : '0');
-  if (!on) setRouterState('plan_ready', ''); // leaving plan mode drops any pending approval
+  setPlanModeState(on);
+  if (!on) clearPlanReady(); // leaving plan mode drops any pending approval
   logger.info({ jid, on }, 'plan mode toggled');
   return json(res, { ok: true, planMode: on });
 }
@@ -1172,13 +1211,13 @@ async function handlePlanApprove(
   req: http.IncomingMessage,
   res: http.ServerResponse,
 ): Promise<void> {
-  const body = parseJson(await parseBody(req)) as { jid?: string };
+  const body = parseJsonBody(await parseBody(req)) as { jid?: string };
   const jid = body.jid || getMainJid() || WEB_DASHBOARD_JID;
-  const ready = readPlanReady(jid);
+  const ready = readPlanReady();
   // Turn off plan mode and clear the pending card regardless, so the user can
   // always get back to write mode even if the card data is stale.
-  setRouterState('plan', '0');
-  setRouterState('plan_ready', '');
+  setPlanModeState(false);
+  clearPlanReady();
   const planPath = ready?.planPath || '';
   const tmpDir = ready?.tmpDir || '';
   const parts = ['Approved. Implement the plan now.'];
@@ -1206,9 +1245,9 @@ async function handlePlanKeep(
   req: http.IncomingMessage,
   res: http.ServerResponse,
 ): Promise<void> {
-  const body = parseJson(await parseBody(req)) as { jid?: string };
+  const body = parseJsonBody(await parseBody(req)) as { jid?: string };
   const jid = body.jid || getMainJid() || WEB_DASHBOARD_JID;
-  setRouterState('plan_ready', '');
+  clearPlanReady();
   logger.info({ jid }, 'plan approval dismissed — staying in plan mode');
   return json(res, { ok: true });
 }
@@ -1723,6 +1762,7 @@ async function handleSettings(res: http.ServerResponse): Promise<void> {
     ollamaDefaultServerId: getRouterState('ollama:default_server') || '',
     vulkanOllamaServer: getRouterState('vulkan:ollama_server') || '',
     ollamaEnabled: getRouterState('ollama_enabled') === 'true',
+    runner: getRouterState('backend:runner') || 'ollama',
     hybridPrivacy: getRouterState('hybrid_privacy') || '',
     localPrivateModel: getRouterState('local:private_model') || '',
     calendarToken: process.env.CALENDAR_TOKEN || envVals.CALENDAR_TOKEN || '',
@@ -1766,9 +1806,11 @@ async function handleSettings(res: http.ServerResponse): Promise<void> {
     // pinned-tools control, so pins are picked from real tools, never typed.
     toolPool: await readToolPool(),
     defaultAppCapabilities: DEFAULT_APP_CAPABILITIES,
-    thinking: getRouterState('local:thinking')
-      || getRouterState('thinking')
-      || 'true',
+    // The Thinking row's stored value, handed back verbatim — no coercion, no
+    // guessing. Whatever the dropdown saved is what the runner receives.
+    thinking: getRouterState('thinking')
+      || getRouterState('local:thinking')
+      || '',
     verbose: true,
     // Minutes of user-message idle before the Atlas context auto-clears.
     // 0 = never. Default 0 (off) — see src/index.ts idle-context-clear block for
@@ -1780,6 +1822,14 @@ async function handleSettings(res: http.ServerResponse): Promise<void> {
     // downtime: also compact after this long with no user activity (default 5, 0 = off).
     mercuryTurns: getRouterState('mercury:turns') || '30',
     mercuryIdleMinutes: getRouterState('mercury:idle_minutes') || '5',
+    // Rolling history window: the last N messages are always verbatim, and
+    // how many messages BEFORE that window Mercury summarizes.
+    mercuryRecentMessages: getRouterState('mercury:recent_messages') || '30',
+    mercuryCompactBlock: getRouterState('mercury:compact_block') || '200',
+    // Rolling semantic recall: how many recent messages are indexed, and how
+    // many relevant older turns are injected per turn (beyond the verbatim window).
+    recallWindow: getRouterState('recall:window') || '200',
+    recallTopK: getRouterState('recall:topk') || '6',
     // Tool retrieval (semantic + lexical). Read live so a save shows the new
     // value without a restart; defaults match the agent-runner module.
     selectionSemantic: process.env.SELECTION_SEMANTIC || envVals.SELECTION_SEMANTIC || '1',
@@ -1893,6 +1943,18 @@ async function handleSettingsSave(
   if (body.mercuryIdleMinutes !== undefined) {
     setRouterState('mercury:idle_minutes', String(body.mercuryIdleMinutes));
   }
+  if (body.mercuryRecentMessages !== undefined) {
+    setRouterState('mercury:recent_messages', String(body.mercuryRecentMessages));
+  }
+  if (body.mercuryCompactBlock !== undefined) {
+    setRouterState('mercury:compact_block', String(body.mercuryCompactBlock));
+  }
+  if (body.recallWindow !== undefined) {
+    setRouterState('recall:window', String(body.recallWindow));
+  }
+  if (body.recallTopK !== undefined) {
+    setRouterState('recall:topk', String(body.recallTopK));
+  }
   if (body.councilSkepticModel !== undefined) {
     setRouterState('council:skeptic_model', String(body.councilSkepticModel));
   }
@@ -1956,6 +2018,20 @@ async function handleSettingsSave(
   // Atlas (background jobs) — its own model/ctx, distinct from the chat seat's.
   if (body.atlasModel !== undefined) {
     setRouterState('atlas:model', String(body.atlasModel || ''));
+  }
+  // Runner (backend) selection. When Strata, atlas/vulkan are hard-pinned to the
+  // two locked Strata models (Qwen4 seat / Flash-4bit escalation) and cannot be
+  // changed from the app. Other runners keep their existing models.
+  if (body.runner !== undefined) {
+    const runner = String(body.runner || 'ollama');
+    setRouterState('backend:runner', runner);
+    if (runner === 'strata') {
+      setRouterState('atlas:model', 'qwen4-35b-a3b-ud-q4_k_xl');
+      setRouterState('vulkan:model', 'qwen3.8-flash-next-unsloth-ud-q4_k_xl');
+      // Atlas handles its own tool calls now (Qwen4 is fast + a 35B formats them
+      // better than a small iris model); point the toolcall agent at Qwen4 too.
+      setRouterState('local:subagent_model', 'qwen4-35b-a3b-ud-q4_k_xl');
+    }
   }
   if (body.atlasCtx !== undefined) {
     setRouterState('local:atlas_ctx', String(body.atlasCtx || ''));
@@ -2028,12 +2104,12 @@ async function handleSettingsSave(
     }
   }
   if (body.thinking !== undefined) {
-    const t = String(body.thinking);
-    const normalized = t === 'max' ? 'max' : t === 'false' || t === '0' ? '0' : 'true';
-    setRouterState('thinking', normalized);
+    // Store the value the dropdown submitted, verbatim. Coercing it here is how
+    // the row and the <select> drifted apart; the runner reads this exact value.
+    setRouterState('thinking', String(body.thinking));
   }
   // Track whether any router-state settings were saved
-  const hadRouterState = body.hybridPrivacy !== undefined || body.localPrivateModel !== undefined ||
+  const hadRouterState = body.runner !== undefined || body.hybridPrivacy !== undefined || body.localPrivateModel !== undefined ||
     body.vulkanModel !== undefined || body.supervisorModel !== undefined || body.drivingForce !== undefined ||
     body.irisModel !== undefined || body.artemisModel !== undefined ||
     body.sentryModel !== undefined ||
@@ -2046,6 +2122,8 @@ async function handleSettingsSave(
     body.securitySatelliteIp !== undefined || body.mercuryMode !== undefined ||
     body.contextIdleClearMinutes !== undefined ||
     body.mercuryTurns !== undefined || body.mercuryIdleMinutes !== undefined ||
+    body.mercuryRecentMessages !== undefined || body.mercuryCompactBlock !== undefined ||
+    body.recallWindow !== undefined || body.recallTopK !== undefined ||
     body.mercuryModel !== undefined || body.mercuryCtx !== undefined || body.mercuryKeepAlive !== undefined ||
     body.opsModel !== undefined ||
     body.maxOutputTokens !== undefined ||
@@ -2231,23 +2309,26 @@ async function handleOllamaTest(res: http.ServerResponse): Promise<void> {
       json(res, { ok: false, error: 'Ollama responded with ' + resp.status, friendlyNames });
       return;
     }
-    const data = (await resp.json()) as { models?: Array<{ name: string; size?: number }> };
+    const data = (await resp.json()) as { models?: Array<{ name: string; size?: number; details?: { runner?: string } }> };
     const models: string[] = [];
     const modelSizes: Record<string, number> = {};
+    const runners: Record<string, string> = {};
     for (const m of (data.models || [])) {
       if (!m || !m.name) continue;
       models.push(m.name);
       if (typeof m.size === 'number' && m.size > 0) modelSizes[m.name] = m.size;
+      const r = m.details?.runner;
+      if (r) runners[m.name] = r;
     }
     const hasModel = models.some(
       (n: string) =>
         n === ollamaModel || n.startsWith(ollamaModel.split(':')[0]),
     );
     const thinkingConfig = readOllamaThinking();
-    json(res, { ok: true, model: ollamaModel, available: hasModel, models, modelSizes, friendlyNames, cloudModels: CLOUD_MODELS, thinking: thinkingConfig });
+    json(res, { ok: true, model: ollamaModel, available: hasModel, models, modelSizes, runners, friendlyNames, cloudModels: CLOUD_MODELS, thinking: thinkingConfig });
   } catch {
     const thinkingConfig = readOllamaThinking();
-    json(res, { ok: false, error: 'Cannot reach Ollama at ' + ollamaUrl, friendlyNames, modelSizes: {}, cloudModels: CLOUD_MODELS, thinking: thinkingConfig });
+    json(res, { ok: false, error: 'Cannot reach Ollama at ' + ollamaUrl, friendlyNames, modelSizes: {}, runners: {}, cloudModels: CLOUD_MODELS, thinking: thinkingConfig });
   }
 }
 
@@ -2601,6 +2682,7 @@ async function handleTasksCrud(
       schedule_type: scheduleType,
       schedule_value: body.schedule_value,
       context_mode: body.context_mode || 'isolated',
+      kind: body.kind === 'alarm' || body.kind === 'automation' ? body.kind : 'automation',
       next_run: nextRun,
       status: 'active',
       created_at: new Date().toISOString(),
@@ -2617,6 +2699,9 @@ async function handleTasksCrud(
     const updates: any = {};
     if (body.status && ['active', 'paused'].includes(body.status)) {
       updates.status = body.status;
+    }
+    if (body.kind === 'alarm' || body.kind === 'automation') {
+      updates.kind = body.kind;
     }
     if (typeof body.schedule_value === 'string' && body.schedule_value.trim()) {
       const sv = body.schedule_value.trim();
@@ -2965,7 +3050,7 @@ function syncHeartbeatTask(cfg: { enabled: boolean; cron: string }): void {
   } else {
     createTask({
       id: HEARTBEAT_TASK_ID, chat_jid: OWNER_JID, prompt: HEARTBEAT_PROMPT,
-      schedule_type: 'cron', schedule_value: cron, context_mode: 'isolated',
+      schedule_type: 'cron', schedule_value: cron, context_mode: 'isolated', kind: 'automation',
       next_run: nextRun ?? new Date().toISOString(), status, created_at: new Date().toISOString(),
     });
   }
@@ -2998,7 +3083,7 @@ function syncBlogAutoposterTask(cfg: { enabled: boolean; cron: string }): void {
   } else {
     createTask({
       id: BLOG_TASK_ID, chat_jid: OWNER_JID, prompt: BLOG_TASK_PROMPT,
-      schedule_type: 'cron', schedule_value: cron, context_mode: 'isolated',
+      schedule_type: 'cron', schedule_value: cron, context_mode: 'isolated', kind: 'automation',
       next_run: nextRun ?? new Date().toISOString(), status, created_at: new Date().toISOString(),
     });
   }
@@ -3936,7 +4021,7 @@ export function startStatusServer(d: StatusDeps): void {
         return json(res, { ok: true });
       }
 
-      if (pathname.startsWith('/api/mobile')) return await handleMobileRequest(req, res, pathname);
+      if (pathname.startsWith('/api/mobile') || pathname.startsWith('/api/android')) return await handleMobileRequest(req, res, pathname);
       if (pathname === '/api/sys') return await handleSysRequest(req, res, pathname);
       // --- Dropped route trees (single-user Warden: no admin, no per-user APIs) ---
       // The old multi-user / admin / group / company / work-task / session-link
@@ -5263,14 +5348,37 @@ export function startStatusServer(d: StatusDeps): void {
       // Single-user Warden stubs for dashboard endpoints that no longer have
       // multi-user backing stores. Return empty data so the UI doesn't 404.
       if (pathname === '/api/notification-list' && req.method === 'GET') {
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ notifications: [], unread: 0 }));
-        return;
+        // Real rows, not the old empty stub: this is the phone's view of every
+        // notification Warden already emits (chat replies, plan cards, reminders,
+        // alarms, notices) — no extra model tools needed. `since` makes polling
+        // incremental, so the app only raises a notification for what is new.
+        const since = params.get('since') || '';
+        const limit = Math.max(1, Math.min(parseInt(params.get('limit') || '50', 10) || 50, 200));
+        const rows = getNotificationsForUsers([OWNER_JID, 'owner'], limit, since || undefined);
+        const notifications = rows.map((n: any) => ({
+          id: n.id,
+          type: n.type,
+          message: n.message,
+          taskId: n.task_id || '',
+          read: !!n.read,
+          createdAt: n.created_at,
+        }));
+        return json(res, {
+          notifications,
+          // Newest timestamp seen, regardless of row order — the app stores this
+          // as its watermark (DESC on first fetch, ASC when polling by `since`).
+          latest: rows.reduce((a: string, n: any) => (n.created_at > a ? n.created_at : a), since),
+          unread: getUnreadNotificationCount(OWNER_JID) + getUnreadNotificationCount('owner'),
+        });
       }
       if (pathname === '/api/notification-list/read-all' && req.method === 'PATCH') {
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ ok: true }));
-        return;
+        const changed = markAllNotificationsRead(OWNER_JID) + markAllNotificationsRead('owner');
+        return json(res, { ok: true, changed });
+      }
+      if (/^\/api\/notification-list\/[^/]+\/read$/.test(pathname) && req.method === 'PATCH') {
+        const id = pathname.split('/')[3] || '';
+        const ok = markNotificationRead(id, OWNER_JID) || markNotificationRead(id, 'owner');
+        return json(res, { ok });
       }
       if (pathname === '/api/api-keys' && req.method === 'GET') {
         // Single-user Warden: default user id is 'owner'

@@ -191,6 +191,12 @@ class _TailscaleCard extends ConsumerWidget {
                       style: TextStyle(color: WardenColors.crimson)),
                 ),
               ],
+              TextButton(
+                onPressed: () =>
+                    ref.read(settingsProvider.notifier).clearPairing(),
+                child: const Text('RESCAN QR CODE',
+                    style: TextStyle(color: WardenColors.amber)),
+              ),
             ],
           ),
         ],
