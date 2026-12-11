@@ -55,7 +55,7 @@ class TailscaleService {
     // than any enrollment should take, fail loudly with a useful next step.
     if (s == TailscaleState.connecting) {
       _watchdog?.cancel();
-      _watchdog = Timer(const Duration(seconds: 75), () {
+      _watchdog = Timer(const Duration(seconds: 30), () {
         if (_state == TailscaleState.connecting) {
           _lastError =
               'Timed out connecting. The bundled key may already be used — '

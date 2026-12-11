@@ -108,7 +108,32 @@ const READ_TOOLS = new Set<string>([
 const READ_MCP = new Set<string>([
     'mcp__marm__marm_smart_recall',
     'mcp__mcp-server-time__get_current_time',
+    // Filesystem MCP (the default app for file access). These are read-only;
+    // without them plan mode refused every source read, so a coding plan could
+    // not be written at all — the gate default-denies anything unlisted.
+    'mcp__filesystem__read_file',
+    'mcp__filesystem__read_text_file',
+    'mcp__filesystem__read_multiple_files',
+    'mcp__filesystem__read_media_file',
+    'mcp__filesystem__list_directory',
+    'mcp__filesystem__list_directory_with_sizes',
+    'mcp__filesystem__directory_tree',
+    'mcp__filesystem__search_files',
+    'mcp__filesystem__get_file_info',
+    'mcp__filesystem__list_allowed_directories',
 ]);
+
+/**
+ * Any MCP tool whose leaf name starts with a read verb is read-only in effect
+ * (filesystem, browser page reads, marm lookups, …). Keeps plan mode usable
+ * with MCP servers added later without hand-listing every tool, while still
+ * default-denying write/exec verbs (create_/write_/update_/delete_/run_/send_).
+ */
+function isReadOnlyMcpName(name: string): boolean {
+    if (!name.startsWith('mcp__')) return false;
+    const leaf = name.slice(name.lastIndexOf('__') + 2);
+    return /^(read|list|get|search|query|inspect|show|describe|find|recall|stat)(_|$)/.test(leaf);
+}
 
 /** Merged action tools: only these `action` values are read-safe. */
 const READ_ACTIONS: Record<string, Set<string>> = {
@@ -149,6 +174,7 @@ export function isPlanMenuTool(name: string): boolean {
 export function planBlockForTool(name: string, args: any): string {
     if (READ_TOOLS.has(name)) return '';
     if (READ_MCP.has(name)) return '';
+    if (isReadOnlyMcpName(name)) return '';
     if (READ_ACTIONS[name]) {
         const action = String(args?.action || '').toLowerCase();
         if (READ_ACTIONS[name].has(action)) return '';

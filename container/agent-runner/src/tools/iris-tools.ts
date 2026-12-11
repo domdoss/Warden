@@ -127,7 +127,7 @@ registry.register({
 // ─── task: schedule | list | pause | resume | cancel | update ─────────────
 registry.register({
     name: 'task',
-    description: "Scheduled tasks / reminders — things that fire on a clock. action=schedule creates; action=list lists all; pause/resume/cancel/update manage by task_id. Schedule formats: see schedule_value.",
+    description: "Scheduled tasks — automations (a call to action: the task runs and DOES the work) and alarms (a notification only: the prompt is posted to the user and nothing executes). action=schedule creates; action=list lists all; pause/resume/cancel/update manage by task_id. Schedule formats: see schedule_value. Set kind=alarm only for a pure reminder; default (kind=automation) for anything that should actually run.",
     schema: {
         type: 'object',
         properties: {
@@ -137,6 +137,7 @@ registry.register({
             schedule_type: { type: 'string', enum: ['cron', 'interval', 'once'], description: 'schedule/update: cron=recurring at set times, interval=every N milliseconds, once=single run at a specific time or after a delay' },
             schedule_value: { type: 'string', description: 'schedule/update: cron: five fields in order — minute hour day-of-month month day-of-week, "*" = any ("30 10 * * *" = 10:30 AM daily) | interval: milliseconds like "300000" (5 min) | once: either an ISO-8601 DURATION like "PT2M" (in 2 minutes), "PT1H30M", "P1D" — the host adds this to now, so prefer this for any "in …"/"N from now" request and do NOT compute a timestamp yourself — OR an ABSOLUTE local timestamp like "2026-05-27T09:25:00" (no "Z"/timezone suffix) for a named clock time. NEVER pass natural language such as "in 5 minutes" or "tomorrow".' },
             context_mode: { type: 'string', enum: ['group', 'isolated'], description: 'schedule: whether the fired turn sees the conversation history' },
+            kind: { type: 'string', enum: ['automation', 'alarm'], description: 'schedule/update: automation=runs the task as an agent and does the work (default); alarm=posts the prompt to the user as a notification only, nothing executes' },
         },
         required: ['action'],
     },
@@ -149,9 +150,9 @@ registry.register({
         // the DB insert failed).
         if (['schedule', 'cancel', 'pause', 'resume', 'update'].includes(a)) {
             const hostArgs: any = a === 'schedule'
-                ? { prompt: args.prompt, schedule_type: args.schedule_type, schedule_value: args.schedule_value, context_mode: args.context_mode || 'group', targetJid: context.chatJid, createdBy: context.groupFolder }
+                ? { prompt: args.prompt, schedule_type: args.schedule_type, schedule_value: args.schedule_value, context_mode: args.context_mode || 'group', kind: args.kind || 'automation', targetJid: context.chatJid, createdBy: context.groupFolder }
                 : a === 'update'
-                    ? { taskId: args.task_id, prompt: args.prompt, schedule_type: args.schedule_type, schedule_value: args.schedule_value }
+                    ? { taskId: args.task_id, prompt: args.prompt, schedule_type: args.schedule_type, schedule_value: args.schedule_value, kind: args.kind }
                     : { taskId: args.task_id, groupFolder: context.groupFolder, isMain: context.isMain };
             try {
                 const cbResult = await writeCallbackAsync(a === 'schedule' ? 'schedule_task' : `${a}_task`, hostArgs, 15000);

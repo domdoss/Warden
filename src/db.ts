@@ -50,6 +50,13 @@ function createSchema(database: Database.Database): void {
     CREATE INDEX IF NOT EXISTS idx_messages_chat_bot ON messages(chat_jid, is_bot_message, timestamp);
     CREATE INDEX IF NOT EXISTS idx_messages_channel ON messages(channel, timestamp);
 
+    CREATE TABLE IF NOT EXISTS message_embeds (
+      message_id TEXT PRIMARY KEY,
+      vec TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_message_embeds_created ON message_embeds(created_at);
+
     CREATE TABLE IF NOT EXISTS scheduled_tasks (
       id TEXT PRIMARY KEY,
       chat_jid TEXT NOT NULL,
@@ -57,6 +64,7 @@ function createSchema(database: Database.Database): void {
       schedule_type TEXT NOT NULL,
       schedule_value TEXT NOT NULL,
       context_mode TEXT DEFAULT 'isolated',
+      kind TEXT DEFAULT 'automation',
       next_run TEXT,
       last_run TEXT,
       last_result TEXT,
@@ -604,6 +612,7 @@ export function initDatabase(): void {
     ['bbs_callers', 'password_salt', 'TEXT'],
     ['bbs_callers', 'level', "TEXT DEFAULT 'caller'"],
     ['messages', 'attachment', "TEXT DEFAULT ''"],
+    ['scheduled_tasks', 'kind', "TEXT DEFAULT 'automation'"],
   ] as const) {
     try { db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`); } catch { /* already exists */ }
   }
@@ -901,6 +910,50 @@ export function storeMessage(msg: NewMessage): void {
   );
 }
 
+/** How many recent message embeddings the rolling semantic index keeps. */
+const MESSAGE_EMBED_KEEP = 600;
+
+/** Store a message's embedding (used by the rolling semantic recall index). */
+export function setMessageEmbed(messageId: string, vec: number[]): void {
+  if (!messageId || !Array.isArray(vec) || vec.length === 0) return;
+  db.prepare(
+    `INSERT OR REPLACE INTO message_embeds (message_id, vec, created_at) VALUES (?, ?, ?)`,
+  ).run(messageId, JSON.stringify(vec), Date.now());
+  // Prune the oldest rows so the index stays bounded to the recent window.
+  db.prepare(
+    `DELETE FROM message_embeds WHERE message_id NOT IN (
+       SELECT message_id FROM message_embeds ORDER BY created_at DESC LIMIT ?
+     )`,
+  ).run(MESSAGE_EMBED_KEEP);
+}
+
+/** Most recent message embeddings, newest first (for recall ranking). */
+export function getRecentMessageEmbeds(limit: number): Array<{ message_id: string; vec: number[] }> {
+  const rows = db
+    .prepare(
+      `SELECT message_id, vec FROM message_embeds ORDER BY created_at DESC LIMIT ?`,
+    )
+    .all(limit) as Array<{ message_id: string; vec: string }>;
+  const out: Array<{ message_id: string; vec: number[] }> = [];
+  for (const r of rows) {
+    try {
+      const vec = JSON.parse(r.vec) as number[];
+      if (Array.isArray(vec) && vec.length) out.push({ message_id: r.message_id, vec });
+    } catch {
+      /* skip a corrupt row */
+    }
+  }
+  return out;
+}
+
+/** Content of a message by id, or null. */
+export function getMessageContentById(id: string): string | null {
+  const row = db.prepare(`SELECT content FROM messages WHERE id = ? LIMIT 1`).get(id) as
+    | { content: string }
+    | undefined;
+  return row ? row.content : null;
+}
+
 export function getNewMessages(
   _jids: string[],
   lastTimestamp: string,
@@ -942,17 +995,17 @@ export function getChatHistory(
   limit: number = 200,
   before?: string,
   idea?: string,
-): Array<{ sender_name: string; content: string; timestamp: string; is_bot_message: number }> {
+): Array<{ id: string; sender_name: string; content: string; timestamp: string; is_bot_message: number }> {
   const jids = [OWNER_JID];
   const placeholders = jids.map(() => '?').join(',');
   const ideaFilter = idea !== undefined && idea !== ''
     ? `AND idea = ?`
     : `AND (idea = '' OR idea IS NULL)`;
   const sql = before
-    ? `SELECT sender_name, content, timestamp, is_bot_message FROM messages
+    ? `SELECT id, sender_name, content, timestamp, is_bot_message FROM messages
        WHERE chat_jid IN (${placeholders}) AND timestamp < ? AND content != '' AND content IS NOT NULL ${ideaFilter}
        ORDER BY timestamp DESC LIMIT ?`
-    : `SELECT sender_name, content, timestamp, is_bot_message FROM messages
+    : `SELECT id, sender_name, content, timestamp, is_bot_message FROM messages
        WHERE chat_jid IN (${placeholders}) AND content != '' AND content IS NOT NULL ${ideaFilter}
        ORDER BY timestamp DESC LIMIT ?`;
   const rows = before
@@ -1094,8 +1147,8 @@ export function createTask(
 ): void {
   db.prepare(
     `
-    INSERT INTO scheduled_tasks (id, chat_jid, prompt, schedule_type, schedule_value, context_mode, next_run, status, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO scheduled_tasks (id, chat_jid, prompt, schedule_type, schedule_value, context_mode, kind, next_run, status, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `,
   ).run(
     task.id,
@@ -1104,6 +1157,7 @@ export function createTask(
     task.schedule_type,
     task.schedule_value,
     task.context_mode || 'isolated',
+    task.kind || 'automation',
     task.next_run,
     task.status,
     task.created_at,
@@ -1130,6 +1184,7 @@ export function updateTask(
       | 'prompt'
       | 'schedule_type'
       | 'schedule_value'
+      | 'kind'
       | 'next_run'
       | 'status'
     >
@@ -1149,6 +1204,10 @@ export function updateTask(
   if (updates.schedule_value !== undefined) {
     fields.push('schedule_value = ?');
     values.push(updates.schedule_value);
+  }
+  if (updates.kind !== undefined) {
+    fields.push('kind = ?');
+    values.push(updates.kind);
   }
   if (updates.next_run !== undefined) {
     fields.push('next_run = ?');
@@ -2402,6 +2461,29 @@ export function getNotifications(userId: string, limit: number = 50): UserNotifi
   return db.prepare(
     `SELECT * FROM user_notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT ?`,
   ).all(userId, limit) as UserNotification[];
+}
+
+/**
+ * Notifications for one or more user ids (single-user Warden writes 'owner' via
+ * pushNotification and 'owner@local' from older paths). `since` returns rows
+ * strictly newer than that ISO timestamp, oldest first, for phone polling.
+ */
+export function getNotificationsForUsers(
+  userIds: string[],
+  limit: number = 50,
+  since?: string,
+): UserNotification[] {
+  const ids = userIds.filter(Boolean);
+  if (ids.length === 0) return [];
+  const ph = ids.map(() => '?').join(',');
+  if (since) {
+    return db.prepare(
+      `SELECT * FROM user_notifications WHERE user_id IN (${ph}) AND created_at > ? ORDER BY created_at ASC LIMIT ?`,
+    ).all(...ids, since, limit) as UserNotification[];
+  }
+  return db.prepare(
+    `SELECT * FROM user_notifications WHERE user_id IN (${ph}) ORDER BY created_at DESC LIMIT ?`,
+  ).all(...ids, limit) as UserNotification[];
 }
 
 export function getUnreadNotificationCount(userId: string): number {

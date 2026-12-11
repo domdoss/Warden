@@ -41,6 +41,11 @@ export function setActivityPublisher(fn: (userId: string, line: string, chatJid:
   pushActivityLineFn = fn;
 }
 
+let pushStreamFn: ((userId: string, text: string, chatJid: string) => void) | null = null;
+export function setStreamPublisher(fn: (userId: string, text: string, chatJid: string) => void): void {
+  pushStreamFn = fn;
+}
+
 export type AgentRunInput = AgentInput & {
   executable?: string;
   executableArgs?: string[];
@@ -513,6 +518,11 @@ export const liveStatus = {
   tools: [] as string[],
   jobs: 0,
   ts: 0,
+  // Live reply content streamed by the seat's runner (see runSubAgentInner
+  // `stream` on the throttled ---WARDEN_STATUS---), so the chat frontends can
+  // render the answer token-by-token instead of one blob at turn end.
+  stream: '',
+  streamAt: 0,
 };
 
 // True while the runner child is executing a seat turn — including
@@ -603,6 +613,8 @@ export function clearLiveStatus() {
   liveStatus.tools = [];
   liveStatus.jobs = 0;
   liveStatus.ts = 0;
+  liveStatus.stream = '';
+  liveStatus.streamAt = 0;
   fgTurnActive = false;
 }
 
@@ -718,6 +730,14 @@ function onPersistentStdoutData(chunk: Buffer) {
           liveStatus.tools = Array.isArray(entry.tools) ? entry.tools : [];
           liveStatus.ts = entry.ts || Date.now();
           fgTurnActive = true;
+        }
+        // Live reply content stream — carried on the throttled status line of
+        // the seat's own turn (any entry may carry it; fg only gates the label).
+        if (typeof entry.stream === 'string') {
+          liveStatus.stream = entry.stream;
+          liveStatus.streamAt = entry.ts || Date.now();
+          // Push to SSE so frontends render word-by-word, not by polling.
+          if (pushStreamFn) pushStreamFn('owner', entry.stream, agentState.chatJid || 'owner@local');
         }
         // Structured job snapshot for the Oversight window — the runner's
         // heartbeat carries the full running list; replace on every update.
