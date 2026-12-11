@@ -112,6 +112,10 @@ export interface ScheduledTask {
   schedule_type: 'cron' | 'interval' | 'once';
   schedule_value: string;
   context_mode: 'group' | 'isolated';
+  /** How a scheduled task fires: 'automation' (call to action — injected into
+   *  the bot's inbound flow and executed, like heartbeat) or 'alarm' (a
+   *  notification posted to the user; never executed). Default: automation. */
+  kind: 'automation' | 'alarm';
   next_run: string | null;
   last_run: string | null;
   last_result: string | null;

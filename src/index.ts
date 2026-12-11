@@ -18,7 +18,7 @@ import {
   getChannelFactory,
   getRegisteredChannelNames,
 } from './channels/registry.js';
-import { runAgent, killCurrentAgent, cancelCurrentTurn, CallbackMap, runSubAgentBackground, setActivityPublisher, isForegroundTurnActive, getLiveJobs } from './agent-spawn.js';
+import { runAgent, killCurrentAgent, cancelCurrentTurn, CallbackMap, runSubAgentBackground, setActivityPublisher, setStreamPublisher, isForegroundTurnActive, getLiveJobs } from './agent-spawn.js';
 import { maybeClassifyMemoryTree } from './memory-tree.js';
 import { addTrainingFlag } from './training-flags.js';
 import {
@@ -33,6 +33,9 @@ import {
   getMessagesSince,
   getNewMessages,
   getRecentInboundMessages,
+  setMessageEmbed,
+  getRecentMessageEmbeds,
+  getMessageContentById,
   initDatabase,
   storeMessage,
   setRouterState,
@@ -90,7 +93,7 @@ import { CronExpressionParser } from 'cron-parser';
 import { computeNextRun, buildDeterministicDigest, startSchedulerLoop } from './task-scheduler.js';
 import { runMemoryWriteback, marmLogEntries } from './memory-writeback.js';
 import { startCalendarSyncPoller } from './calendar-sync.js';
-import { startStatusServer, pushNotification, pushActivityLine, getCachedInboxEmails } from './status-server.js';
+import { startStatusServer, pushNotification, pushActivityLine, pushReplyStream, getCachedInboxEmails } from './status-server.js';
 import { startBbsd, startBbsSsh } from './bbsd.js';
 import { startLogCap } from './log-rotator.js';
 import { Channel, NewMessage, OWNER_JID, AgentInput, ScheduledTask } from './types.js';
@@ -189,6 +192,107 @@ const MERCURY_MEMORY_FILE = 'MERCURY_MEMORY.md';
 // verbatim in <chat_history> and are never compacted into the summary, so the
 // summary cannot duplicate turns the model is already reading live.
 const MERCURY_RECENT_MESSAGES = 30;
+
+/** The rolling recent window (settings: "Rolling context"). Default 30. */
+function recentWindow(): number {
+  const n = parseInt(getRouterState('mercury:recent_messages') || '', 10);
+  return Number.isFinite(n) && n > 0 ? Math.min(Math.max(n, 5), 200) : MERCURY_RECENT_MESSAGES;
+}
+/** How many messages BEFORE the rolling window Mercury summarizes (settings). */
+function mercuryCompactBlock(): number {
+  const n = parseInt(getRouterState('mercury:compact_block') || '', 10);
+  return Number.isFinite(n) && n > 0 ? Math.min(Math.max(n, 20), 1000) : 200;
+}
+
+// ── Rolling semantic recall (the "long tail") ──────────────────────────────
+// The verbatim <chat_history> window is only the last N messages; everything
+// older is carried as Mercury's lossy summary, which drops exact details
+// (paths, links, numbers). This keeps a bounded semantic index over the last
+// RECALL_WINDOW messages, embeds each once as it is stored, and each turn
+// injects the top RECALL_TOPK relevant turns OLDER than the verbatim window so
+// "where did I put X" / "the links I sent you" resolve verbatim instead of
+// from a summary. Embeddings ride Ollama (qwen3-embedding:0.6b, the same model
+// the runner warms for tool selection) through OLLAMA_URL.
+const RECALL_EMBED_MODEL = process.env.SELECTION_EMBED_MODEL || 'qwen3-embedding:0.6b';
+function recallWindow(): number {
+  const n = parseInt(getRouterState('recall:window') || '', 10);
+  return Number.isFinite(n) && n > 0 ? Math.min(Math.max(n, 50), 1000) : 200;
+}
+function recallTopK(): number {
+  const n = parseInt(getRouterState('recall:topk') || '', 10);
+  return Number.isFinite(n) && n > 0 ? Math.min(Math.max(n, 1), 20) : 6;
+}
+
+function embedCosine(a: number[], b: number[]): number {
+  let dot = 0, na = 0, nb = 0;
+  const len = Math.min(a.length, b.length);
+  for (let i = 0; i < len; i++) {
+    dot += a[i] * b[i];
+    na += a[i] * a[i];
+    nb += b[i] * b[i];
+  }
+  if (na === 0 || nb === 0) return 0;
+  return dot / (Math.sqrt(na) * Math.sqrt(nb));
+}
+
+async function embedTexts(texts: string[]): Promise<number[][] | null> {
+  const url = `${process.env.OLLAMA_URL || 'http://127.0.0.1:11434'}/api/embed`;
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 15000);
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model: RECALL_EMBED_MODEL, input: texts }),
+        signal: ctrl.signal,
+      });
+      if (!res.ok) return null;
+      const data: any = await res.json();
+      const vecs = data?.embeddings;
+      return Array.isArray(vecs) && vecs.length === texts.length ? (vecs as number[][]) : null;
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch {
+    return null;
+  }
+}
+
+/** Index one stored message for recall. Fire-and-forget: a miss just means that
+ *  turn isn't recallable, never a turn failure. Skips the trivial filler. */
+function embedMessageAsync(msg: NewMessage): void {
+  const text = (msg.content || '').trim();
+  if (!msg.id || text.length < 24) return;
+  void (async () => {
+    const vecs = await embedTexts([text]);
+    if (vecs && vecs[0]) setMessageEmbed(msg.id, vecs[0]!);
+  })().catch(() => {});
+}
+
+/** The top-K relevant older turns (beyond the verbatim window), as a
+ *  <recalled_history> block, or '' when recall is unavailable/empty. */
+async function recalledHistorySection(ask: string, recentIds: Set<string>): Promise<string> {
+  if (!ask || ask.length < 4) return '';
+  const embeds = getRecentMessageEmbeds(recallWindow());
+  if (embeds.length === 0) return '';
+  const qv = await embedTexts([ask]);
+  if (!qv || !qv[0]) return '';
+  const scored = embeds
+    .map((e) => ({ id: e.message_id, score: embedCosine(qv[0]!, e.vec) }))
+    .filter((s) => !recentIds.has(s.id))
+    .sort((a, b) => b.score - a.score)
+    .slice(0, recallTopK());
+  const lines: string[] = [];
+  for (const s of scored) {
+    const content = getMessageContentById(s.id);
+    if (!content) continue;
+    const clipped = content.length > 1200 ? content.slice(0, 1200) + '\n[…truncated…]' : content;
+    lines.push(`<message recalled="true" score="${s.score.toFixed(3)}">${clipped}</message>`);
+  }
+  if (lines.length === 0) return '';
+  return `<recalled_history count="${lines.length}">\n${lines.join('\n')}\n</recalled_history>\n\n`;
+}
 
 // Mercury's I/O contract. Mercury shares the toolcall fine-tune with iris, so
 // the task is shaped the way Granite is strongest and the way that model is
@@ -318,31 +422,29 @@ function buildPrompt(newMessages: NewMessage[]): string {
   // any explicit context clear) drops history before the clear marker so a new
   // persona starts clean instead of inheriting the old conversation; the pending
   // cursor (last_agent_timestamp) is advanced separately on the clear.
-  const allHistory = getChatHistory(OWNER_JID, MERCURY_RECENT_MESSAGES + 2) as unknown as NewMessage[];
+  const allHistory = getChatHistory(OWNER_JID, recentWindow() + 2) as unknown as NewMessage[];
   const rawHistory = clearAt
     ? allHistory.filter((m) => (m.timestamp || '') > clearAt)
     : allHistory;
   const contextMessages = rawHistory
     .filter((m) => !pendingIds.has(m.id))
-    .slice(-MERCURY_RECENT_MESSAGES);
+    .slice(-recentWindow());
 
   if (contextMessages.length > 0) {
-    const MAX_HISTORY_CHARS = 12000;
-    let histChars = 0;
-    const trimmed: NewMessage[] = [];
-    for (let i = contextMessages.length - 1; i >= 0; i--) {
-      const m = contextMessages[i]!;
-      const len = (m.content || '').length;
-      if (histChars + len > MAX_HISTORY_CHARS && trimmed.length > 0) break;
-      trimmed.unshift(m);
-      histChars += len;
-    }
-    const histLines = trimmed.map((m) => {
+    // The rolling recent window is the last `recentWindow()` (default 30)
+    // messages, ALWAYS verbatim — never clipped, never trimmed. Message 31+
+    // is out of the window and covered by the Mercury summary in the system
+    // prompt. A char cap here dropped the oldest of the 30 whenever they were
+    // long, which is exactly the "it forgot where it put things" failure: the
+    // seat lost the turn that recorded the answer. There is no cap inside the
+    // window; the model's num_ctx is the only limit, and the runner's trim
+    // protects these turns when a turn gets pathological.
+    const histLines = contextMessages.map((m) => {
       const role = m.is_bot_message ? ASSISTANT_NAME : (m.sender_name || 'User');
       const time = formatLocalTime(m.timestamp, TIMEZONE);
       return `<message sender="${role}" time="${time}" history="true">${m.content}</message>`;
     });
-    prompt += `<chat_history count="${trimmed.length}">\n${histLines.join('\n')}\n</chat_history>\n\n`;
+    prompt += `<chat_history count="${contextMessages.length}">\n${histLines.join('\n')}\n</chat_history>\n\n`;
   }
   prompt += formatMessages(newMessages, TIMEZONE);
   return prompt;
@@ -431,6 +533,8 @@ async function deliverReply(text: string): Promise<void> {
     is_from_me: false,
     is_bot_message: true,
   });
+  // Index the reply into the rolling semantic recall index (fire-and-forget).
+  embedMessageAsync({ id: messageId, content: text } as NewMessage);
   // clear_context recorded its boundary at request time, but this turn's own
   // reply was stored after it — so the next turn's <chat_history> would carry
   // the clearing turn's reply back in and re-seed the conversation the user
@@ -621,6 +725,15 @@ export function buildAgentCallbacks(): CallbackMap {
 
     plan_ready: async (args: any) => {
       try {
+        // A planning turn that was already in flight when the user approved can
+        // still reach present_plan after the approval already cleared the card
+        // and set plan mode off. Writing it here would re-arm a card nothing
+        // will ever clear (the "Approve & Implement button is stuck" bug,
+        // 2026-12-10). Plan mode is the only state in which a card is valid.
+        if (getRouterState('plan') !== '1') {
+          logger.info({ planPath: String(args?.planPath || '') }, 'plan_ready ignored — plan mode is off');
+          return { ok: true, ignored: 'plan mode is off' };
+        }
         const payload = {
           title: typeof args?.title === 'string' ? args.title : 'Plan',
           planPath: typeof args?.planPath === 'string' ? args.planPath : '',
@@ -628,7 +741,7 @@ export function buildAgentCallbacks(): CallbackMap {
           summary: typeof args?.summary === 'string' ? args.summary : '',
           at: new Date().toISOString(),
         };
-        setRouterState(`plan_ready:${OWNER_JID}`, JSON.stringify(payload));
+        setRouterState('plan_ready', JSON.stringify(payload));
         logger.info({ planPath: payload.planPath }, 'plan_ready callback: plan awaiting approval');
         pushNotification('owner', { type: 'plan_ready', message: payload.title, from: OWNER_JID });
         return { ok: true };
@@ -651,6 +764,9 @@ export function buildAgentCallbacks(): CallbackMap {
         const contextMode = args?.context_mode === 'group' || args?.context_mode === 'isolated'
           ? args.context_mode
           : 'isolated';
+        const kind = args?.kind === 'alarm' || args?.kind === 'automation'
+          ? args.kind
+          : 'automation';
         const taskId = `task-cb-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
         const now = new Date().toISOString();
         const task: ScheduledTask = {
@@ -660,6 +776,7 @@ export function buildAgentCallbacks(): CallbackMap {
           schedule_type: scheduleType,
           schedule_value: scheduleValue,
           context_mode: contextMode,
+          kind,
           next_run: null,
           last_run: null,
           last_result: null,
@@ -728,6 +845,7 @@ export function buildAgentCallbacks(): CallbackMap {
         if (args?.prompt) updates.prompt = args.prompt;
         if (args?.schedule_type) updates.schedule_type = args.schedule_type;
         if (args?.schedule_value) updates.schedule_value = args.schedule_value;
+        if (args?.kind === 'alarm' || args?.kind === 'automation') updates.kind = args.kind;
         updateTask(id, updates);
 
         // If the schedule changed, recompute next_run so the task actually
@@ -2675,16 +2793,19 @@ function maybeScheduleMercury(): void {
 async function updateMercurySummary(): Promise<void> {
   try {
     const clearAt = getRouterState('atlas:context_clear_at') || '';
-    const allRaw = getChatHistory(OWNER_JID, 45) as unknown as NewMessage[];
+    // Read a LARGE block so Mercury summarizes what happened before the
+    // rolling recent window, not a thin slice of it: 200 messages before the
+    // last MERCURY_RECENT_MESSAGES (30) → 230 read.
+    const allRaw = getChatHistory(OWNER_JID, recentWindow() + mercuryCompactBlock()) as unknown as NewMessage[];
     // Gate by the clear boundary so a context clear also stops Mercury from
     // compacting pre-clear turns into the rolling summary — otherwise the next
     // compaction rebuilds the very pre-clear content the clear was meant to
     // drop, and <mercury_summary> re-injects it every turn.
     const raw = clearAt ? allRaw.filter((m) => (m.timestamp || '') > clearAt) : allRaw;
-    if (raw.length <= MERCURY_RECENT_MESSAGES + 3) return;
+    if (raw.length <= recentWindow() + 3) return;
 
-    const recent = raw.slice(-MERCURY_RECENT_MESSAGES);
-    const older = raw.slice(0, -MERCURY_RECENT_MESSAGES);
+    const recent = raw.slice(-recentWindow());
+    const older = raw.slice(0, -recentWindow());
     if (older.length === 0) return;
 
     const olderLines = older.map((m) => {
@@ -2887,7 +3008,21 @@ async function processOwnerMessages(): Promise<void> {
   }
   setRouterState('atlas:last_user_message_at', latestUserTs);
 
-  const prompt = buildPrompt(pending);
+  let prompt = buildPrompt(pending);
+
+  // Rolling semantic recall: inject the most relevant turns OLDER than the
+  // verbatim window, so exact details (paths, links, numbers) survive past the
+  // 30-message tail. Non-fatal — a cold embedding model just skips it.
+  try {
+    const ask = (pending[pending.length - 1]?.content || '').trim();
+    const recentIds = new Set<string>(
+      (getChatHistory(OWNER_JID, recentWindow() + 2) as unknown as NewMessage[]).map((m) => m.id),
+    );
+    const recall = await recalledHistorySection(ask, recentIds);
+    if (recall) prompt = recall + prompt;
+  } catch (err) {
+    logger.warn({ err }, 'recall injection failed (non-fatal)');
+  }
 
   // Advance cursor before invoking the agent so a crash between cursor advance
   // and agent completion doesn't re-process the same messages.
@@ -3195,10 +3330,11 @@ function seedIrisDigestTasks(): void {
       schedule_type: 'cron',
       schedule_value: t.cron,
       context_mode: 'isolated',
+      kind: 'automation',
       next_run: computeNextRun({
         id: t.id, chat_jid: OWNER_JID, prompt: t.prompt,
         schedule_type: 'cron', schedule_value: t.cron,
-        context_mode: 'isolated', next_run: null,
+        context_mode: 'isolated', kind: 'automation', next_run: null,
         last_run: null, last_result: null, status: 'active', created_at: '',
       }),
       status: 'active',
@@ -3541,10 +3677,11 @@ function seedSentryTasks(): void {
       schedule_type: 'cron',
       schedule_value: t.cron,
       context_mode: 'isolated',
+      kind: 'automation',
       next_run: computeNextRun({
         id: t.id, chat_jid: OWNER_JID, prompt: t.prompt,
         schedule_type: 'cron', schedule_value: t.cron,
-        context_mode: 'isolated', next_run: null,
+        context_mode: 'isolated', kind: 'automation', next_run: null,
         last_run: null, last_result: null, status: 'active', created_at: '',
       }),
       status: 'active',
@@ -4181,6 +4318,7 @@ async function main(): Promise<void> {
   // Wire the activity publisher so agent-runner stderr thinking tokens reach
   // the dashboard's live thinking bar via SSE.
   setActivityPublisher(pushActivityLine);
+  setStreamPublisher(pushReplyStream);
 
   // Graceful shutdown handlers
   const shutdown = async (signal: string) => {
@@ -4197,7 +4335,9 @@ async function main(): Promise<void> {
   const channelOpts = {
     onMessage: (_chatJid: string, msg: NewMessage) => {
       // Force every inbound message to OWNER_JID — the single chat.
-      storeMessage({ ...msg, chat_jid: OWNER_JID });
+      const stored = { ...msg, chat_jid: OWNER_JID };
+      storeMessage(stored);
+      embedMessageAsync(stored);
     },
   };
 
@@ -4292,7 +4432,11 @@ async function main(): Promise<void> {
         // WhatsApp needs forceConnect to generate a QR code when creds are missing
         const isWa = type === 'whatsapp';
         const newChannel = factory({
-          onMessage: (chatJid, msg) => storeMessage({ ...msg, chat_jid: OWNER_JID }),
+          onMessage: (chatJid, msg) => {
+            const stored = { ...msg, chat_jid: OWNER_JID };
+            storeMessage(stored);
+            embedMessageAsync(stored);
+          },
           ...(isWa ? { forceConnect: true } : {}),
         });
         if (!newChannel) return false;
