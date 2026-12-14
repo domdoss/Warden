@@ -1,0 +1,12 @@
+{
+  "KPackageStructure": "Plasma/Applet",
+  "KPlugin": {
+    "Id": "com.warden.console",
+    "Name": "Warden OS Console",
+    "Description": "Warden OS \u2014 the agent control plane desktop",
+    "Icon": "utilities-terminal",
+    "Category": "Utilities",
+    "License": "MIT"
+  },
+  "X-Plasma-API-Minimum-Version": "6.0"
+}

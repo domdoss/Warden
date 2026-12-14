@@ -1,0 +1,72 @@
+# Warden OS plymouth theme (script plugin, no external deps).
+# Same mark, palette and wordmark as SDDM / KSplash / the desktop wallpaper.
+
+screen_w = Window.GetWidth();
+screen_h = Window.GetHeight();
+cx = screen_w / 2;
+
+bg = Image("bg.png");
+bg_sprite = Sprite(bg);
+bg_sprite.SetPosition(cx - bg.GetWidth() / 2, screen_h / 2 - bg.GetHeight() / 2);
+bg_sprite.SetZ(-100);
+
+mark = Image("mark.png");
+mark_sprite = Sprite(mark);
+mark_sprite.SetPosition(cx - mark.GetWidth() / 2, screen_h / 2 - 150);
+
+word = Image("wordmark.png");
+word_sprite = Sprite(word);
+word_sprite.SetPosition(cx - word.GetWidth() / 2, screen_h / 2 + 120);
+
+tick_on = Image("tick-on.png");
+tick_off = Image("tick-off.png");
+
+progress = 0;
+
+fun place_tick(sprite, index) {
+    var step = 24;
+    var x = cx - 6 * step + index * step - 8;
+    sprite.SetPosition(x, screen_h / 2 + 180);
+    sprite.SetImage(tick_off);
+    sprite.SetZ(10);
+}
+
+t0 = Sprite(); place_tick(t0, 0);
+t1 = Sprite(); place_tick(t1, 1);
+t2 = Sprite(); place_tick(t2, 2);
+t3 = Sprite(); place_tick(t3, 3);
+t4 = Sprite(); place_tick(t4, 4);
+t5 = Sprite(); place_tick(t5, 5);
+t6 = Sprite(); place_tick(t6, 6);
+t7 = Sprite(); place_tick(t7, 7);
+t8 = Sprite(); place_tick(t8, 8);
+t9 = Sprite(); place_tick(t9, 9);
+
+fun set_tick(sprite, threshold) {
+    if (progress >= threshold) {
+        sprite.SetImage(tick_on);
+    } else {
+        sprite.SetImage(tick_off);
+    }
+}
+
+fun refresh() {
+    set_tick(t0, 0.1);
+    set_tick(t1, 0.2);
+    set_tick(t2, 0.3);
+    set_tick(t3, 0.4);
+    set_tick(t4, 0.5);
+    set_tick(t5, 0.6);
+    set_tick(t6, 0.7);
+    set_tick(t7, 0.8);
+    set_tick(t8, 0.9);
+    set_tick(t9, 0.999);
+}
+
+fun progress_callback(p) {
+    progress = p;
+}
+
+Plymouth.SetBootProgressFunction(progress_callback);
+Plymouth.SetRefreshFunction(refresh);
+refresh();

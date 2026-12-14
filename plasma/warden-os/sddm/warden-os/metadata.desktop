@@ -1,0 +1,10 @@
+[SddmGreeterTheme]
+Name=Warden OS
+Description=Warden OS login — sand, ember and the lattice
+Author=Warden
+License=MIT
+Type=sddm-theme
+Version=1.0
+MainScript=Main.qml
+ConfigFile=theme.conf
+Screenshot=preview.png

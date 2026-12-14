@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <!-- Warden mark: a hex lattice cell with a W cut through it.
+       Pure geometry, two strokes, so it survives being drawn at 16px. -->
+  <polygon points="32,4 57,18 57,46 32,60 7,46 7,18"
+           fill="#140a0c" stroke="#ff7a45" stroke-width="3.2" stroke-linejoin="round"/>
+  <path d="M19 21 L24 44 L32 29 L40 44 L45 21"
+        fill="none" stroke="#ff7a45" stroke-width="5.2"
+        stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

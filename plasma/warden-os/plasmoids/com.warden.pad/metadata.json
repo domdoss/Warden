@@ -1,0 +1,12 @@
+{
+  "KPackageStructure": "Plasma/Applet",
+  "KPlugin": {
+    "Id": "com.warden.pad",
+    "Name": "Warden Pad",
+    "Description": "The Warden d-pad: page step on the sides, focus navigation in the middle",
+    "Icon": "input-gamepad",
+    "Category": "Utilities",
+    "License": "MIT"
+  },
+  "X-Plasma-API-Minimum-Version": "6.0"
+}

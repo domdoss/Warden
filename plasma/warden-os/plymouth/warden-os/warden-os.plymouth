@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=Warden OS
+Description=Warden OS boot splash — sand, ember and the lattice
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/warden-os
+ScriptFile=/usr/share/plymouth/themes/warden-os/warden-os.script
