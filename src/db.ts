@@ -1301,8 +1301,17 @@ export function logTaskRun(log: TaskRunLog): void {
   );
 }
 
-/** Prune old task_run_logs, keeping at most `keep` rows per task. */
-export function pruneTaskRunLogs(keep = 100): number {
+/** Has this task logged any run (started/success/error/missed) at or after
+ *  `since`? The absence inventory uses this so an overdue task that actually
+ *  fired is not reported as missed. */
+export function hasTaskRunSince(taskId: string, since: string): boolean {
+  const row = db.prepare(
+    'SELECT COUNT(*) AS n FROM task_run_logs WHERE task_id = ? AND run_at >= ?',
+  ).get(taskId, since) as { n: number };
+  return (row?.n || 0) > 0;
+}
+
+/** Prune old task_run_logs, keeping at most `keep` rows per task. */export function pruneTaskRunLogs(keep = 100): number {
   const result = db.prepare(
     `
     DELETE FROM task_run_logs WHERE id NOT IN (
