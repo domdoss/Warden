@@ -455,3 +455,16 @@ registry.register({
     toolset: 'bbs',
     tier: 'public',
 });
+
+registry.register({
+    name: 'bbs_set_caller_group',
+    description: '{"what":"add a caller to (or remove a caller from) a BBS group, e.g. bc-ai","use_when":"a caller should join or leave the bc-ai members section","answer":"the caller\'s groups after the change","handle":"the caller handle","group":"the group name (e.g. bc-ai)","add":"true to add, false to remove"}',
+    schema: { type: 'object', properties: { handle: { type: 'string' }, group: { type: 'string' }, add: { type: 'boolean', description: '{"what":"true adds the group, false removes it","default":"true"}' } }, required: ['handle', 'group'] },
+    handler: async (args, context) => {
+        const data = await writeCallbackAsync('ipc', { type: 'bbs_caller_group', handle: args.handle, group: args.group, add: args.add !== false, userId: context.userId || '' });
+        if (!data || data.error) return `Group change failed: ${data?.error ?? 'no reply'}`;
+        return `${args.handle} groups now: ${(data.groups || []).join(', ') || '(none)'}.`;
+    },
+    toolset: 'bbs',
+    tier: 'public',
+});

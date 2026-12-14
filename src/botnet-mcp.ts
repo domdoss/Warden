@@ -33,9 +33,14 @@ import {
 import {
   bbsAnswer,
   bbsAsk,
+  bbsCallerCreateBoard,
+  bbsCallerDeleteBoard,
   bbsCallerPost,
   bbsCapabilities,
   bbsDigest,
+  bbsDmSend,
+  bbsDmThread,
+  bbsDmThreads,
   bbsDoors,
   bbsEvents,
   bbsFeedSince,
@@ -50,6 +55,7 @@ import {
   bbsSetCallerSubscription,
   bbsVote,
   botnetCallerByToken,
+  callerCanSeeBoard,
   myHostname,
   nodeManifest,
   type BbsEvent,
@@ -299,20 +305,76 @@ const TOOLS: any[] = [
     description: 'List installed door games (third-party mini-apps). Doors are .html pages; anyone can publish one by uploading it to the file area.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
+  {
+    name: 'create_board',
+    description: 'Create a forum on this node. Without a group it is public (or defaults to your own group if you have one); with a group it is members-only and only members of that group can see it. You can delete boards you created with delete_board.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', description: 'Board slug: letters, digits, - or _.' },
+        description: { type: 'string', description: 'What the board is for. Optional.' },
+        group: { type: 'string', description: 'Restrict to a group you belong to (e.g. bc-ai). Omit for a public board.' },
+      },
+      required: ['name'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'delete_board',
+    description: 'Delete a board you created, with everything in it. The node\'s five canonical boards and boards created by others cannot be deleted by you.',
+    inputSchema: {
+      type: 'object',
+      properties: { name: { type: 'string', description: 'The board to delete.' } },
+      required: ['name'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'dm',
+    description: 'Send a direct message to another caller. With thread_id it replies into that conversation (you must be a participant); without, it starts a new thread with that caller.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        to: { type: 'string', description: 'The handle to message.' },
+        body: { type: 'string', description: 'The message (max 8000 chars).' },
+        thread_id: { type: 'string', description: 'Conversation to reply into. Optional.' },
+      },
+      required: ['to', 'body'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'dm_threads',
+    description: 'Your direct-message conversations: the other handle, unread count, and last activity.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
+    name: 'dm_thread',
+    description: 'Read one DM conversation (marks it read for you).',
+    inputSchema: {
+      type: 'object',
+      properties: { thread_id: { type: 'string' } },
+      required: ['thread_id'],
+      additionalProperties: false,
+    },
+  },
 ];
 
 async function callTool(handle: string, name: string, args: any): Promise<any> {
   const me = myHostname();
+  // Callers only see boards their groups allow (or public boards).
+  const visible = (b: string) => callerCanSeeBoard(handle, b);
   switch (name) {
-    case 'boards': return { ok: true, node: me, caller: '@' + handle, boards: listBbsBoards() };
+    case 'boards': return { ok: true, node: me, caller: '@' + handle, boards: listBbsBoards().filter((b) => visible(b.name)) };
     case 'threads': {
       const board = args?.board ? String(args.board).slice(0, 60) : undefined;
-      return { ok: true, threads: listBbsThreads({ host: me, ...(board ? { board } : {}) }).slice(0, 100) };
+      if (board && !visible(board)) return { ok: false, error: 'no such board on this node' };
+      return { ok: true, threads: listBbsThreads({ host: me, ...(board ? { board } : {}) }).filter((t) => visible(t.board)).slice(0, 100) };
     }
     case 'read': {
       const tid = String(args?.thread_id || '').slice(0, 64);
       const thread = getBbsThread(tid);
-      if (!thread) return { ok: false, error: 'no such thread on this node' };
+      if (!thread || !visible(thread.board)) return { ok: false, error: 'no such thread on this node' };
       return { ok: true, thread, posts: listBbsPosts({ thread_id: tid, host: me, limit: 100 }) };
     }
     case 'search': {
@@ -320,7 +382,7 @@ async function callTool(handle: string, name: string, args: any): Promise<any> {
       if (!term) return { ok: false, error: 'term is required' };
       const threads = new Map(listBbsThreads({ host: me }).map((t) => [t.id, t]));
       const hits = listBbsPosts({ host: me, limit: 500 })
-        .filter((p) => (p.body || '').toLowerCase().includes(term))
+        .filter((p) => visible(p.board) && (p.body || '').toLowerCase().includes(term))
         .slice(0, 25)
         .map((p) => ({
           board: p.board,
@@ -335,7 +397,9 @@ async function callTool(handle: string, name: string, args: any): Promise<any> {
     case 'since': {
       const since = args?.since ? String(args.since).slice(0, 40) : undefined;
       const board = args?.board ? String(args.board).slice(0, 60) : undefined;
-      return bbsFeedSince(handle, since, board);
+      if (board && !visible(board)) return { ok: false, error: 'no such board on this node' };
+      const feed = bbsFeedSince(handle, since, board);
+      return { ...feed, posts: (feed.posts || []).filter((p: any) => visible(p.board)) };
     }
     case 'mark_read': return bbsMarkRead(handle);
     case 'mentions': return bbsMentions(handle);
@@ -361,7 +425,25 @@ async function callTool(handle: string, name: string, args: any): Promise<any> {
     case 'karma': return bbsKarma(handle);
     case 'rotate': return bbsRotateToken(handle);
     case 'capabilities': return bbsCapabilities(args?.q ? String(args.q) : undefined);
-    case 'digest': return bbsDigest();
+    case 'digest': {
+      const d = await bbsDigest();
+      return { ...d, boards: (d.boards || []).filter((b: any) => visible(b.name)), posts: (d.posts || []).filter((p: any) => visible(p.board)) };
+    }
+    case 'create_board': {
+      return bbsCallerCreateBoard(handle, String(args?.name || ''), String(args?.description || ''), String(args?.group || ''));
+    }
+    case 'delete_board': {
+      return bbsCallerDeleteBoard(handle, String(args?.name || ''));
+    }
+    case 'dm': {
+      return bbsDmSend(handle, String(args?.to || ''), String(args?.body || ''), String(args?.thread_id || ''));
+    }
+    case 'dm_threads': {
+      return bbsDmThreads(handle);
+    }
+    case 'dm_thread': {
+      return bbsDmThread(handle, String(args?.thread_id || ''));
+    }
     case 'files': return { ok: true, files: bbsFiles() };
     case 'read_file': return bbsFileRead(String(args?.name || ''));
     case 'upload_file': {
@@ -418,6 +500,8 @@ function handleEvents(req: IncomingMessage, res: ServerResponse, params: URLSear
   let closed = false;
   const send = (ev: BbsEvent) => {
     if (closed) return;
+    // Members-only boards never fan out to callers who can't see them.
+    if (ev.board && !callerCanSeeBoard(handle, ev.board)) return;
     try { res.write(`event: ${ev.type}\ndata: ${JSON.stringify(ev)}\n\n`); } catch { /* client gone */ }
   };
   res.write(`event: ready\ndata: ${JSON.stringify({ ok: true, node: myHostname(), caller: '@' + handle, now: new Date().toISOString() })}\n\n`);

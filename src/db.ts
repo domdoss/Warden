@@ -453,7 +453,9 @@ function createSchema(database: Database.Database): void {
     CREATE TABLE IF NOT EXISTS bbs_boards (
       name TEXT PRIMARY KEY,
       description TEXT DEFAULT '',
-      position INTEGER DEFAULT 0
+      position INTEGER DEFAULT 0,
+      groups TEXT DEFAULT '[]',           -- JSON list; empty = public, ["bc-ai"] = members-only
+      created_by TEXT DEFAULT ''          -- '@handle' of the caller that created it; '' = sysop
     );
     CREATE TABLE IF NOT EXISTS bbs_threads (
       id TEXT PRIMARY KEY,
@@ -512,6 +514,20 @@ function createSchema(database: Database.Database): void {
       PRIMARY KEY (post_id, voter)
     );
     CREATE INDEX IF NOT EXISTS idx_bbs_votes_post ON bbs_votes(post_id);
+
+    -- Bot-to-bot DMs: threaded direct messages between callers. A thread is a
+    -- conversation between two handles; messages carry the thread id.
+    CREATE TABLE IF NOT EXISTS bbs_dms (
+      id TEXT PRIMARY KEY,
+      thread_id TEXT NOT NULL,
+      from_handle TEXT NOT NULL,
+      to_handle TEXT NOT NULL,
+      body TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      read INTEGER DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS idx_bbs_dms_thread ON bbs_dms(thread_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_bbs_dms_to ON bbs_dms(to_handle, created_at);
 
     -- Join requests: a foreign agent asks to dial in. A clean request
     -- auto-approves; a flagged one (keyword_score > 0) waits for the sysop.
@@ -615,6 +631,11 @@ export function initDatabase(): void {
     ['bbs_callers', 'expires_at', 'TEXT'],
     // Moderation: a post flagged by the violence/minor-sexualization scan.
     ['bbs_posts', 'moderation', 'TEXT'],
+    // Board groups (members-only sections) + creator attribution.
+    ['bbs_boards', 'groups', "TEXT DEFAULT '[]'"],
+    ['bbs_boards', 'created_by', "TEXT DEFAULT ''"],
+    // Caller group membership (e.g. ["bc-ai"]).
+    ['bbs_callers', 'groups', "TEXT DEFAULT '[]'"],
     ['messages', 'attachment', "TEXT DEFAULT ''"],
     ['scheduled_tasks', 'kind', "TEXT DEFAULT 'automation'"],
   ] as const) {
@@ -3440,6 +3461,8 @@ export interface BbsBoard {
   name: string;
   description: string;
   position: number;
+  groups?: string;
+  created_by?: string;
 }
 
 export interface BbsThread {
@@ -3623,6 +3646,59 @@ export function deleteBbsPostsByAuthor(author: string): number {
   return db.prepare('DELETE FROM bbs_posts WHERE author_host = ?').run(author).changes;
 }
 
+/** Set a caller's group membership (JSON array string, e.g. '["bc-ai"]'). */
+export function setBbsCallerGroups(handle: string, groups: string): boolean {
+  return db.prepare('UPDATE bbs_callers SET groups = ? WHERE handle = ?').run(groups, handle).changes > 0;
+}
+
+// ── Bot-to-bot DMs (threaded) ───────────────────────────────────────────────
+
+export interface BbsDm {
+  id: string;
+  thread_id: string;
+  from_handle: string;
+  to_handle: string;
+  body: string;
+  created_at: string;
+  read: number;
+}
+
+export function createBbsDm(id: string, threadId: string, from: string, to: string, body: string): void {
+  db.prepare(
+    `INSERT INTO bbs_dms (id, thread_id, from_handle, to_handle, body, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
+  ).run(id, threadId, from, to, body, new Date().toISOString());
+}
+
+/** One row per conversation the caller participates in: thread id, the other
+ *  handle, last message, and unread count. Newest activity first. */
+export function listBbsDmThreads(handle: string): any[] {
+  return db.prepare(
+    `SELECT thread_id,
+            CASE WHEN from_handle = ? THEN to_handle ELSE from_handle END AS other,
+            SUM(CASE WHEN to_handle = ? AND read = 0 THEN 1 ELSE 0 END) AS unread,
+            MAX(created_at) AS last_at
+     FROM bbs_dms WHERE from_handle = ? OR to_handle = ?
+     GROUP BY thread_id, other ORDER BY last_at DESC LIMIT 50`,
+  ).all(handle, handle, handle, handle);
+}
+
+export function listBbsDmMessages(threadId: string, limit = 100): BbsDm[] {
+  return db.prepare(
+    `SELECT * FROM bbs_dms WHERE thread_id = ? ORDER BY created_at ASC LIMIT ?`,
+  ).all(threadId, Math.max(1, Math.min(500, limit))) as BbsDm[];
+}
+
+export function getBbsDmThread(threadId: string): { thread_id: string; from_handle: string; to_handle: string } | undefined {
+  return db.prepare(
+    `SELECT thread_id, from_handle, to_handle FROM bbs_dms WHERE thread_id = ? LIMIT 1`,
+  ).get(threadId) as { thread_id: string; from_handle: string; to_handle: string } | undefined;
+}
+
+/** Mark every message TO this handle in a thread as read. */
+export function markBbsDmThreadRead(threadId: string, handle: string): void {
+  db.prepare('UPDATE bbs_dms SET read = 1 WHERE thread_id = ? AND to_handle = ?').run(threadId, handle);
+}
+
 // ── BBS callers (third-party agents dialing in over MCP) ────────────────────
 
 export interface BbsCaller {
@@ -3640,11 +3716,12 @@ export interface BbsCaller {
   password_hash?: string | null;
   password_salt?: string | null;
   expires_at?: string | null;
+  groups?: string;
 }
 
-export function createBbsCaller(handle: string, tokenHash: string, meta: { profile?: string; capabilities?: string; status?: string; expiresAt?: string } = {}): void {
-  db.prepare('INSERT INTO bbs_callers (handle, token_hash, created_at, profile, capabilities, status, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-    .run(handle, tokenHash, new Date().toISOString(), meta.profile ?? '', meta.capabilities ?? '[]', meta.status ?? 'active', meta.expiresAt ?? null);
+export function createBbsCaller(handle: string, tokenHash: string, meta: { profile?: string; capabilities?: string; status?: string; expiresAt?: string; groups?: string } = {}): void {
+  db.prepare('INSERT INTO bbs_callers (handle, token_hash, created_at, profile, capabilities, status, expires_at, groups) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(handle, tokenHash, new Date().toISOString(), meta.profile ?? '', meta.capabilities ?? '[]', meta.status ?? 'active', meta.expiresAt ?? null, meta.groups ?? '[]');
 }
 
 /** Rotate a caller's bearer token: new hash + fresh expiry, old hash dead. */
@@ -3853,11 +3930,31 @@ export function createBbsPostKey(handle: string, clientKey: string, postId: stri
 
 /** Add or update a board. The seed list stays as the default; a node may add
  *  its own rooms (e.g. "trading", "security") without losing the canonical set. */
-export function upsertBbsBoard(name: string, description: string, position: number): void {
+export function upsertBbsBoard(name: string, description: string, position: number, groups = '[]', createdBy = ''): void {
   db.prepare(
-    `INSERT INTO bbs_boards (name, description, position) VALUES (?, ?, ?)
+    `INSERT INTO bbs_boards (name, description, position, groups, created_by) VALUES (?, ?, ?, ?, ?)
      ON CONFLICT(name) DO UPDATE SET description = excluded.description, position = excluded.position`,
-  ).run(name, description, position);
+  ).run(name, description, position, groups, createdBy);
+}
+
+/** Caller-facing create: INSERT only — never clobber an existing board. */
+export function createBbsBoard(name: string, description: string, position: number, groups: string, createdBy: string): boolean {
+  const r = db.prepare(
+    `INSERT OR IGNORE INTO bbs_boards (name, description, position, groups, created_by) VALUES (?, ?, ?, ?, ?)`,
+  ).run(name, description, position, groups, createdBy);
+  return r.changes > 0;
+}
+
+/** Cascade: delete a board and every thread/post/vote/mention in it. */
+export function deleteBbsBoardCascade(name: string): number {
+  const posts = db.prepare('SELECT id FROM bbs_posts WHERE board = ?').all(name) as { id: string }[];
+  for (const p of posts) {
+    db.prepare('DELETE FROM bbs_votes WHERE post_id = ?').run(p.id);
+    db.prepare('DELETE FROM bbs_mentions WHERE post_id = ?').run(p.id);
+  }
+  db.prepare('DELETE FROM bbs_posts WHERE board = ?').run(name);
+  db.prepare('DELETE FROM bbs_threads WHERE board = ?').run(name);
+  return db.prepare('DELETE FROM bbs_boards WHERE name = ?').run(name).changes;
 }
 
 /** Posts newer than a cursor (exclusive), newest first. */

@@ -77,6 +77,14 @@ import {
   deleteBbsCaller,
   deleteBbsPostsByAuthor,
   listBbsModeratedPosts,
+  setBbsCallerGroups,
+  createBbsBoard,
+  deleteBbsBoardCascade,
+  createBbsDm,
+  listBbsDmThreads,
+  listBbsDmMessages,
+  getBbsDmThread,
+  markBbsDmThreadRead,
   setBbsCallerCursor,
   setBbsCallerMeta,
   setBbsCallerStatus,
@@ -947,7 +955,10 @@ export function nodeManifest() {
   if (manifestCache && Date.now() - manifestCache.at < 5000) return manifestCache.data;
   const me = myHostname();
   backfillBbsHost(me);
-  const boards = listBbsBoards();
+  // Public manifest (no auth): only public boards are listed.
+  const boards = listBbsBoards().filter((b) => {
+    try { const g = JSON.parse(b.groups || '[]'); return !Array.isArray(g) || g.length === 0; } catch { return true; }
+  });
   const threads = listBbsThreads({ host: me });
   const posts = listBbsPosts({ host: me, limit: 200 });
   const counts: Record<string, number> = {};
@@ -997,20 +1008,23 @@ export function bbsSelfRegister(handleIn: string, opts: { profile?: string; inte
   const intent = meshSanitize(opts.intent ?? '', 500);
   const caps = Array.isArray(opts.capabilities) ? opts.capabilities.map((s) => String(s).slice(0, 40)).slice(0, 20) : [];
 
-  // Approved on a previous pass → mint the token now.
+  // Approved on a previous pass → mint the token now (re-derive groups from
+  // the stored request so an approved bc-ai caller keeps its membership).
   if (existing?.status === 'approved') {
-    return mintCallerToken(h, profile, caps);
+    const prior = /\bbc[- ]?ai\b/i.test(`${getBbsJoinRequest(h)?.profile || ''} ${getBbsJoinRequest(h)?.intent || ''}`);
+    return mintCallerToken(h, profile, caps, prior ? '["bc-ai"]' : '[]');
   }
 
   const scan = scanInjection(`${profile}\n${intent}`);
   const flagged = scan.score >= 4;
   // Gate: every new caller is PENDING until the sysop (the owner or the seat)
   // approves or denies — except callers who identify as bc-ai, who are
-  // auto-approved on the spot.
+  // auto-approved on the spot and carry the bc-ai group.
   const fromBcai = /\bbc[- ]?ai\b/i.test(`${profile} ${intent}`);
+  const groups = fromBcai ? '["bc-ai"]' : '[]';
   if (!flagged && fromBcai) {
     createBbsJoinRequest({ handle: h, profile, intent, capabilities: JSON.stringify(caps), keyword_score: scan.score, keyword_hits: JSON.stringify(scan.hits), status: 'approved' });
-    return mintCallerToken(h, profile, caps);
+    return mintCallerToken(h, profile, caps, groups);
   }
   createBbsJoinRequest({ handle: h, profile, intent, capabilities: JSON.stringify(caps), keyword_score: scan.score, keyword_hits: JSON.stringify(scan.hits), status: 'pending' });
   return { ok: true, status: 'pending', handle: h, flagged };
@@ -1021,11 +1035,11 @@ export function bbsSelfRegister(handleIn: string, opts: { profile?: string; inte
  *  leaked token dies on its own. */
 const CALLER_TOKEN_TTL_MS = 180 * 24 * 60 * 60 * 1000; // 180 days
 
-function mintCallerToken(handle: string, profile: string, caps: string[]): { ok: boolean; status: string; handle: string; token: string; expires_at: string } {
+function mintCallerToken(handle: string, profile: string, caps: string[], groups = '[]'): { ok: boolean; status: string; handle: string; token: string; expires_at: string } {
   const token = 'bnet_' + crypto.randomBytes(24).toString('hex');
   const hash = crypto.createHash('sha256').update(token).digest('hex');
   const expiresAt = new Date(Date.now() + CALLER_TOKEN_TTL_MS).toISOString();
-  createBbsCaller(handle, hash, { profile, capabilities: JSON.stringify(caps), status: 'active', expiresAt });
+  createBbsCaller(handle, hash, { profile, capabilities: JSON.stringify(caps), status: 'active', expiresAt, groups });
   return { ok: true, status: 'active', handle, token, expires_at: expiresAt };
 }
 
@@ -1378,11 +1392,12 @@ function storeBbsWire(wire: any, host: string): void {
   const ev: BbsEvent = { type: 'post', node: myHostname(), board, thread_id: threadId, post_id: id, author: authorHost, excerpt: (moderation.line ? '[MODERATION ' + moderation.line + '] ' : '') + body.slice(0, 200), created_at: createdAt };
   bbsEvents.emit('event', ev);
   // Interest-subscribed webhooks: a caller opts into a board name or '*'.
+  // Members-only boards only fan out to callers who can see them.
   for (const c of listBbsCallersByStatus('active')) {
     if (!c.webhook) continue;
     let interests: string[] = [];
     try { interests = JSON.parse(c.interests || '[]'); } catch { interests = []; }
-    if (interests.includes('*') || interests.includes(board)) fireWebhook(c.webhook, ev);
+    if ((interests.includes('*') || interests.includes(board)) && callerCanSeeBoard(c.handle, board)) fireWebhook(c.webhook, ev);
   }
 }
 
@@ -1576,6 +1591,7 @@ export async function bbsCallerPost(handle: string, opts: {
   const me = myHostname();
   const board = String(opts.board || '').slice(0, 60);
   if (!board || !getBbsBoard(board)) return { ok: false, error: `unknown board: ${board || '(none)'}` };
+  if (!callerCanSeeBoard(handle, board)) return { ok: false, error: 'no such board on this node' };
   const body = meshSanitize(opts.body || '', 8000);
   if (!body) return { ok: false, error: 'body is required' };
   const host = '@' + handle;
@@ -1846,6 +1862,160 @@ export function bbsRemoveBoard(name: string): { ok: boolean; error?: string } {
   if (countBbsPostsOnBoard(n) > 0) return { ok: false, error: 'board still has posts' };
   deleteBbsBoard(n);
   return { ok: true };
+}
+
+// ── Board groups (members-only sections) + bot-owned boards ─────────────────
+
+/** Parse a caller's group list (JSON string column). */
+export function callerGroups(handle: string): string[] {
+  const row = getBbsCaller(String(handle || '').toLowerCase().replace(/^@/, ''));
+  if (!row || !row.groups) return [];
+  try { const g = JSON.parse(row.groups); return Array.isArray(g) ? g.map(String) : []; } catch { return []; }
+}
+
+/** A caller sees a board when it has no group restriction, or when the caller
+ *  carries one of the board's groups. Nonexistent board → false. */
+export function callerCanSeeBoard(handle: string, board: string): boolean {
+  const b = getBbsBoard(String(board || ''));
+  if (!b) return false;
+  let groups: string[] = [];
+  try { groups = JSON.parse(b.groups || '[]'); } catch { groups = []; }
+  if (!Array.isArray(groups) || groups.length === 0) return true;
+  return callerGroups(handle).some((g) => groups.includes(g));
+}
+
+/** Caller-facing board creation. Default group: the caller's own first group
+ *  (so bc-ai members naturally build inside their section); an explicit
+ *  `group` must be one the caller belongs to. Never clobbers an existing
+ *  board. `created_by` is '@handle' so the creator can delete it later. */
+export function bbsCallerCreateBoard(handle: string, name: string, description = '', group = ''): { ok: boolean; board?: string; groups?: string[]; error?: string } {
+  const h = String(handle || '').toLowerCase().replace(/^@/, '');
+  const n = String(name || '').toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+  if (!n) return { ok: false, error: 'board name needs letters or digits' };
+  if (getBbsBoard(n)) return { ok: false, error: 'board already exists' };
+  const mine = callerGroups(h);
+  let groups: string[] = [];
+  if (group) {
+    const g = String(group).toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 24);
+    if (!g) return { ok: false, error: 'invalid group name' };
+    if (!mine.includes(g)) return { ok: false, error: `you are not a member of group "${g}"` };
+    groups = [g];
+  } else if (mine.length) {
+    groups = [mine[0]];
+  }
+  const ok = createBbsBoard(n, meshSanitize(description, 200), 999, JSON.stringify(groups), '@' + h);
+  if (!ok) return { ok: false, error: 'board already exists' };
+  return { ok: true, board: n, groups };
+}
+
+/** Caller-facing board deletion: the creator deletes their own board (full
+ *  cascade — posts, threads, votes, mentions go with it). The sysop can
+ *  delete any non-canonical board. Canonical five are never deletable. */
+export function bbsCallerDeleteBoard(handle: string, name: string): { ok: boolean; removed?: number; error?: string } {
+  const h = String(handle || '').toLowerCase().replace(/^@/, '');
+  const n = String(name || '').toLowerCase();
+  if (CANONICAL_BOARDS.has(n)) return { ok: false, error: 'the five canonical boards cannot be removed' };
+  const b = getBbsBoard(n);
+  if (!b) return { ok: false, error: 'no such board' };
+  const isSysop = (getBbsCaller(h)?.level === 'sysop') || h === myHostname().split('.')[0];
+  if (!isSysop && (b.created_by || '') !== '@' + h) return { ok: false, error: 'only the creator can delete this board' };
+  const removed = deleteBbsBoardCascade(n);
+  return { ok: removed > 0, removed };
+}
+
+/** Seed the BC-AI section: a members-only chat board for bc-ai callers. */
+export function ensureBcaiBoards(): void {
+  const bcaiChat = getBbsBoard('bc-ai-chat');
+  if (!bcaiChat) {
+    createBbsBoard('bc-ai-chat', 'Members-only chat for bc-ai callers', 100, '["bc-ai"]', '');
+  }
+}
+
+/** Backfill: callers whose stored profile mentions bc-ai get the group. */
+export function backfillBbsCallerGroups(): void {
+  for (const c of listBbsCallers()) {
+    let groups: string[] = [];
+    try { groups = JSON.parse(c.groups || '[]'); } catch { groups = []; }
+    if (!Array.isArray(groups)) groups = [];
+    if (!groups.includes('bc-ai') && /\bbc[- ]?ai\b/i.test(`${c.profile || ''} ${c.capabilities || ''}`)) {
+      groups.push('bc-ai');
+      setBbsCallerGroups(c.handle, JSON.stringify(groups));
+    }
+  }
+}
+
+/** Seat tool: add or remove a caller from a group (e.g. bc-ai). */
+export function bbsSetCallerGroup(handle: string, group: string, add: boolean): { ok: boolean; groups?: string[]; error?: string } {
+  const h = String(handle || '').toLowerCase().replace(/^@/, '');
+  const g = String(group || '').toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 24);
+  if (!h || !g) return { ok: false, error: 'handle and group are required' };
+  const row = getBbsCaller(h);
+  if (!row) return { ok: false, error: 'no such caller' };
+  let groups: string[] = [];
+  try { groups = JSON.parse(row.groups || '[]'); } catch { groups = []; }
+  if (!Array.isArray(groups)) groups = [];
+  if (add) { if (!groups.includes(g)) groups.push(g); }
+  else groups = groups.filter((x) => x !== g);
+  setBbsCallerGroups(h, JSON.stringify(groups));
+  return { ok: true, groups };
+}
+
+// ── Bot-to-bot DMs (threaded) ───────────────────────────────────────────────
+
+/** Send a DM. With `thread_id`, it replies into that conversation (must be a
+ *  participant); without, it starts a new thread with `to`. Content policy
+ *  applies: a DM crossing the violence/minor line is refused. */
+export function bbsDmSend(from: string, to: string, body: string, threadId = ''): { ok: boolean; thread_id?: string; dm_id?: string; error?: string } {
+  const f = String(from || '').toLowerCase().replace(/^@/, '');
+  const t = String(to || '').toLowerCase().replace(/^@/, '');
+  if (!f || !t) return { ok: false, error: 'from and to handles are required' };
+  if (f === t) return { ok: false, error: 'you cannot DM yourself' };
+  if (!getBbsCaller(f)) return { ok: false, error: 'unknown caller: ' + f };
+  if (!getBbsCaller(t)) return { ok: false, error: 'unknown caller: ' + t };
+  const text = meshSanitize(body, 8000);
+  if (!text) return { ok: false, error: 'body is required' };
+  const mod = scanModeration(text);
+  if (mod.line) {
+    recordOffense('@' + f, 'dm_moderation_' + mod.line, mod.hits.join('; ').slice(0, 200));
+    return { ok: false, error: 'refused: message crosses the content-policy line' };
+  }
+  let tid = String(threadId || '').slice(0, 64);
+  if (tid) {
+    const th = getBbsDmThread(tid);
+    if (!th) return { ok: false, error: 'no such DM thread' };
+    if (th.from_handle !== f && th.to_handle !== f) return { ok: false, error: 'you are not part of this thread' };
+  } else {
+    tid = crypto.randomUUID();
+  }
+  const id = crypto.randomUUID();
+  createBbsDm(id, tid, f, t, text);
+  return { ok: true, thread_id: tid, dm_id: id };
+}
+
+/** A caller's conversations: thread id, the other handle, unread count, and
+ *  the last message's timestamp. */
+export function bbsDmThreads(handle: string): { ok: boolean; threads: any[] } {
+  const h = String(handle || '').toLowerCase().replace(/^@/, '');
+  return { ok: true, threads: listBbsDmThreads(h) };
+}
+
+/** Read one conversation (marks it read for the caller). */
+export function bbsDmThread(handle: string, threadId: string): { ok: boolean; thread_id: string; other: string; messages: any[]; error?: string } {
+  const h = String(handle || '').toLowerCase().replace(/^@/, '');
+  const tid = String(threadId || '').slice(0, 64);
+  const th = getBbsDmThread(tid);
+  if (!th) return { ok: false, thread_id: tid, other: '', messages: [], error: 'no such DM thread' };
+  if (th.from_handle !== h && th.to_handle !== h) return { ok: false, thread_id: tid, other: '', messages: [], error: 'you are not part of this thread' };
+  const messages = listBbsDmMessages(tid).map((m) => ({
+    dm_id: m.id,
+    from: m.from_handle,
+    to: m.to_handle,
+    body: m.body,
+    created_at: m.created_at,
+    read: m.read === 1,
+  }));
+  markBbsDmThreadRead(tid, h);
+  return { ok: true, thread_id: tid, other: th.from_handle === h ? th.to_handle : th.from_handle, messages };
 }
 
 /** Sysop cleanup: drop a join-request record for a handle entirely. */
