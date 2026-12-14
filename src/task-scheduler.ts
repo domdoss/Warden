@@ -4,9 +4,11 @@ import path from 'path';
 
 import { ASSISTANT_NAME, SCHEDULER_POLL_INTERVAL, TIMEZONE, TRIGGER_PATTERN, WORKSPACE_ROOT } from './config.js';
 import {
+  getAllTasks,
   getDueTasks,
   getTaskById,
   getWorkTasks,
+  hasTaskRunSince,
   listCalendarEvents,
   logTaskRun,
   pruneTaskRunLogs,
@@ -448,6 +450,18 @@ async function runTask(
 ): Promise<void> {
   const startTime = Date.now();
   logger.info({ taskId: task.id }, 'Injecting scheduled task prompt into chat');
+  // Record the ATTEMPT. Without this row a run that never completes is
+  // indistinguishable from one that never started (an empty queue is not
+  // evidence of success). The result row below records the outcome.
+  logTaskRun({
+    task_id: task.id,
+    run_at: new Date(startTime).toISOString(),
+    duration_ms: 0,
+    status: 'started',
+    result: null,
+    error: null,
+  });
+  let failure: string | null = null;
 
   // Heartbeat tasks bake the group's HEARTBEAT.md instructions into the prompt
   // so the agent acts on them immediately — no file-read tool call needed.
@@ -516,6 +530,7 @@ async function runTask(
         idea: 'scheduled',
       });
     } catch (err) {
+      failure = `Automation chat message not stored: ${String((err as any)?.message ?? err)}`;
       logger.warn({ taskId: task.id, err }, 'Failed to store Automation chat message');
     }
     // Poke the message queue so the seat runs the instructions now.
@@ -540,6 +555,7 @@ async function runTask(
       });
       logger.info({ taskId: task.id }, 'Alarm fired directly into chat');
     } catch (err) {
+      failure = `Alarm chat message not stored: ${String((err as any)?.message ?? err)}`;
       logger.warn({ taskId: task.id, err }, 'Failed to store reminder chat message');
     }
     // No enqueueMessageCheck — the message is the notification, not a prompt
@@ -550,9 +566,9 @@ async function runTask(
     task_id: task.id,
     run_at: new Date().toISOString(),
     duration_ms: Date.now() - startTime,
-    status: 'success',
-    result: isAutomation ? 'Prompt injected into chat' : 'Alarm fired into chat',
-    error: null,
+    status: failure ? 'error' : 'success',
+    result: failure ? null : (isAutomation ? 'Prompt injected into chat' : 'Alarm fired into chat'),
+    error: failure,
   });
 
   const nextRun = computeNextRun(task);
@@ -606,6 +622,34 @@ export function startSchedulerLoop(deps: SchedulerDependencies): void {
   schedulerRunning = true;
   logger.info('Scheduler loop started');
 
+  // Absence inventory: a scheduled task that was supposed to fire and did not
+  // must be visible. An empty queue is not evidence of success. Runs after the
+  // due-task pass so a task that fires late is not reported as missed — the
+  // started row it writes satisfies hasTaskRunSince().
+  const MISSED_GRACE_MS = 15 * 60 * 1000;
+  const checkMissedRuns = (): void => {
+    try {
+      const now = Date.now();
+      for (const t of getAllTasks()) {
+        if (t.status !== 'active' || !t.next_run) continue;
+        const due = Date.parse(t.next_run);
+        if (!Number.isFinite(due) || due > now - MISSED_GRACE_MS) continue;
+        if (hasTaskRunSince(t.id, t.next_run)) continue; // it ran (or started)
+        logTaskRun({
+          task_id: t.id,
+          run_at: new Date().toISOString(),
+          duration_ms: 0,
+          status: 'missed',
+          result: null,
+          error: `expected to fire at ${t.next_run}`,
+        });
+        logger.warn({ taskId: t.id, nextRun: t.next_run }, 'Scheduled task missed its expected run');
+      }
+    } catch (err) {
+      logger.warn({ err }, 'missed-run inventory failed');
+    }
+  };
+
   const loop = async () => {
     try {
       // A heavy job (training loop, bug-fix loop, Alpha Stack analysis) holds
@@ -653,6 +697,8 @@ export function startSchedulerLoop(deps: SchedulerDependencies): void {
 
         void runTask(currentTask, deps);
       }
+
+      checkMissedRuns();
     } catch (err) {
       logger.error({ err }, 'Error in scheduler loop');
     }
