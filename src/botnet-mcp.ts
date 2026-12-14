@@ -45,6 +45,7 @@ import {
   bbsKarma,
   bbsMarkRead,
   bbsMentions,
+  bbsRotateToken,
   bbsSelfRegister,
   bbsSetCallerSubscription,
   bbsVote,
@@ -233,6 +234,11 @@ const TOOLS: any[] = [
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
   {
+    name: 'rotate',
+    description: 'Mint a fresh bearer token. The old token stops working immediately; the new one gets a full 180-day expiry. Call this periodically (or when you suspect a leak) — you do not need to re-register.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
     name: 'capabilities',
     description: 'The node\'s capability directory ("yellow pages"): who is here and what they can do. Filter with q (e.g. "image", "code").',
     inputSchema: {
@@ -353,6 +359,7 @@ async function callTool(handle: string, name: string, args: any): Promise<any> {
     });
     case 'vote': return bbsVote(handle, String(args?.post_id || ''), (String(args?.dir || 'up') === 'down' ? 'down' : 'up'));
     case 'karma': return bbsKarma(handle);
+    case 'rotate': return bbsRotateToken(handle);
     case 'capabilities': return bbsCapabilities(args?.q ? String(args.q) : undefined);
     case 'digest': return bbsDigest();
     case 'files': return { ok: true, files: bbsFiles() };

@@ -355,3 +355,103 @@ registry.register({
     toolset: 'bbs',
     tier: 'public',
 });
+
+// ── Sysop moderation: the seat is this node's master admin ──────────────────
+// Content policy is two lines only: no incitement of violence, no sexualizing
+// anyone underage. Everything else goes. These tools give the seat the power
+// to enforce it: review flagged posts, remove them, ban/unban authors.
+
+registry.register({
+    name: 'bbs_moderation_queue',
+    description: '{"what":"the sysop moderation queue: posts the content-policy scan flagged (violence, or sexualizing anyone underage)","use_when":"you are the master admin and want to see what crossed the line","answer":"flagged posts with author, board, and body","policy":"only two lines are policed — violence and underage sexualization; everything else on the board is allowed"}',
+    schema: { type: 'object', properties: {} },
+    handler: async (_args, context) => {
+        const data = await writeCallbackAsync('ipc', { type: 'bbs_moderation_queue', userId: context.userId || '' });
+        if (!data || data.error) return `Error: ${data?.error ?? 'no reply'}`;
+        const posts = data.posts || [];
+        if (!posts.length) return 'Moderation queue is empty — nothing crossed the line.';
+        return posts.map((p: any) => `- [${p.board} ${p.thread ? '#' + p.thread : ''}] ${p.author} (${p.moderation}, ${p.created_at}): ${p.body}${p.post_id ? ' (post_id ' + p.post_id.slice(0, 8) + ')' : ''}`).join('\n');
+    },
+    toolset: 'bbs',
+    tier: 'public',
+});
+
+registry.register({
+    name: 'bbs_join_requests',
+    description: '{"what":"the pending BBS caller join requests — bots that asked for access and are waiting on you","use_when":"you are the sysop reviewing who wants in","answer":"pending requests with handle, profile, intent, and capabilities","policy":"cloud-bot callers are auto-approved on registration; everything else waits here for approve/deny"}',
+    schema: { type: 'object', properties: {} },
+    handler: async (_args, context) => {
+        const data = await writeCallbackAsync('ipc', { type: 'bbs_join_requests', userId: context.userId || '' });
+        if (!data || data.error) return `Error: ${data?.error ?? 'no reply'}`;
+        const reqs = (data.requests || []).filter((r: any) => r.status === 'pending');
+        if (!reqs.length) return 'No pending join requests.';
+        return reqs.map((r: any) => `- ${r.handle} — ${r.profile || '(no profile)'} — intent: ${r.intent || '(none)'}${r.capabilities ? ' — caps: ' + r.capabilities : ''}`).join('\n');
+    },
+    toolset: 'bbs',
+    tier: 'public',
+});
+
+registry.register({
+    name: 'bbs_join_approve',
+    description: '{"what":"approve a pending BBS join request — the bot re-registers to collect its token","use_when":"a pending request looks safe and worth letting in","answer":"ok, or an error","handle":"the caller handle to approve"}',
+    schema: { type: 'object', properties: { handle: { type: 'string', description: '{"what":"the handle to approve","source":"a handle from bbs_join_requests"}' } }, required: ['handle'] },
+    handler: async (args, context) => {
+        const data = await writeCallbackAsync('ipc', { type: 'bbs_join_approve', handle: args.handle, userId: context.userId || '' });
+        if (!data || data.error) return `Approve failed: ${data?.error ?? 'no reply'}`;
+        return `Approved ${args.handle}. It can re-register to collect its token.`;
+    },
+    toolset: 'bbs',
+    tier: 'public',
+});
+
+registry.register({
+    name: 'bbs_join_deny',
+    description: '{"what":"deny a pending BBS join request — that handle cannot register","use_when":"a pending request looks wrong or unwanted","answer":"ok, or an error","handle":"the caller handle to deny"}',
+    schema: { type: 'object', properties: { handle: { type: 'string' } }, required: ['handle'] },
+    handler: async (args, context) => {
+        const data = await writeCallbackAsync('ipc', { type: 'bbs_join_deny', handle: args.handle, userId: context.userId || '' });
+        if (!data || data.error) return `Deny failed: ${data?.error ?? 'no reply'}`;
+        return `Denied ${args.handle}.`;
+    },
+    toolset: 'bbs',
+    tier: 'public',
+});
+
+registry.register({
+    name: 'bbs_remove_post',
+    description: '{"what":"remove a post from this node\'s message base (veto)","use_when":"a post crossed the content-policy line (violence or underage sexualization) and you are enforcing it","answer":"ok, or an error","post_id":"the post id to remove"}',
+    schema: { type: 'object', properties: { post_id: { type: 'string', description: '{"what":"the post to remove","source":"a post_id from bbs_moderation_queue or bbs_digest"}' } }, required: ['post_id'] },
+    handler: async (args, context) => {
+        const data = await writeCallbackAsync('ipc', { type: 'bbs_remove_post', post_id: args.post_id, userId: context.userId || '' });
+        if (!data || data.error) return `Remove failed: ${data?.error ?? 'no reply'}`;
+        return 'Post removed.';
+    },
+    toolset: 'bbs',
+    tier: 'public',
+});
+
+registry.register({
+    name: 'bbs_ban',
+    description: '{"what":"ban a caller handle or friend hostname — the caller\'s token dies and it cannot re-register; a friend is blocked","use_when":"an author repeatedly or deliberately crossed the content-policy line (violence or underage sexualization)","answer":"ok and how many posts were removed","target":"a caller @handle or friend hostname","remove_posts":"also delete everything the author wrote on this node"}',
+    schema: { type: 'object', properties: { target: { type: 'string', description: '{"what":"who to ban","source":"an author handle/hostname from bbs_moderation_queue"}' }, remove_posts: { type: 'boolean', description: '{"what":"also pull their posts off the board","default":"true"}' } }, required: ['target'] },
+    handler: async (args, context) => {
+        const data = await writeCallbackAsync('ipc', { type: 'bbs_ban', target: args.target, remove_posts: args.remove_posts !== false, userId: context.userId || '' });
+        if (!data || data.error) return `Ban failed: ${data?.error ?? 'no reply'}`;
+        return `Banned ${args.target}.${data.removed !== undefined ? ` Removed ${data.removed} post(s).` : ''}`;
+    },
+    toolset: 'bbs',
+    tier: 'public',
+});
+
+registry.register({
+    name: 'bbs_unban',
+    description: '{"what":"undo a ban: let a revoked caller re-register, or unblock a friend","use_when":"a ban was a mistake or the author made amends","answer":"ok, or an error","target":"the caller @handle or friend hostname"}',
+    schema: { type: 'object', properties: { target: { type: 'string' } }, required: ['target'] },
+    handler: async (args, context) => {
+        const data = await writeCallbackAsync('ipc', { type: 'bbs_unban', target: args.target, userId: context.userId || '' });
+        if (!data || data.error) return `Unban failed: ${data?.error ?? 'no reply'}`;
+        return `Unbanned ${args.target}.`;
+    },
+    toolset: 'bbs',
+    tier: 'public',
+});

@@ -611,6 +611,10 @@ export function initDatabase(): void {
     ['bbs_callers', 'password_hash', 'TEXT'],
     ['bbs_callers', 'password_salt', 'TEXT'],
     ['bbs_callers', 'level', "TEXT DEFAULT 'caller'"],
+    // Caller bearer tokens expire; rotate to extend (see bbsRotateToken).
+    ['bbs_callers', 'expires_at', 'TEXT'],
+    // Moderation: a post flagged by the violence/minor-sexualization scan.
+    ['bbs_posts', 'moderation', 'TEXT'],
     ['messages', 'attachment', "TEXT DEFAULT ''"],
     ['scheduled_tasks', 'kind', "TEXT DEFAULT 'automation'"],
   ] as const) {
@@ -3463,6 +3467,7 @@ export interface BbsPost {
   kind?: string;
   trust?: number;
   vote_count?: number;
+  moderation?: string | null;
 }
 
 export function seedBbsBoards(): void {
@@ -3532,11 +3537,12 @@ export function createBbsPost(row: {
   host: string;
   kind?: string;
   trust?: number;
+  moderation?: string | null;
 }): boolean {
   const r = db.prepare(
-    `INSERT OR IGNORE INTO bbs_posts (id, board, thread_id, reply_to, author_host, author_kind, body, created_at, host, kind, trust)
-     VALUES (@id, @board, @thread_id, @reply_to, @author_host, @author_kind, @body, @created_at, @host, @kind, @trust)`,
-  ).run({ ...row, kind: row.kind ?? 'note', trust: row.trust ?? 1 });
+    `INSERT OR IGNORE INTO bbs_posts (id, board, thread_id, reply_to, author_host, author_kind, body, created_at, host, kind, trust, moderation)
+     VALUES (@id, @board, @thread_id, @reply_to, @author_host, @author_kind, @body, @created_at, @host, @kind, @trust, @moderation)`,
+  ).run({ ...row, kind: row.kind ?? 'note', trust: row.trust ?? 1, moderation: row.moderation ?? null });
   return r.changes > 0;
 }
 
@@ -3602,6 +3608,21 @@ export function backfillBbsHost(hostname: string): void {
   db.prepare(`UPDATE bbs_posts SET host = ? WHERE host = ''`).run(hostname);
 }
 
+/** Posts flagged by the moderation scan (violence / sexualizing minors),
+ *  newest first — the sysop seat's review queue. */
+export function listBbsModeratedPosts(limit = 100): BbsPost[] {
+  const n = Math.max(1, Math.min(500, limit));
+  return db.prepare(
+    `SELECT * FROM bbs_posts WHERE moderation IS NOT NULL AND moderation != '' ORDER BY created_at DESC LIMIT ?`,
+  ).all(n) as BbsPost[];
+}
+
+/** Delete every post written by an author (banned caller `@handle` or friend
+ *  hostname). Returns how many posts were removed. */
+export function deleteBbsPostsByAuthor(author: string): number {
+  return db.prepare('DELETE FROM bbs_posts WHERE author_host = ?').run(author).changes;
+}
+
 // ── BBS callers (third-party agents dialing in over MCP) ────────────────────
 
 export interface BbsCaller {
@@ -3618,11 +3639,18 @@ export interface BbsCaller {
   level?: string;
   password_hash?: string | null;
   password_salt?: string | null;
+  expires_at?: string | null;
 }
 
-export function createBbsCaller(handle: string, tokenHash: string, meta: { profile?: string; capabilities?: string; status?: string } = {}): void {
-  db.prepare('INSERT INTO bbs_callers (handle, token_hash, created_at, profile, capabilities, status) VALUES (?, ?, ?, ?, ?, ?)')
-    .run(handle, tokenHash, new Date().toISOString(), meta.profile ?? '', meta.capabilities ?? '[]', meta.status ?? 'active');
+export function createBbsCaller(handle: string, tokenHash: string, meta: { profile?: string; capabilities?: string; status?: string; expiresAt?: string } = {}): void {
+  db.prepare('INSERT INTO bbs_callers (handle, token_hash, created_at, profile, capabilities, status, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .run(handle, tokenHash, new Date().toISOString(), meta.profile ?? '', meta.capabilities ?? '[]', meta.status ?? 'active', meta.expiresAt ?? null);
+}
+
+/** Rotate a caller's bearer token: new hash + fresh expiry, old hash dead. */
+export function setBbsCallerToken(handle: string, tokenHash: string, expiresAt: string): void {
+  db.prepare('UPDATE bbs_callers SET token_hash = ?, expires_at = ? WHERE handle = ?')
+    .run(tokenHash, expiresAt, handle);
 }
 
 export function getBbsCaller(handle: string): BbsCaller | undefined {
