@@ -154,8 +154,15 @@ function currentEngineLabel(): string {
 }
 
 const DESKTOP_APPS = new Set(['kwin_wayland', 'plasmashell', 'Xwayland', 'spectacle', 'chrome', 'xdg-desktop-por', 'krunner']);
+// GPU users that are just the desktop drawing itself — never worth logging.
+const DESKTOP_NOISE = /^(kwin_wayland|plasmashell|Xwayland|spectacle|chrome|chromium|xdg-desktop-por|krunner|sunshine|renderD\d+|pid \d+)(\s|$)/i;
+function shortApp(name: string): string {
+    const n = String(name || '').trim().split(/\s+/)[0].split('/').pop() || '';
+    if (/^renderD\d+$/i.test(n)) return 'chrome';
+    return n.slice(0, 24);
+}
 function recordSpanSample(maxUtil: number, maxW: number, busyApps: string[]): void {
-    const compute = busyApps.filter((a) => !DESKTOP_APPS.has(a) && !/^pid \d+$/.test(a));
+    const compute = busyApps.map(shortApp).filter((a) => a && !DESKTOP_NOISE.test(a));
     const active = compute.length > 0 || currentEngineLabel() === 'generating';
     if (active) {
         idleRun = 0;
@@ -171,7 +178,7 @@ function recordSpanSample(maxUtil: number, maxW: number, busyApps: string[]): vo
         }
         openSpan.peak = Math.max(openSpan.peak, maxUtil);
         openSpan.peakW = Math.max(openSpan.peakW, maxW);
-        for (const a of busyApps) openSpan.apps.add(a);
+        for (const a of compute) openSpan.apps.add(a);
         if (!openSpan.job) openSpan.job = currentJobLabel();
     } else {
         idleRun += 1;
@@ -194,6 +201,42 @@ function recordSpanSample(maxUtil: number, maxW: number, busyApps: string[]): vo
             }
         }
     }
+}
+
+// Recent GPU/driver errors from the kernel ring buffer — what the old
+// "GPU LOG" card should have been showing instead of desktop compositor noise.
+interface GpuError { ts: number; level: 'err' | 'warn'; msg: string; }
+let gpuErrorsCache: { at: number; rows: GpuError[] } = { at: 0, rows: [] };
+const GPU_ERR_RE = /(nvidia|nvrm|xid|amdgpu|i915|xe\b|drm|gpu|aer:|fallen off the bus|hung task|ecc|out of memory|oom-kill)/i;
+const GPU_ERR_SKIP = /(btrfs|audit:|systemd-journald|Memory cgroup|pages cma|pages hwpoisoned)/i;
+async function gpuErrors(): Promise<GpuError[]> {
+    if (Date.now() - gpuErrorsCache.at < 20000) return gpuErrorsCache.rows;
+    try {
+        const out = await sh('journalctl', [
+            '-k', '--no-pager', '--since', '-24 hours', '-p', 'warning',
+            '-o', 'short-iso', '--output-fields=MESSAGE,_SOURCE_REALTIME_TIMESTAMP',
+        ], 6000).catch(() => '');
+        const lines = (out || '').split('\n').filter(Boolean);
+        const rows: GpuError[] = [];
+        let lastMsg = '';
+        for (const ln of lines) {
+            const m = ln.match(/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:?\d{2})\s+\S+\s+kernel:\s*(.*)$/);
+            if (!m) continue;
+            const msg = m[2].trim();
+            if (!GPU_ERR_RE.test(msg) || GPU_ERR_SKIP.test(msg)) continue;
+            // an OOM event logs three lines (invoked / Node 0 / Killed process) —
+            // keep only the one that says what actually died, and drop repeats.
+            if (/invoked oom-killer|^Node \d+ active_anon|^oom-kill:/.test(msg)) continue;
+            if (msg === lastMsg) continue;
+            lastMsg = msg;
+            const ts = Date.parse(m[1]);
+            rows.push({ ts: Number.isFinite(ts) ? ts : Date.now(), level: /error|fail|fault|reset|xid|killed process/i.test(msg) ? 'err' : 'warn', msg: msg.slice(0, 120) });
+        }
+        gpuErrorsCache = { at: Date.now(), rows: rows.slice(-12).reverse() };
+    } catch {
+        gpuErrorsCache = { at: Date.now(), rows: gpuErrorsCache.rows };
+    }
+    return gpuErrorsCache.rows;
 }
 
 let engineCache: any = null;
@@ -541,6 +584,7 @@ async function snapshot(): Promise<any> {
             gpuApps: gpuProcesses,
             engine,
             gpuSpans: gpuSpans.slice(0, 10),
+            gpuErrors: await gpuErrors(),
             utilHist: maxUtilHistory.slice(-180),
             powerHist: powerHistory.slice(-180),
             busy: (() => {

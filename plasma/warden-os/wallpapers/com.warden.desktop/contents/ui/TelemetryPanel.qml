@@ -89,9 +89,11 @@ Item {
             }
         }
 
-        // recent GPU activity — logged, so a burst that already finished is
-        // still visible after the fact
+        // recent GPU / driver errors from the kernel journal. The old span
+        // list here just repeated the compositor every burst; this is what
+        // actually needs reading after the fact.
         Rectangle {
+            id: gpuCard
             Layout.fillWidth: true
             Layout.preferredHeight: 92
             radius: 10
@@ -99,51 +101,53 @@ Item {
             border.width: 1
             border.color: tp.border
 
+            readonly property var errs: (tp.tel.host && tp.tel.host.gpuErrors) ? tp.tel.host.gpuErrors : []
+
             ColumnLayout {
                 anchors.fill: parent
                 anchors.margins: 9
                 spacing: 2
 
-                Text {
-                    text: "GPU LOG"
-                    color: tp.red
-                    font.family: "monospace"
-                    font.pixelSize: 12
-                    font.letterSpacing: 2
-                    font.bold: true
+                RowLayout {
+                    Layout.fillWidth: true
+                    Text {
+                        text: "GPU LOG"
+                        color: tp.red
+                        font.family: "monospace"
+                        font.pixelSize: 12
+                        font.letterSpacing: 2
+                        font.bold: true
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        text: gpuCard.errs.length ? gpuCard.errs.length + " in 24h" : "clean"
+                        color: gpuCard.errs.length ? tp.ember : tp.dim
+                        font.family: "monospace"
+                        font.pixelSize: 11
+                        horizontalAlignment: Text.AlignRight
+                    }
                 }
 
                 Repeater {
-                    model: (tp.tel.host && tp.tel.host.gpuSpans) ? tp.tel.host.gpuSpans.slice(0, 4) : []
+                    model: gpuCard.errs.slice(0, 4)
                     RowLayout {
                         Layout.fillWidth: true
-                        spacing: 10
+                        spacing: 8
                         Text {
                             Layout.preferredWidth: 54
-                            text: Qt.formatTime(new Date(modelData.start), "hh:mm:ss")
+                            text: Qt.formatTime(new Date(modelData.ts), "hh:mm:ss")
                             color: tp.dim
                             font.family: "monospace"
                             font.pixelSize: 12
                         }
-                        Text {
-                            Layout.preferredWidth: 44
-                            text: Math.max(1, Math.round((modelData.end - modelData.start) / 1000)) + "s"
-                            color: tp.text
-                            font.family: "monospace"
-                            font.pixelSize: 12
-                        }
-                        Text {
-                            Layout.preferredWidth: 54
-                            text: Math.round(modelData.peak) + "% · " + Math.round(modelData.peakW) + "W"
-                            color: tp.ember
-                            font.family: "monospace"
-                            font.pixelSize: 12
+                        Rectangle {
+                            width: 6; height: 6; radius: 3
+                            color: modelData.level === "err" ? tp.red : tp.ember
                         }
                         Text {
                             Layout.fillWidth: true
-                            text: (modelData.apps && modelData.apps.length ? modelData.apps.join(", ") : "—")
-                                + (modelData.job ? "   ·   " + modelData.job : (modelData.engine ? "   ·   " + modelData.engine : ""))
-                            color: tp.text
+                            text: modelData.msg
+                            color: modelData.level === "err" ? tp.text : tp.dim
                             font.family: "monospace"
                             font.pixelSize: 12
                             elide: Text.ElideRight
@@ -153,8 +157,8 @@ Item {
 
                 Text {
                     Layout.fillWidth: true
-                    visible: !(tp.tel.host && tp.tel.host.gpuSpans && tp.tel.host.gpuSpans.length)
-                    text: "nothing recorded yet"
+                    visible: gpuCard.errs.length === 0
+                    text: tp.tel.host ? "no gpu / driver errors in the last 24h" : "waiting for telemetry…"
                     color: tp.dim
                     font.family: "monospace"
                     font.pixelSize: 12
