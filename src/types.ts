@@ -127,7 +127,11 @@ export interface TaskRunLog {
   task_id: string;
   run_at: string;
   duration_ms: number;
-  status: 'success' | 'error';
+  // started  — the fire began (proves a run was attempted)
+  // success  — the fire did what it was supposed to do
+  // error    — the fire threw; `error` says why
+  // missed   — expected to fire and did not (absence inventory)
+  status: 'started' | 'success' | 'error' | 'missed';
   result: string | null;
   error: string | null;
 }
