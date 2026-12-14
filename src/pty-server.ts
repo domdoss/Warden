@@ -9,6 +9,9 @@
  * equivalent) as a command.
  */
 import { randomUUID } from 'node:crypto';
+import { createRequire } from 'node:module';
+
+const nativeRequire = createRequire(import.meta.url);
 import { logger } from './logger.js';
 
 /** True if the `node-pty` native binding is installed. Memoized. */
@@ -18,7 +21,7 @@ export function nodePtyIsAvailable(): boolean {
   if (_ptyChecked) return _ptyAvailable;
   _ptyChecked = true;
   try {
-    require('node-pty');
+    nativeRequire('node-pty');
     _ptyAvailable = true;
   } catch {
     _ptyAvailable = false;
@@ -47,7 +50,7 @@ export function spawnPty(opts?: { cols?: number; rows?: number; cwd?: string; co
 
   let pty: any;
   try {
-    pty = require('node-pty');
+    pty = nativeRequire('node-pty');
   } catch (err) {
     throw new Error('node-pty is not installed. Run `npm install` after adding it to package.json.');
   }
