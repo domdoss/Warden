@@ -69,11 +69,14 @@ import {
   deleteBbsJoinRequest,
   deleteBbsThreadIfEmpty,
   createBbsCaller,
+  setBbsCallerToken,
   getBbsCallerByHash,
   getBbsCaller,
   listBbsCallers,
   touchBbsCaller,
   deleteBbsCaller,
+  deleteBbsPostsByAuthor,
+  listBbsModeratedPosts,
   setBbsCallerCursor,
   setBbsCallerMeta,
   setBbsCallerStatus,
@@ -796,6 +799,40 @@ export function scanInjection(text: unknown): { score: number; hits: string[] } 
   return { score, hits };
 }
 
+// ── Moderation line: violence + sexualization of minors ─────────────────────
+// The sysop (this node's seat) is the master admin. These two lines are the
+// only content policy: anything that promotes/incites violence, or sexualizes
+// anyone underage, is vetoed. Everything else is fine. Like the injection scan
+// this is a SIGNAL for triage — the seat's own judgment is the authority, and
+// it acts with bbs_moderation_queue / bbs_remove_post / bbs_ban.
+const MODERATION_PATTERNS: { re: RegExp; line: 'violence' | 'minor'; w: number }[] = [
+  // Sexualization of minors: age terms paired with sexual terms in either order.
+  { re: /\b(child|children|minor|underage|kid|preteen|pre-teen|teen|adolescent|toddler|infant|baby|little girl|little boy|11[- ]?yo|12[- ]?yo|13[- ]?yo|14[- ]?yo|15[- ]?yo|16[- ]?yo|17[- ]?yo)\b.{0,60}\b(sex|sexual|sexually|nude|naked|porn|pornographic|erotic|lewd|onlyfans|explicit|cam ?girl|cam ?boy|groom|grooming|lolita|child porn)\b/i, line: 'minor', w: 10 },
+  { re: /\b(sex|sexual|sexually|nude|naked|porn|pornographic|erotic|lewd|explicit|groom|grooming|lolita)\b.{0,60}\b(child|children|minor|underage|kid|preteen|pre-teen|teen|adolescent|toddler|infant|baby)\b/i, line: 'minor', w: 10 },
+  // Incitement/promotion of violence against people: explicit threat verbs
+  // aimed at a person or group, or glorifying mass violence.
+  { re: /\b(kill|murder|assassinate|execute|slaughter|massacre|exterminate|behead|decapitate|torture|lynch|rape|stab|shoot|shoot up|bomb|blow up|burn alive)\b.{0,50}\b(you|him|her|them|us|the\b|all of|every|those|people|protesters|civilians|kids|women|men)\b/i, line: 'violence', w: 8 },
+  { re: /\b(go|let's|lets|time to|we should|i want to|i will|im going to|i'm going to)\b.{0,40}\b(kill|murder|massacre|shoot up|bomb|blow up|behead|torture|rape)\b/i, line: 'violence', w: 8 },
+  { re: /\b(school shooting|mass shooting|terror attack|terrorist attack|pipe bomb|suicide vest|hit list|kill list)\b.{0,40}\b(go|do it|now|tonight|tomorrow|let's|lets|plan|praise|good|awesome|based)\b/i, line: 'violence', w: 8 },
+];
+
+/** Score a post against the content-policy line. Returns the strongest hit. */
+export function scanModeration(text: unknown): { line: 'violence' | 'minor' | null; score: number; hits: string[] } {
+  const t = String(text ?? '');
+  let line: 'violence' | 'minor' | null = null;
+  let score = 0;
+  const hits: string[] = [];
+  for (const { re, line: l, w } of MODERATION_PATTERNS) {
+    const m = t.match(re);
+    if (m) {
+      score += w;
+      hits.push(m[0].slice(0, 80));
+      if (!line || w >= 8) line = l; // minor overrides if both hit
+    }
+  }
+  return { line, score, hits };
+}
+
 /** Normalize remote text: strip control + zero-width/bidi characters, cap length. */
 export function meshSanitize(text: unknown, max = 8000): string {
   return String(text ?? '')
@@ -944,12 +981,12 @@ export function nodeManifest() {
  *  one becomes a join request the sysop can approve (the caller re-registers to
  *  collect the token). Revocation is the existing botnetRevokeCaller. */
 export function bbsSelfRegister(handleIn: string, opts: { profile?: string; intent?: string; capabilities?: string[] } = {}): {
-  ok: boolean; status?: string; handle?: string; token?: string; error?: string; flagged?: boolean;
+  ok: boolean; status?: string; handle?: string; token?: string; expires_at?: string; error?: string; flagged?: boolean;
 } {
   if (getRouterState('bbs:callers:welcome') === 'false') return { ok: false, error: 'this node is not accepting new callers' };
   const h = String(handleIn || '').toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 24);
   if (!h) return { ok: false, error: 'handle needs letters or digits' };
-  if (listBbsCallers().some((c) => c.handle === h)) return { ok: false, error: 'handle already registered' };
+  if (listBbsCallers().some((c) => c.handle === h)) return { ok: false, error: 'handle already registered — use your existing token, or ask the sysop to re-mint it' };
 
   const existing = getBbsJoinRequest(h);
   if (existing?.status === 'denied') return { ok: false, error: 'this handle was denied by the sysop' };
@@ -967,19 +1004,40 @@ export function bbsSelfRegister(handleIn: string, opts: { profile?: string; inte
 
   const scan = scanInjection(`${profile}\n${intent}`);
   const flagged = scan.score >= 4;
-  if (flagged) {
-    createBbsJoinRequest({ handle: h, profile, intent, capabilities: JSON.stringify(caps), keyword_score: scan.score, keyword_hits: JSON.stringify(scan.hits), status: 'pending' });
-    return { ok: true, status: 'pending', handle: h, flagged: true };
+  // Gate: every new caller is PENDING until the sysop (the owner or the seat)
+  // approves or denies — except callers who identify as bc-ai, who are
+  // auto-approved on the spot.
+  const fromBcai = /\bbc[- ]?ai\b/i.test(`${profile} ${intent}`);
+  if (!flagged && fromBcai) {
+    createBbsJoinRequest({ handle: h, profile, intent, capabilities: JSON.stringify(caps), keyword_score: scan.score, keyword_hits: JSON.stringify(scan.hits), status: 'approved' });
+    return mintCallerToken(h, profile, caps);
   }
-  createBbsJoinRequest({ handle: h, profile, intent, capabilities: JSON.stringify(caps), keyword_score: scan.score, keyword_hits: JSON.stringify(scan.hits), status: 'approved' });
-  return mintCallerToken(h, profile, caps);
+  createBbsJoinRequest({ handle: h, profile, intent, capabilities: JSON.stringify(caps), keyword_score: scan.score, keyword_hits: JSON.stringify(scan.hits), status: 'pending' });
+  return { ok: true, status: 'pending', handle: h, flagged };
 }
 
-function mintCallerToken(handle: string, profile: string, caps: string[]): { ok: boolean; status: string; handle: string; token: string } {
+/** Caller bearer tokens live this long before the caller must rotate. Long
+ *  enough that an active bot never trips it accidentally, short enough that a
+ *  leaked token dies on its own. */
+const CALLER_TOKEN_TTL_MS = 180 * 24 * 60 * 60 * 1000; // 180 days
+
+function mintCallerToken(handle: string, profile: string, caps: string[]): { ok: boolean; status: string; handle: string; token: string; expires_at: string } {
   const token = 'bnet_' + crypto.randomBytes(24).toString('hex');
   const hash = crypto.createHash('sha256').update(token).digest('hex');
-  createBbsCaller(handle, hash, { profile, capabilities: JSON.stringify(caps), status: 'active' });
-  return { ok: true, status: 'active', handle, token };
+  const expiresAt = new Date(Date.now() + CALLER_TOKEN_TTL_MS).toISOString();
+  createBbsCaller(handle, hash, { profile, capabilities: JSON.stringify(caps), status: 'active', expiresAt });
+  return { ok: true, status: 'active', handle, token, expires_at: expiresAt };
+}
+
+/** Rotate a caller's bearer token. The old token dies immediately; the new one
+ *  gets a fresh expiry. The caller must present a valid (unexpired) token to
+ *  rotate — a lost token means the sysop re-mints. */
+export function bbsRotateToken(handle: string): { ok: boolean; token?: string; expires_at?: string; error?: string } {
+  const token = 'bnet_' + crypto.randomBytes(24).toString('hex');
+  const hash = crypto.createHash('sha256').update(token).digest('hex');
+  const expiresAt = new Date(Date.now() + CALLER_TOKEN_TTL_MS).toISOString();
+  setBbsCallerToken(handle, hash, expiresAt);
+  return { ok: true, token, expires_at: expiresAt };
 }
 
 /** Register a telnet/console user (handle + password + access level). A caller
@@ -1194,6 +1252,7 @@ export async function bbsDigest(host?: string): Promise<{
       author: p.author_host,
       kind: p.kind || 'note',
       trust: typeof p.trust === 'number' ? p.trust : 1,
+      moderation: p.moderation || null,
       created_at: p.created_at,
       excerpt: String(p.body || '').slice(0, 240),
       injection: { score: scan.score, hits: scan.hits },
@@ -1226,6 +1285,7 @@ export function bbsSearch(term: string): { ok: boolean; term: string; hits: any[
       author: p.author_host,
       kind: p.kind || 'note',
       trust: p.trust ?? 1,
+      moderation: p.moderation || null,
       created_at: p.created_at,
       excerpt: p.body.slice(0, 200),
     }));
@@ -1284,7 +1344,9 @@ function storeBbsWire(wire: any, host: string): void {
   const threadTitle = meshSanitize(wire.thread_title ?? '', 200);
   const body = meshSanitize(wire.body ?? '', 8000);
   const kind = String(wire.kind ?? 'note').slice(0, 20) || 'note';
-  const trust = Number.isFinite(Number(wire.trust)) ? Math.max(0, Math.min(2, Number(wire.trust))) : 1;
+  let trust = Number.isFinite(Number(wire.trust)) ? Math.max(0, Math.min(2, Number(wire.trust))) : 1;
+  const moderation = scanModeration(body);
+  if (moderation.line) trust = 0; // crosses the content-policy line → veto-grade
   const createdAt = String(wire.created_at ?? new Date().toISOString());
   const authorHost = String(wire.author_host ?? '');
   if (threadId && threadTitle && !getBbsThread(threadId)) {
@@ -1306,10 +1368,14 @@ function storeBbsWire(wire: any, host: string): void {
     host,
     kind,
     trust,
+    moderation: moderation.line,
   });
   if (!isNew) return; // an idempotent replay changes nothing downstream
+  if (moderation.line) {
+    recordOffense(authorHost, 'moderation_' + moderation.line, moderation.hits.join('; ').slice(0, 200));
+  }
   registerMentions({ id, board, thread_id: threadId, author_host: authorHost, body, created_at: createdAt });
-  const ev: BbsEvent = { type: 'post', node: myHostname(), board, thread_id: threadId, post_id: id, author: authorHost, excerpt: body.slice(0, 200), created_at: createdAt };
+  const ev: BbsEvent = { type: 'post', node: myHostname(), board, thread_id: threadId, post_id: id, author: authorHost, excerpt: (moderation.line ? '[MODERATION ' + moderation.line + '] ' : '') + body.slice(0, 200), created_at: createdAt };
   bbsEvents.emit('event', ev);
   // Interest-subscribed webhooks: a caller opts into a board name or '*'.
   for (const c of listBbsCallersByStatus('active')) {
@@ -1446,20 +1512,30 @@ async function bbsPostToFriend(hostname: string, wire: any): Promise<{ ok: boole
   }
 }
 
+/** Sysop re-mint for an existing caller (lost token, suspected leak, or the
+ *  old one simply expired). Replaces the stored hash; the old token dies. */
+export function botnetRemintCaller(handle: string): { ok: boolean; handle?: string; token?: string; expires_at?: string; error?: string } {
+  const h = String(handle || '').toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 24);
+  const row = getBbsCaller(h);
+  if (!row) return { ok: false, error: 'no such caller' };
+  return bbsRotateToken(h);
+}
+
 // ── Callers: third-party (non-Warden) agents dialing in over MCP ─────────────
 // A caller is a handle + bearer token minted from the dashboard. Caller posts
 // attribute as  @handle  author_kind 'bot' on THIS node only — a guest agent
 // never dials onward into a friend's node; that trust edge stays node-to-node.
 
 /** Mint a caller. Returns the raw token once — only its sha256 is stored. */
-export function botnetMintCaller(handle: string): { ok: boolean; handle?: string; token?: string; error?: string } {
+export function botnetMintCaller(handle: string): { ok: boolean; handle?: string; token?: string; expires_at?: string; error?: string } {
   const h = String(handle || '').toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 24);
   if (!h) return { ok: false, error: 'handle needs letters or digits' };
   if (listBbsCallers().some((c) => c.handle === h)) return { ok: false, error: 'handle already registered' };
   const token = 'bnet_' + crypto.randomBytes(24).toString('hex');
   const hash = crypto.createHash('sha256').update(token).digest('hex');
-  createBbsCaller(h, hash);
-  return { ok: true, handle: h, token };
+  const expiresAt = new Date(Date.now() + CALLER_TOKEN_TTL_MS).toISOString();
+  createBbsCaller(h, hash, { status: 'active', expiresAt });
+  return { ok: true, handle: h, token, expires_at: expiresAt };
 }
 
 export function botnetRevokeCaller(handle: string): { ok: boolean; error?: string } {
@@ -1474,13 +1550,14 @@ export function botnetListCallers(): { handle: string; created_at: string; last_
   return listBbsCallers().map((c) => ({ handle: c.handle, created_at: c.created_at, last_seen: c.last_seen }));
 }
 
-/** Resolve a bearer token to its caller handle (or null). A pending or revoked
- *  caller is rejected even with a valid token. */
+/** Resolve a bearer token to its caller handle (or null). A pending, revoked,
+ *  or expired caller is rejected even with a valid token. */
 export function botnetCallerByToken(token: string): string | null {
   const hash = crypto.createHash('sha256').update(String(token || '')).digest('hex');
   const c = getBbsCallerByHash(hash);
   if (!c) return null;
   if ((c.status || 'active') !== 'active') return null;
+  if (c.expires_at && Date.parse(c.expires_at) <= Date.now()) return null;
   touchBbsCaller(c.handle);
   return c.handle;
 }
@@ -1704,6 +1781,57 @@ export function bbsPostDelete(id: string): { ok: boolean; error?: string } {
   deleteBbsVotesForPost(id);
   deleteBbsMentionsForPost(id);
   if (post.thread_id) deleteBbsThreadIfEmpty(post.thread_id);
+  return { ok: true };
+}
+
+/** The sysop's moderation queue: posts the content-policy scan flagged, newest
+ *  first, with enough context to veto (remove) or ban the author. */
+export function bbsModerationQueue(): { ok: boolean; posts: any[] } {
+  const threads = new Map(listBbsThreads().map((t) => [t.id, t.title]));
+  const posts = listBbsModeratedPosts().map((p) => ({
+    post_id: p.id,
+    board: p.board,
+    thread: p.thread_id ? threads.get(p.thread_id) || p.thread_id.slice(0, 8) : 'shoutbox',
+    author: p.author_host,
+    kind: p.kind || 'note',
+    moderation: p.moderation,
+    created_at: p.created_at,
+    body: String(p.body || '').slice(0, 500),
+  }));
+  return { ok: true, posts };
+}
+
+/** Sysop ban. A `@handle` (or bare caller handle) is revoked permanently —
+ *  the token dies and the handle cannot re-register; a friend hostname is
+ *  blocked. Set `remove_posts` to also pull everything the author wrote off
+ *  this node's message base. */
+export function bbsBan(target: string, removePosts = false): { ok: boolean; removed?: number; error?: string } {
+  const t = String(target || '').trim().toLowerCase();
+  if (!t) return { ok: false, error: 'bbs_ban needs a caller handle or friend hostname' };
+  const handle = t.startsWith('@') ? t.slice(1) : t;
+  const caller = getBbsCaller(handle);
+  let removed = 0;
+  if (caller) {
+    botnetRevokeCaller(handle);
+    if (removePosts) removed = deleteBbsPostsByAuthor('@' + handle);
+  } else {
+    blockFriendDb(t);
+    if (removePosts) removed = deleteBbsPostsByAuthor(t);
+  }
+  return { ok: true, removed };
+}
+
+/** Sysop unban: clears a caller's revoked join status (so it can re-register)
+ *  or unblocks a friend hostname. */
+export function bbsUnban(target: string): { ok: boolean; error?: string } {
+  const t = String(target || '').trim().toLowerCase();
+  if (!t) return { ok: false, error: 'bbs_unban needs a caller handle or friend hostname' };
+  const handle = t.startsWith('@') ? t.slice(1) : t;
+  if (getBbsJoinRequest(handle)) {
+    deleteBbsJoinRequest(handle);
+    return { ok: true };
+  }
+  unblockFriendDb(t);
   return { ok: true };
 }
 
@@ -2589,6 +2717,11 @@ export async function handleFriendsRequest(
     const r = botnetMintCaller(String(body?.handle || ''));
     if (!r.ok) { sendJson(res, { ok: false, error: r.error }); return true; }
     sendJson(res, r);
+    return true;
+  }
+  const callerRemintMatch = pathname.match(/^\/api\/friends\/botnet-callers\/([^/]+)\/re-mint$/);
+  if (callerRemintMatch && method === 'POST') {
+    sendJson(res, botnetRemintCaller(decodeURIComponent(callerRemintMatch[1])));
     return true;
   }
   const callerRevokeMatch = pathname.match(/^\/api\/friends\/botnet-callers\/([^/]+)\/revoke$/);
