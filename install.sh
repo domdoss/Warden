@@ -360,6 +360,26 @@ if [ -d "$INSTALL_DIR/trading" ]; then
         || echo "  ! could not write the alpha-stack model default (set it in the webapp UI)"
 fi
 
+# ── Tailscale (phone-app reachability) ───────────────────────────────
+# The mobile app reaches Warden over the tailnet HTTPS :443 endpoint. That
+# needs the desktop, ONCE, to: be logged in, let the desktop user manage
+# tailscale without sudo (operator), and expose Warden on :443 via
+# `tailscale serve`. Doing it here means a customer never types a sudo
+# tailscale command, and the shipped warden-tailscale self-heal keeps it live.
+if command -v tailscale >/dev/null; then
+    OPUSER="${SUDO_USER:-$USER}"
+    if tailscale status 2>&1 | grep -qi 'logged out'; then
+        echo "  Tailscale is logged out — starting login (visit the URL it prints):"
+        tailscale up 2>&1 | head -5 || true
+    fi
+    tailscale set --operator="$OPUSER" 2>/dev/null \
+        && echo "  Tailscale operator: $OPUSER" \
+        || echo "  ! could not set tailscale operator for $OPUSER"
+    tailscale serve --bg --https=443 http://127.0.0.1:3200 2>/dev/null \
+        && echo "  Tailscale serve: :443 -> 127.0.0.1:3200" \
+        || echo "  ! tailscale serve not set — after 'tailscale up': sudo tailscale serve --bg --https=443 http://127.0.0.1:3200"
+fi
+
 echo ""
 echo "  Done. Installed to $INSTALL_DIR"
 echo "  Dashboard: http://localhost:3200"
