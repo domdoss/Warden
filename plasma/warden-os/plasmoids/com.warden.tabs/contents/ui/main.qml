@@ -1,0 +1,101 @@
+import QtQuick
+import QtQuick.Window
+import QtQuick.Layouts
+import QtQuick.Effects
+import QtQuick.Controls as C
+import org.kde.kirigami as Kirigami
+import org.kde.plasma.plasmoid
+import org.kde.plasma.core as PlasmaCore
+import "js/warden.js" as W
+
+// Warden Tabs — one widget, one job: pick the page. Square tiles only, so the
+// bar reads like a taskbar; the name appears on hover and in the tooltip.
+PlasmoidItem {
+    id: root
+
+    readonly property string apiBase: "http://127.0.0.1:3200"
+    readonly property string screenName: (Screen && Screen.name) ? Screen.name : "display"
+
+    readonly property var order: [
+        "voice", "chat", "system", "agents", "bots", "memory",
+        "automations", "calendar", "projects", "console"
+    ]
+    readonly property var labels: ({
+        voice: "VOICE", chat: "CHAT", system: "SYSTEM", agents: "AGENTS", bots: "CLOUD BOTS",
+        memory: "MEMORY", automations: "AUTOMATIONS", calendar: "CALENDAR",
+        projects: "PROJECTS", console: "OPENCODE"
+    })
+    readonly property var icons: ({
+        voice: "audio-input-microphone", chat: "dialog-messages",
+        system: "preferences-system", agents: "system-users",
+        bots: "network-workgroup", memory: "drive-harddisk",
+        automations: "system-run", calendar: "x-office-calendar",
+        projects: "folder-documents", console: "utilities-terminal"
+    })
+
+    property string panelId: "chat"
+
+    preferredRepresentation: fullRepresentation
+    Plasmoid.backgroundHints: PlasmaCore.Types.NoBackground
+    implicitWidth: 300
+    implicitHeight: 40
+
+    readonly property int tile: Math.max(18, Math.min(30, height - 12))
+    readonly property int glyph: Math.round(tile * 0.6)
+
+    function setPanel(id) {
+        panelId = id;
+        W.post(apiBase, "/api/desktop/panel", { screen: screenName, panel: id }, function () {});
+    }
+
+    Timer {
+        interval: 1200; running: true; repeat: true; triggeredOnStart: true
+        onTriggered: W.get(apiBase, "/api/desktop/state", function (d) {
+            if (!d || !d.panels) return;
+            var p = d.panels[screenName];
+            if (p && order.indexOf(p) !== -1 && p !== panelId) panelId = p;
+        })
+    }
+
+    fullRepresentation: RowLayout {
+        spacing: 2
+
+        Repeater {
+            model: root.order
+
+            Rectangle {
+                Layout.alignment: Qt.AlignVCenter
+                // RowLayout sizes children from their implicit size, not width —
+                // without these the tiles collapsed to nothing in the panel.
+                implicitWidth: root.tile
+                implicitHeight: root.tile
+                Layout.preferredWidth: root.tile
+                Layout.preferredHeight: root.tile
+                radius: Math.max(3, Math.round(root.tile * 0.22))
+                color: modelData === root.panelId ? "#2a0d10" : "#120a0b"
+                border.width: 1
+                border.color: modelData === root.panelId ? "#ff2f3c" : "#2a0f13"
+
+                Kirigami.Icon {
+                    anchors.centerIn: parent
+                    width: root.glyph
+                    height: root.glyph
+                    source: root.icons[modelData] || "application-x-executable"
+                    layer.enabled: true
+                    layer.effect: MultiEffect {
+                        colorization: 1.0
+                        colorizationColor: modelData === root.panelId ? "#ff7a45" : "#8a5a5f"
+                    }
+                }
+
+                MouseArea { anchors.fill: parent; onClicked: root.setPanel(modelData) }
+                HoverHandler { id: tileHover }
+                C.ToolTip {
+                    visible: tileHover.hovered
+                    delay: 300
+                    text: root.labels[modelData] || modelData
+                }
+            }
+        }
+    }
+}

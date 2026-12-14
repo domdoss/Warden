@@ -1,0 +1,12 @@
+{
+  "KPackageStructure": "Plasma/Applet",
+  "KPlugin": {
+    "Id": "com.warden.dock",
+    "Name": "Warden Dock",
+    "Description": "Warden OS \u2014 compact control dock: tabs, per-tab actions, chat input",
+    "Icon": "utilities-terminal",
+    "Category": "Utilities",
+    "License": "MIT"
+  },
+  "X-Plasma-API-Minimum-Version": "6.0"
+}

@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>OpenCode</title>
+<link rel="stylesheet" href="xterm.css">
+<style>
+  html, body { margin: 0; height: 100%; background: #050304; overflow: hidden; }
+  #term { position: absolute; inset: 0; padding: 4px; }
+  ::-webkit-scrollbar { display: none; width: 0; height: 0; }
+  .xterm-viewport::-webkit-scrollbar { display: none; }
+</style>
+<script src="xterm.js"></script>
+</head>
+<body>
+<div id="term"></div>
+<script>
+  const term = new Terminal({
+    fontFamily: 'monospace',
+    fontSize: 12,
+    scrollback: 5000,
+    convertEol: false,
+    theme: {
+      background: '#050304',
+      foreground: '#f2e9ea',
+      cursor: '#ff2f3c',
+      selectionBackground: '#b3121a'
+    }
+  });
+  term.open(document.getElementById('term'));
+
+  const sock = new WebSocket('ws://127.0.0.1:3200/api/opencode/pty');
+  function send(msg) { try { if (sock.readyState === 1) sock.send(JSON.stringify(msg)); } catch (e) {} }
+  function b64(str) {
+    const bytes = new TextEncoder().encode(str);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin);
+  }
+  function resize() {
+    const cols = Math.max(20, Math.floor((window.innerWidth - 12) / 7.2));
+    const rows = Math.max(8, Math.floor((window.innerHeight - 12) / 15));
+    term.resize(cols, rows);
+    send({ type: 'resize', cols: cols, rows: rows });
+  }
+  sock.onopen = function () { resize(); };
+  sock.onmessage = function (ev) {
+    try {
+      const m = JSON.parse(ev.data);
+      if (m.type === 'output') {
+        const bin = atob(m.data);
+        const arr = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+        term.write(arr);
+        term.scrollToBottom();
+      }
+    } catch (e) {}
+  };
+  term.onData(function (d) { send({ type: 'input', data: b64(d) }); });
+  window.addEventListener('resize', resize);
+</script>
+</body>
+</html>

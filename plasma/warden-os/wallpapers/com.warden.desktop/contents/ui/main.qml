@@ -1,0 +1,618 @@
+import QtQuick
+import QtQuick.Window
+import QtQuick.Layouts
+import org.kde.plasma.plasmoid
+import org.kde.plasma.core as PlasmaCore
+import "components"
+import "js/warden.js" as W
+
+WallpaperItem {
+    id: root
+
+    readonly property string apiBase: "http://127.0.0.1:3200"
+    readonly property string screenName: (Screen && Screen.name) ? Screen.name : "display"
+
+    readonly property string red: "#ff2f3c"
+    readonly property string deepRed: "#b3121a"
+    readonly property string ember: "#ff7a45"
+    readonly property string ink: "#050304"
+    readonly property string card: "#0b0708"
+    readonly property string border: "#2a0f13"
+    readonly property string dim: "#8a5a5f"
+    readonly property string text: "#f2e9ea"
+
+    property string panelId: (root.configuration && root.configuration.Panel) ? root.configuration.Panel : "chat"
+
+    readonly property var order: [
+        "voice", "chat", "system", "agents", "bots", "memory",
+        "automations", "calendar", "projects", "console"
+    ]
+    readonly property var labels: ({
+        voice: "VOICE", chat: "CHAT", system: "SYSTEM", agents: "AGENTS", bots: "CLOUD BOTS", memory: "MEMORY",
+        automations: "AUTOMATIONS", calendar: "CALENDAR", projects: "PROJECTS", console: "OPENCODE"
+    })
+
+    property var sysData: ({})
+    property var tel: ({})
+    property var lastUser: ({})
+    property var status: ({})
+
+    function shortText(t, n) {
+        var s = String(t || "").replace(/\s+/g, " ").trim();
+        return s.length > n ? s.slice(0, n - 1) + "…" : s;
+    }
+
+    // the runner's current phase: what it is actually doing right now
+    function currentPhase() {
+        var p = (root.status && root.status.progress) ? root.status.progress : [];
+        if (!p.length) return null;
+        var last = p[p.length - 1];
+        if (!last || !last.ts || (Date.now() - last.ts) > 120000) return null;
+        return last;
+    }
+
+    function phaseLabel() {
+        var p = root.currentPhase();
+        if (!p) return "";
+        var ph = String(p.phase || "");
+        var lbl = root.shortText(String(p.label || "").replace(/^[^A-Za-z0-9]+\s*/, ""), 46);
+        if (!lbl) return ph;
+        if (ph === "tool") return "atlas · " + lbl;
+        if (ph === "status") return lbl;
+        return ph + " · " + lbl;
+    }
+
+    // which Warden actor asked for the turn: you, an automation, telegram, …
+    function turnSource() {
+        var u = root.lastUser || {};
+        var who = String(u.sender || "");
+        if (who === "dashboard") return "atlas · you";
+        if (who === "automation") return "automation · " + root.shortText(u.text, 40);
+        if (who.indexOf("tg:") === 0) return "atlas · telegram";
+        if (who === "Jarvis") return "jarvis";
+        if (who === "scheduler") return "automation";
+        return "atlas · thinking";
+    }
+    property var vitals: ({})
+
+    function cronHuman(c) {
+        if (!c) return "—";
+        var p = String(c).trim().split(/\s+/);
+        if (p.length < 5) return String(c);
+        var min = p[0], hr = p[1], dom = p[2], mon = p[3], dow = p[4];
+        function pad(x) { return x.length === 1 ? "0" + x : x; }
+        if (hr === "*" && dom === "*" && mon === "*" && dow === "*") {
+            if (min === "*") return "every minute";
+            if (min.indexOf("*/") === 0) return "every " + min.slice(2) + " min";
+            return "hourly at :" + pad(min);
+        }
+        if (min === "0" && hr.indexOf("*/") === 0) return "every " + hr.slice(2) + " h";
+        if (min !== "*" && hr !== "*" && dom === "*" && mon === "*" && dow === "*")
+            return "daily at " + pad(hr) + ":" + pad(min);
+        return "custom schedule";
+    }
+    function setPanel(id) {
+        panelId = id;
+        if (root.configuration) {
+            root.configuration.Panel = id;
+            root.configuration.writeConfig();
+        }
+        W.post(root.apiBase, "/api/desktop/panel", { screen: root.screenName, panel: id }, function () {});
+    }
+    function stepPanel(delta) {
+        var i = order.indexOf(panelId);
+        if (i < 0) i = 0;
+        setPanel(order[(i + delta + order.length) % order.length]);
+    }
+    function panelSource(id) {
+        if (id === "voice") return "VoicePanel.qml";
+        if (id === "chat") return "ChatPanel.qml";
+        if (id === "system") return "SystemPanel.qml";
+        if (id === "agents") return "AgentsPanel.qml";
+        if (id === "bots") return "CloudBotsPanel.qml";
+        if (id === "memory") return "MemoryPanel.qml";
+        if (id === "automations") return "AutomationsPanel.qml";
+        if (id === "calendar") return "CalendarPanel.qml";
+        if (id === "projects") return "ProjectPanel.qml";
+        if (id === "console") return "ConsolePanel.qml";
+        return "ListPanel.qml";
+    }
+
+    PlasmaCore.Action {
+        id: nextPanel
+        text: "Warden ▸ Next Panel"
+        icon.name: "go-next"
+        onTriggered: root.stepPanel(1)
+    }
+    PlasmaCore.Action {
+        id: prevPanel
+        text: "Warden ▸ Previous Panel"
+        icon.name: "go-previous"
+        onTriggered: root.stepPanel(-1)
+    }
+    contextualActions: [prevPanel, nextPanel]
+
+    Shortcut { sequence: "Meta+Alt+Right"; onActivated: root.stepPanel(1) }
+    Shortcut { sequence: "Meta+Alt+Left"; onActivated: root.stepPanel(-1) }
+
+    // ── background: black with a red bloom ───────────────────────────────────
+    Rectangle { anchors.fill: parent; color: "#040203" }
+    Canvas {
+        anchors.fill: parent
+        onPaint: {
+            var ctx = getContext("2d");
+            var g = ctx.createRadialGradient(width * 0.72, height * 0.18, 40, width * 0.72, height * 0.18, Math.max(width, height) * 0.9);
+            g.addColorStop(0, "rgba(179,18,26,0.16)");
+            g.addColorStop(0.45, "rgba(120,10,18,0.06)");
+            g.addColorStop(1, "rgba(0,0,0,0)");
+            ctx.fillStyle = g;
+            ctx.fillRect(0, 0, width, height);
+            var g2 = ctx.createRadialGradient(width * 0.1, height * 0.9, 20, width * 0.1, height * 0.9, Math.max(width, height) * 0.7);
+            g2.addColorStop(0, "rgba(255,122,69,0.07)");
+            g2.addColorStop(1, "rgba(0,0,0,0)");
+            ctx.fillStyle = g2;
+            ctx.fillRect(0, 0, width, height);
+        }
+    }
+    Repeater {
+        model: 46
+        Rectangle {
+            width: parent.width
+            height: 1
+            y: index * 22
+            color: "#1a0a0c"
+            opacity: 0.30
+        }
+    }
+    // faint lattice mark watermark
+    Image {
+        source: "assets/warden-mark.svg"
+        width: parent.height * 0.82
+        height: width
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.rightMargin: -width * 0.18
+        anchors.bottomMargin: -height * 0.10
+        opacity: 0.045
+        fillMode: Image.PreserveAspectFit
+    }
+
+    Timer {
+        interval: 2500
+        running: true
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: W.get(root.apiBase, "/api/telemetry", function (d) { if (d) root.tel = d; })
+    }
+    // Warden's own phase (thinking/responding/tool/…) — the source the status
+    // pill reads via root.status.progress. Without this poll it was always idle.
+    Timer {
+        interval: 2000
+        running: true
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: W.get(root.apiBase, "/api/status", function (d) { if (d) root.status = d; })
+    }
+    Timer {
+        interval: 30000
+        running: true
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: W.get(root.apiBase, "/api/heartbeat", function (d) { if (d) root.vitals = d; })
+    }
+    Timer {
+        interval: 200
+        running: true
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: W.get(root.apiBase, "/api/desktop/state", function (d) {
+            if (!d || !d.panels) return;
+            var p = d.panels[root.screenName];
+            if (p && p !== root.panelId && root.order.indexOf(p) !== -1) root.panelId = p;
+        })
+    }
+
+    ColumnLayout {
+        anchors.fill: parent
+        anchors.margins: 14
+        spacing: 8
+
+        // ── header ───────────────────────────────────────────────────────────
+        Item {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 80
+
+            RowLayout {
+                anchors.fill: parent
+                spacing: 16
+
+                Rectangle {
+                    width: 62
+                    height: 62
+                    radius: 12
+                    color: "#120a0b"
+                    border.width: 1
+                    border.color: root.deepRed
+                    Image {
+                        anchors.fill: parent
+                        anchors.margins: 2
+                        source: "assets/hero.png"
+                        fillMode: Image.PreserveAspectCrop
+                    }
+                }
+
+                RowLayout {
+                    spacing: 12
+                    Rectangle {
+                        width: 3
+                        Layout.preferredHeight: 56
+                        radius: 2
+                        color: root.red
+                        opacity: 0.9
+                    }
+                    ColumnLayout {
+                        spacing: 2
+                        Text {
+                            text: "WARDEN OS"
+                            color: root.text
+                            font.family: "monospace"
+                            font.pixelSize: 34
+                            font.bold: true
+                            font.letterSpacing: 8
+                        }
+                        Text {
+                            text: "AGENT CONTROL PLANE"
+                            color: root.deepRed
+                            font.family: "monospace"
+                            font.pixelSize: 13
+                            font.letterSpacing: 5
+                        }
+                        Rectangle {
+                            width: 150
+                            height: 2
+                            radius: 1
+                            gradient: Gradient {
+                                orientation: Gradient.Horizontal
+                                GradientStop { position: 0.0; color: root.red }
+                                GradientStop { position: 1.0; color: "transparent" }
+                            }
+                        }
+                    }
+                }
+
+                Rectangle { Layout.preferredWidth: 1; Layout.fillHeight: true; color: root.border }
+
+                RowLayout {
+                    spacing: 5
+                    Repeater {
+                        model: [
+                            { k: "CPU", v: (root.tel.host && root.tel.host.load ? root.tel.host.load[0].toFixed(2) : "–"), hot: false },
+                            { k: "MEM", v: (root.tel.host && root.tel.host.mem ? Math.round((root.tel.host.mem.used / root.tel.host.mem.total) * 100) + "%" : "–"), hot: false },
+                            { k: "BOTS", v: ((root.tel.bots ? root.tel.bots.length : 0) + ""), hot: false }
+                        ]
+                        Rectangle {
+                            height: 54
+                            width: chip.width + 20
+                            radius: 5
+                            color: "#0d0708"
+                            border.width: 1
+                            border.color: root.border
+                            RowLayout {
+                                id: chip
+                                anchors.centerIn: parent
+                                spacing: 6
+                                Text { text: modelData.k; color: root.dim; font.family: "monospace"; font.pixelSize: 13; font.letterSpacing: 2 }
+                                Text { text: modelData.v; color: modelData.hot ? root.red : root.ember; font.family: "monospace"; font.pixelSize: 18; font.bold: true }
+                            }
+                        }
+                    }
+                }
+
+                // ── Warden status: one glanceable pill, not a log dump ──────
+                Rectangle {
+                    id: statusPill
+                    height: 54
+                    width: 280
+                    radius: 9
+                    color: "#0d0708"
+                    border.width: 1
+                    border.color: pillBusy ? root.red : root.border
+
+                    readonly property var prog: {
+                        var p = (root.status && root.status.progress) ? root.status.progress : [];
+                        if (!p.length) return null;
+                        var last = p[p.length - 1];
+                        if (!last || !last.ts || (Date.now() - last.ts) > 120000) return null;
+                        return last;
+                    }
+                    readonly property bool pillBusy: prog !== null
+                    readonly property var hist: (root.tel.host && root.tel.host.utilHist)
+                        ? root.tel.host.utilHist : []
+                    readonly property var busyObj: prog ? prog : ({})
+                    readonly property var lastSpan: (root.tel.host && root.tel.host.gpuSpans && root.tel.host.gpuSpans.length)
+                        ? root.tel.host.gpuSpans[0] : null
+
+                    onHistChanged: spark.requestPaint()
+                    onPillBusyChanged: spark.requestPaint()
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 12
+                        anchors.rightMargin: 12
+                        spacing: 10
+
+                        Item {
+                            Layout.preferredWidth: 16
+                            Layout.preferredHeight: 16
+
+                            Rectangle {
+                                anchors.centerIn: parent
+                                width: 16; height: 16; radius: 8
+                                color: "#55ff3b45"
+                                visible: statusPill.pillBusy
+                                SequentialAnimation on opacity {
+                                    running: statusPill.pillBusy
+                                    loops: Animation.Infinite
+                                    NumberAnimation { from: 0.9; to: 0.15; duration: 900; easing.type: Easing.InOutQuad }
+                                    NumberAnimation { from: 0.15; to: 0.9; duration: 900; easing.type: Easing.InOutQuad }
+                                }
+                            }
+                            Rectangle {
+                                anchors.centerIn: parent
+                                width: 8; height: 8; radius: 4
+                                color: statusPill.pillBusy ? root.red : "#5a3d41"
+                            }
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 0
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: {
+                                    if (!statusPill.pillBusy) return "idle";
+                                    var ph = String(statusPill.prog.phase || "");
+                                    var lbl = root.shortText(String(statusPill.prog.label || "")
+                                        .replace(/^[^A-Za-z0-9]+\s*/, ""), 46);
+                                    if (["iris", "mercury", "vulkan", "sentry", "artemis", "council"].indexOf(ph) >= 0)
+                                        return ph + " · " + (lbl || "working");
+                                    if (ph === "tool") return "atlas · " + (lbl || "running a tool");
+                                    var u = root.lastUser || {};
+                                    var who = String(u.sender || "");
+                                    var actor = who === "dashboard" ? "you"
+                                        : who === "automation" ? "automation"
+                                        : who.indexOf("tg:") === 0 ? "telegram"
+                                        : (who || "atlas");
+                                    var task = root.shortText(u.text || "", 44);
+                                    var stage = ph === "responding" ? "responding"
+                                        : ph === "thinking" ? "thinking" : "";
+                                    var bits = [actor];
+                                    if (task) bits.push(task);
+                                    if (stage) bits.push(stage);
+                                    return bits.join(" · ");
+                                }
+                                color: root.text
+                                font.pixelSize: 16
+                                font.bold: statusPill.pillBusy
+                                elide: Text.ElideRight
+                            }
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: {
+                                    if (statusPill.pillBusy) {
+                                        var parts = [];
+                                        var e = root.tel.host && root.tel.host.engine ? root.tel.host.engine : {};
+                                        if (e.tok_s) parts.push(Math.round(e.tok_s) + " tok/s");
+                                        if (statusPill.prog.ts)
+                                            parts.push(Math.round((Date.now() - statusPill.prog.ts) / 1000) + "s");
+                                        return parts.join("   ·   ") || "working";
+                                    }
+                                    var s = statusPill.lastSpan;
+                                    if (s) {
+                                        var ago = Math.max(1, Math.round((Date.now() - s.end) / 60000));
+                                        return "last job " + Math.round((s.end - s.start) / 1000) + "s · "
+                                            + Math.round(s.peak) + "% · " + ago + "m ago";
+                                    }
+                                    return "everything quiet";
+                                }
+                                color: root.dim
+                                font.pixelSize: 11
+                                elide: Text.ElideRight
+                            }
+                        }
+
+                        Canvas {
+                            id: spark
+                            Layout.preferredWidth: 96
+                            Layout.preferredHeight: 28
+
+                            onPaint: {
+                                var ctx = getContext("2d");
+                                ctx.clearRect(0, 0, width, height);
+                                var h = statusPill.hist;
+                                if (!h || h.length < 2) return;
+                                var n = h.length;
+                                var step = width / 59;
+                                var x0 = width - (n - 1) * step;
+                                ctx.beginPath();
+                                for (var i = 0; i < n; i++) {
+                                    var v = Math.max(0, Math.min(100, h[i])) / 100;
+                                    var x = x0 + i * step;
+                                    var y = height - 2 - v * (height - 4);
+                                    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+                                }
+                                ctx.lineWidth = 1.6;
+                                ctx.lineJoin = "round";
+                                ctx.strokeStyle = statusPill.pillBusy ? "#ff3b45" : "#8a5a5f";
+                                ctx.stroke();
+                                ctx.lineTo(width, height);
+                                ctx.lineTo(x0, height);
+                                ctx.closePath();
+                                ctx.fillStyle = statusPill.pillBusy ? "rgba(255,59,69,0.16)" : "rgba(138,90,95,0.12)";
+                                ctx.fill();
+                            }
+                        }
+                    }
+                }
+
+                Item { Layout.fillWidth: true }
+
+                ColumnLayout {
+                    spacing: 0
+                    Text {
+                        id: clock
+                        text: "—"
+                        color: root.red
+                        font.family: "monospace"
+                        font.pixelSize: 34
+                        font.bold: true
+                        font.letterSpacing: 2
+                        horizontalAlignment: Text.AlignRight
+                    }
+                    Text {
+                        text: Qt.formatDate(new Date(), "ddd dd MMM").toUpperCase()
+                        color: root.dim
+                        font.family: "monospace"
+                        font.pixelSize: 13
+                        font.letterSpacing: 2
+                        horizontalAlignment: Text.AlignRight
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            Layout.fillWidth: true
+            height: 1
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0.0; color: root.red; }
+                GradientStop { position: 0.25; color: root.deepRed; }
+                GradientStop { position: 1.0; color: root.border; }
+            }
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 4
+            Repeater {
+                model: root.order
+                Rectangle {
+                    height: 37
+                    width: tabLabel.implicitWidth + 22
+                    radius: 4
+                    color: modelData === root.panelId ? root.red : "#0d0809"
+                    border.width: 1
+                    border.color: modelData === root.panelId ? root.red : root.border
+                    Text {
+                        id: tabLabel
+                        anchors.centerIn: parent
+                        text: root.labels[modelData] || modelData
+                        color: modelData === root.panelId ? "#0a0405" : root.dim
+                        font.family: "monospace"
+                        font.pixelSize: 15
+                        font.bold: modelData === root.panelId
+                    }
+                    Rectangle {
+                        anchors.bottom: parent.bottom
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: parent.width * 0.6
+                        height: 2
+                        radius: 1
+                        visible: modelData === root.panelId
+                        color: root.red
+                        opacity: 0.85
+                    }
+                }
+            }
+            Item { Layout.fillWidth: true }
+        }
+
+        // ── body ─────────────────────────────────────────────────────────────
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            spacing: 14
+
+            // center panel — bottom margin keeps the Console widget (which
+            // floats over the wallpaper) from covering page content.
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.bottomMargin: 140
+                radius: 12
+                color: root.card
+                border.width: 1
+                border.color: root.border
+
+                ColumnLayout {
+                    anchors.fill: parent
+                    anchors.margins: 10
+                    spacing: 6
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
+                        Rectangle { width: 4; height: 26; radius: 2; color: root.red }
+                        Text {
+                            text: (root.labels[root.panelId] || root.panelId).toUpperCase()
+                            color: root.text
+                            font.family: "monospace"
+                            font.pixelSize: 20
+                            font.bold: true
+                            font.letterSpacing: 4
+                        }
+                        Text {
+                            text: (root.order.indexOf(root.panelId) + 1) + " / " + root.order.length
+                            color: root.dim
+                            font.family: "monospace"
+                            font.pixelSize: 15
+                        }
+                        Item { Layout.fillWidth: true }
+                        Text { text: "● LIVE"; color: root.red; font.family: "monospace"; font.pixelSize: 14; font.letterSpacing: 2 }
+                    }
+
+                    Loader {
+                        id: loader
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        source: root.panelSource(root.panelId)
+                        onLoaded: {
+                            if (item) {
+                                item.apiBase = root.apiBase;
+                                if (item.panelKind !== undefined) item.panelKind = root.panelId;
+                            }
+                        }
+                    }
+                }
+            }
+
+            // right tab sidebar
+            Rectangle {
+                Layout.preferredWidth: 270
+                Layout.fillHeight: true
+                radius: 10
+                color: "#080506"
+                border.width: 1
+                border.color: root.border
+
+                Sidebar {
+                    anchors.fill: parent
+                    anchors.margins: 9
+                    apiBase: root.apiBase
+                    panelKind: root.panelId
+                }
+            }
+        }
+    }
+
+    Timer {
+        interval: 1000
+        running: true
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: clock.text = Qt.formatTime(new Date(), "hh:mm:ss")
+    }
+}

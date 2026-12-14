@@ -1,0 +1,16 @@
+{
+  "KPackageStructure": "Plasma/LookAndFeel",
+  "KPlugin": {
+    "Id": "org.warden.os",
+    "Name": "Warden OS",
+    "Description": "Warden OS — sand, ember and the lattice",
+    "License": "MIT",
+    "Version": "1.0",
+    "Authors": [
+      {
+        "Name": "Warden"
+      }
+    ]
+  },
+  "X-Plasma-API-Minimum-Version": "6.0"
+}

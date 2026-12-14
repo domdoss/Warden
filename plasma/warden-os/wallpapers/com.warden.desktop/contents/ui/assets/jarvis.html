@@ -1,0 +1,667 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Warden · Hologram</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html, body {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: transparent !important;
+        }
+
+        body {
+            font-family: 'Courier New', monospace;
+            background: transparent;
+            color: #ff5438;
+            position: relative;
+            user-select: none;
+            -webkit-user-select: none;
+            cursor: default;
+        }
+
+        .hologram-container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            /* the radial mask used to fade the whole canvas into a circle —
+               that was the circular edge, not the data. Removed. */
+        }
+
+        #hologramCanvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+
+        /* HUD layer (timer, mini holograms) — overlays the hologram.
+           Still pointer-events:none. */
+        .hud {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 2;
+            pointer-events: none;
+        }
+
+
+        .timer-slot {
+            position: absolute;
+            top: 3vmin;
+            right: 3vmin;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 1vmin;
+            opacity: 0;
+            transition: opacity 300ms ease;
+        }
+
+        .timer-slot.visible {
+            opacity: 1;
+        }
+
+        .timer-ring {
+            width: 50vmin;
+            height: 50vmin;
+            border-radius: 50%;
+            background: #0a0a0a;
+            border: 0.6vmin solid #ff5438;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow:
+                0 0 4vmin rgba(255, 76, 47, 0.4),
+                inset 0 0 4vmin rgba(255, 76, 47, 0.2);
+        }
+
+        .timer-value {
+            font-size: 15vmin;
+            font-weight: bold;
+            color: #ff5438;
+            text-shadow:
+                0 0 2vmin #ff5438,
+                0 0 4vmin #ff5438;
+        }
+
+        .timer-label {
+            font-size: 4vmin;
+            font-weight: bold;
+            text-transform: uppercase;
+            letter-spacing: 0.3vmin;
+            color: #ff5438;
+            text-shadow: 0 0 1.5vmin #ff5438;
+            max-width: 50vmin;
+            text-align: center;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        /* Mini hologram slots - bottom */
+        .mini-slots {
+            position: absolute;
+            bottom: 2vmin;
+            left: 0;
+            right: 0;
+            display: flex;
+            justify-content: center;
+            gap: 1.5vmin;
+            padding: 0 2vmin;
+        }
+
+        .mini-slot {
+            width: 12vmin;
+            height: 12vmin;
+            border-radius: 50%;
+            background: transparent;
+            border: 0.3vmin solid transparent;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            opacity: 0;
+            transition: opacity 300ms ease, background 300ms ease, border-color 300ms ease, box-shadow 300ms ease;
+            overflow: hidden;
+        }
+
+        .mini-slot.active {
+            opacity: 1;
+            border-color: rgba(255, 76, 47, 0.5);
+            background: rgba(255, 76, 47, 0.05);
+            box-shadow:
+                0 0 2vmin rgba(255, 76, 47, 0.3),
+                inset 0 0 2vmin rgba(255, 76, 47, 0.15);
+        }
+
+        .mini-slot.flash-success {
+            border-color: #00ff66;
+            background: rgba(0, 255, 102, 0.4);
+            box-shadow:
+                0 0 3vmin rgba(0, 255, 102, 0.8),
+                inset 0 0 2vmin rgba(0, 255, 102, 0.4);
+        }
+
+        .mini-slot.flash-failure {
+            border-color: #ff0033;
+            background: rgba(255, 0, 51, 0.4);
+            box-shadow:
+                0 0 3vmin rgba(255, 0, 51, 0.8),
+                inset 0 0 2vmin rgba(255, 0, 51, 0.4);
+        }
+
+        .mini-label {
+            font-size: 1.8vmin;
+            color: #ff5438;
+            text-transform: uppercase;
+            letter-spacing: 0.2vmin;
+            text-align: center;
+            max-width: 100%;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            padding: 0 0.5vmin;
+        }
+
+        /* Portrait 900x1600 adjustments */
+        @media (orientation: portrait) {
+            .timer-ring { width: 42vmin; height: 42vmin; }
+            .timer-value { font-size: 13vmin; }
+        }
+
+        /* Settings moved to the Warden Dashboard window (panels.html). */
+    </style>
+</head>
+<body>
+
+    <div class="hologram-container">
+        <canvas id="hologramCanvas"></canvas>
+    </div>
+
+    <!-- HUD layer -->
+    <div class="hud">
+        <!-- Top-right: timer slot (initially hidden) -->
+        <div id="timer-slot" class="timer-slot">
+            <div class="timer-ring">
+                <div id="timer-value" class="timer-value">0</div>
+            </div>
+            <div id="timer-label" class="timer-label"></div>
+        </div>
+
+        <!-- Settings gear + panel moved to the Warden Dashboard (panels.html)
+             window — it lived on the hologram but wasn't obviously part of it,
+             and the dashboard is where widget show/hide controls belong. -->
+
+        <!-- Bottom: mini hologram slots (6 blank stubs) -->
+        <div class="mini-slots" id="mini-slots">
+            <div class="mini-slot" data-slot="0"></div>
+            <div class="mini-slot" data-slot="1"></div>
+            <div class="mini-slot" data-slot="2"></div>
+            <div class="mini-slot" data-slot="3"></div>
+            <div class="mini-slot" data-slot="4"></div>
+            <div class="mini-slot" data-slot="5"></div>
+        </div>
+    </div>
+
+
+    <script>
+        // ── iframe postMessage bridge shim ──
+        // When the hologram runs inside panels.html (a cross-origin file://
+        // iframe), window.pywebview is absent. Build a proxy that forwards
+        // api calls to the parent via postMessage and awaits the result —
+        // same shim the other panels use. No-op when run as a top-level
+        // window (pywebview injects the bridge).
+        if(!window.pywebview && window.parent && window.parent !== window){
+            var _pending={};
+            window.addEventListener('message', function(ev){
+                var d=ev.data; if(!d||!d.__pm||!d.id||!_pending[d.id])return;
+                var p=_pending[d.id]; delete _pending[d.id]; clearTimeout(p.timer);
+                if(d.error)p.reject(new Error(d.error)); else p.resolve(d.result);
+            });
+            window.pywebview={api:new Proxy({},{
+                get:function(_,method){
+                    return function(){
+                        var args=Array.prototype.slice.call(arguments);
+                        return new Promise(function(resolve,reject){
+                            var id='pm-'+Math.random().toString(36).slice(2);
+                            var timer=setTimeout(function(){delete _pending[id];reject(new Error('bridge timeout: '+method));},30000);
+                            _pending[id]={resolve:resolve,reject:reject,timer:timer};
+                            window.parent.postMessage({__pm:true,id:id,method:method,args:args},'*');
+                        });
+                    };
+                }
+            })};
+        }
+
+        // ======================================================================
+        // Hologram (adapted from jarvis-hologram.html, mic-free)
+        // The hologram itself IS the state indicator. setState(name) changes
+        // the target color and motion parameters; animate() lerps toward them.
+        // ======================================================================
+
+        // State -> visual parameters.
+        //   color         : THREE.Color target for all materials
+        //   coreSpeed     : base pulse frequency multiplier for core sin()
+        //   particleDrift : multiplier for particle velocity + rotation
+        //   ringSpeed    : multiplier for ring rotation speeds
+        //   pulseAmp      : amplitude multiplier on the core pulse
+        //   flash         : true => opacity ping-pong error flash
+        const STATE_PARAMS = {
+            idle: {
+                color: 0xff2b2b,
+                coreSpeed: 0.001,
+                particleDrift: 1.0,
+                ringSpeed: 1.0,
+                pulseAmp: 0.10,
+                flash: false
+            },
+            listening: {
+                // ~1.4Hz core pulse => sin(t * 2*PI*1.4 / 1000) ≈ sin(t * 0.0088)
+                color: 0xff2b2b,
+                coreSpeed: 0.0088,
+                particleDrift: 1.8,
+                ringSpeed: 1.2,
+                pulseAmp: 0.18,
+                flash: false
+            },
+            processing: {
+                color: 0xff2b2b,
+                coreSpeed: 0.0035,
+                particleDrift: 3.8,
+                ringSpeed: 2.6,
+                pulseAmp: 0.14,
+                flash: false,
+                jitter: 0.06,
+                scatter: 0.035,
+            },
+            speaking: {
+                color: 0xff2b2b,
+                coreSpeed: 0.002,
+                particleDrift: 1.3,
+                ringSpeed: 1.3,
+                pulseAmp: 0.10,
+                flash: false
+            },
+            // Warden is doing things: reading, writing, calling tools, looping.
+            // Faster rings, livelier particles, slightly stronger breathing.
+            working: {
+                color: 0xff2b2b,
+                coreSpeed: 0.006,
+                particleDrift: 3.2,
+                ringSpeed: 2.2,
+                pulseAmp: 0.22,
+                flash: false,
+                jitter: 0.05,
+                scatter: 0.02
+            },
+            error: {
+                color: 0xff0000,
+                coreSpeed: 0.003,
+                particleDrift: 1.0,
+                ringSpeed: 1.0,
+                pulseAmp: 0.12,
+                flash: true
+            }
+        };
+
+        // Activity flavours — while state==='working' these tint the orb and
+        // scale the motion so "reading a file" and "running a shell loop" don't
+        // look identical. Multipliers apply on top of the working state params.
+        const ACTIVITY_PARAMS = {
+            read:  { color: 0xff5a7a, ringMul: 1.35, driftMul: 1.10 },
+            write: { color: 0xff7a45, ringMul: 1.20, driftMul: 1.25 },
+            code:  { color: 0xffb02e, ringMul: 1.25, driftMul: 1.20 },
+            net:   { color: 0xff3bd0, ringMul: 1.80, driftMul: 1.60 },
+            tool:  { color: 0xff2f3c, ringMul: 1.50, driftMul: 1.40 },
+            loop:  { color: 0xff2f3c, ringMul: 2.00, driftMul: 1.90 }
+        };
+
+
+        // The wallpaper draws its own caption; ?labels=0 hides the in-canvas
+        // WARDEN/state text and leaves only the instrument detailing.
+        const SHOW_LABELS = new URLSearchParams(location.search).get('labels') !== '0';
+
+        // Warden: real-time perspective-projected instrument assembly. No animation atlas.
+        class JarvisHologram {
+            constructor(canvasId){
+                this.canvas=document.getElementById(canvasId);this.ctx=this.canvas.getContext('2d',{alpha:true});
+                this.state='idle';this.activity='tool';this.stateParams=STATE_PARAMS.idle;this.activityParams=ACTIVITY_PARAMS.tool;
+                this.audioLevel=0;this.targetAudioLevel=0;this.burst=0;this.energy=0;this.clock=0;this.phase=0;this.flow=0.3;
+                this.color=[1,.17,.12];this.targetColor=this.color.slice();this.digits=[];this.packets=[];this.ripples=[];
+                this.pose=[.43,-.29,.13];this.targetPose=this.pose.slice();this.last=0;this.frame=0;this._ready=false;
+                this.texture=this.makeIris();this.glyphs=['0','1'].map(ch=>{const c=document.createElement('canvas');c.width=c.height=48;const g=c.getContext('2d');g.font='500 34px monospace';g.textAlign='center';g.textBaseline='middle';g.fillStyle='#ff7458';g.fillText(ch,24,25);return c;});
+                this.onResize();window.addEventListener('resize',()=>this.onResize());this._ready=true;this.animate(performance.now());
+            }
+            // Deterministic, high-resolution procedural iris material. Not a video or frame sequence.
+            makeIris(){
+                const c=document.createElement('canvas'),N=512;c.width=c.height=N;const g=c.getContext('2d'),im=g.createImageData(N,N),d=im.data;
+                const hash=(x,y)=>{let v=Math.sin(x*127.1+y*311.7)*43758.5453;return v-Math.floor(v);};
+                const noise=(x,y)=>{let i=Math.floor(x),j=Math.floor(y),u=x-i,v=y-j;u=u*u*(3-2*u);v=v*v*(3-2*v);return (hash(i,j)*(1-u)+hash(i+1,j)*u)*(1-v)+(hash(i,j+1)*(1-u)+hash(i+1,j+1)*u)*v;};
+                const clamp=(x)=>Math.max(0,Math.min(1,x));
+                for(let y=0;y<N;y++)for(let x=0;x<N;x++){
+                    const X=(x+.5-N/2)/(N*.48),Y=(y+.5-N/2)/(N*.48),r=Math.hypot(X,Y),a=Math.atan2(Y,X),k=(y*N+x)*4;if(r>1.02)continue;
+                    const z=Math.sqrt(Math.max(0,1-r*r)),u=Math.cos(a),v=Math.sin(a);
+                    const n=noise(u*13+r*2,v*13-r*3),n2=noise(u*48+r*5,v*48-r*4),n3=noise(u*94+r*12,v*94-r*11);
+                    const filament=Math.pow(.5+.5*Math.sin(a*103+n*13+r*12+Math.sin(a*17)*.5),5);
+                    const strands=.23+n*.32+n2*.25+n3*.13+filament*.19;
+                    const rim=Math.exp(-Math.pow((r-.91)*21,2)),inner=Math.exp(-Math.pow((r-.40)*6,2));
+                    const light=.64+.27*z+.20*(-X-Y)*.5;
+                    const e=clamp((strands*(.82+inner*.22)+rim*.25)*light);
+                    const hot=clamp((e-.52)*2.1);
+                    d[k]=Math.round(60+190*e);d[k+1]=Math.round(5+87*e+95*hot);d[k+2]=Math.round(8+18*e+80*hot*hot);
+                    d[k+3]=Math.round(255*clamp((1.015-r)*52));
+                }g.putImageData(im,0,0);return c;
+            }
+            onResize(){this.w=Math.max(1,innerWidth);this.h=Math.max(1,innerHeight);this.unit=Math.min(this.w,this.h);this.cx=this.w/2;this.cy=this.h/2;this.R=this.unit*.157;this.focal=this.unit*1.25;
+                this.dpr=Math.min(1.5,devicePixelRatio||1);this.canvas.width=Math.round(this.w*this.dpr);this.canvas.height=Math.round(this.h*this.dpr);this.ctx.setTransform(this.dpr,0,0,this.dpr,0,0);
+                if(!this.digits.length){const n=Math.min(1050,Math.max(380,Math.floor(this.w*this.h/1300)));for(let i=0;i<n;i++)this.digits.push(this.newDigit(Math.random(),i%2?1:-1));}
+                if(this._ready)this.draw();
+            }
+            newDigit(p=0,side=Math.random()<.5?-1:1){return {p,side,y:Math.random()*2-1,depth:Math.random(),speed:.07+Math.random()*.16,bit:Math.random()<.5?0:1,seed:Math.random()*80};}
+            setAudioLevel(level){const n=Number(level);if(Number.isFinite(n))this.targetAudioLevel=Math.max(0,Math.min(2,n));}
+            setState(name){if(!STATE_PARAMS[name]||name===this.state)return;this.state=name;this.stateParams=STATE_PARAMS[name];this.applyTargetColor();const poses={idle:[.43,-.29,.13],listening:[.22,-.12,.05],processing:[.67,.52,-.24],speaking:[.28,-.20,.08],working:[.51,-.48,.30],error:[.19,.11,0]};this.targetPose=poses[name];this.emit(name==='idle'?0:1);}
+            setActivity(kind){if(!ACTIVITY_PARAMS[kind])return;this.activity=kind;this.activityParams=ACTIVITY_PARAMS[kind];this.applyTargetColor();this.emit(1);}
+            pulse(){this.emit(.9);}
+            emit(power){if(!power)return;this.burst=Math.min(1.6,this.burst+power*.72);this.ripples.push({age:0,power});for(let i=0;i<12;i++)this.packets.push({age:0,ring:i%3,angle:Math.random()*6.283,speed:(.6+Math.random()*1.5)*(i%2?1:-1),life:.75+Math.random()*1.6});}
+            applyTargetColor(){const n=this.state==='working'?this.activityParams.color:this.stateParams.color;this.targetColor=[(n>>16&255)/255,(n>>8&255)/255,(n&255)/255];}
+            // World coordinates -> perspective screen; positive Z is toward viewer.
+            project(x,y,z){const k=this.focal/(this.focal-z*this.R);return {x:x*this.R*k,y:y*this.R*k,z,k};}
+            rotate(x,y,z,ax,ay,az){let c=Math.cos(ax),s=Math.sin(ax);[y,z]=[y*c-z*s,y*s+z*c];c=Math.cos(ay);s=Math.sin(ay);[x,z]=[x*c+z*s,-x*s+z*c];c=Math.cos(az);s=Math.sin(az);[x,y]=[x*c-y*s,x*s+y*c];return [x,y,z];}
+            ringPoint(r,a,spec,z=0){return this.project(...this.rotate(Math.cos(a)*r,Math.sin(a)*r,z,...spec.pose));}
+            tint(a,hot=0){const c=this.color;return `rgba(255,${Math.round(67+80*c[1]+hot*110)},${Math.round(43+55*c[2]+hot*100)},${Math.max(0,Math.min(1,a))})`;}
+            drawBinary(){const g=this.ctx,R=this.R,w=this.w,h=this.h;g.save();g.translate(this.cx,this.cy);
+                // Full-height left/right streams, with perspective and curved final approach. No circular spawning boundary.
+                for(const d of this.digits){const p=d.p,f=Math.pow(Math.max(0,(p-.34)/.66),1.8),x=d.side*(w*.5+18-(w*.5+18-R*.72)*p),y=d.y*(h*.53*(1-f)+R*.32*f)+Math.sin(d.seed+p*6)*R*.045*f;
+                    const sz=(8+this.unit*.014)*(1-p*.68)*(.65+d.depth*.74),fade=Math.min(1,p*30)*Math.min(1,(1-p)*9);g.globalAlpha=fade*(.16+.48*d.depth)*(.75+this.energy*.19);g.drawImage(this.glyphs[d.bit],x-sz/2,y-sz/2,sz,sz);}
+                g.globalAlpha=1;
+                // Short, restrained data traces; opacity is coupled to actual activity.
+                for(const side of [-1,1])for(let i=0;i<7;i++){const y=(i-3)*h*.13,yy=(i-3)*R*.095;g.beginPath();g.moveTo(side*w*.48,y);g.bezierCurveTo(side*w*.28,y,side*R*2.7,yy*2.8,side*R*1.45,yy);g.lineWidth=.65;g.strokeStyle=this.tint(.035+this.energy*.055);g.stroke();}
+                g.restore();}
+            specs(){const [x,y,z]=this.pose,p=this.phase;return [
+                {r:1.39,pose:[x*.42,y*.38,z],phase:p*.12,kind:0},
+                {r:1.88,pose:[1.00+x*.27,.40+y*.55,-.40+z*.4],phase:-p*.24,kind:1},
+                {r:2.03,pose:[-1.01+x*.18,-.30+y*.38,.57+z*.5],phase:p*.19,kind:1},
+                {r:2.34,pose:[.27+x*.28,.20+y*.23,-.09+z*.2],phase:-p*.10,kind:2},
+                {r:1.15,pose:[x*.23,y*.27,-z*.33],phase:p*.3,kind:0}
+            ];}
+            // Split every ring at the depth plane so front and back are really composited separately.
+            line(a,b,width,alpha,hot=0){const g=this.ctx;g.beginPath();g.moveTo(a.x,a.y);g.lineTo(b.x,b.y);g.lineWidth=width;g.strokeStyle=this.tint(alpha,hot);g.stroke();}
+            arc(spec,r,start,end,front,width,alpha,hot=0,z=0){const g=this.ctx,steps=Math.max(3,Math.ceil((end-start)*42));let prev=this.ringPoint(r,start,spec,z),drawing=false;g.beginPath();for(let i=1;i<=steps;i++){const a=start+(end-start)*i/steps,q=this.ringPoint(r,a,spec,z);const visible=((prev.z+q.z)*.5>=0)===front;if(visible){if(!drawing)g.moveTo(prev.x,prev.y);g.lineTo(q.x,q.y);drawing=true;}else drawing=false;prev=q;}g.lineWidth=width;g.strokeStyle=this.tint(alpha*(front?1:.35),hot);g.stroke();}
+            rings(front,specs){const g=this.ctx,R=this.R,TAU=Math.PI*2;
+                for(const s of specs){const r=s.r,ph=s.phase;this.arc(s,r,0,TAU,front,.65,.24);this.arc(s,r+.037,0,TAU,front,.65,.14,0,-.045);
+                    const n=s.kind===1?6:8;for(let j=0;j<n;j++){let a=j*TAU/n+ph,span=TAU/n;
+                        this.arc(s,r,a+.08,a+span*.69,front,s.kind===1?1.25:1.05,.62,.20);
+                        this.arc(s,r+.055,a+.13,a+span*.44,front,Math.max(1.3,R*.015),.16,.38,.035);
+                        this.arc(s,r+.077,a+.13,a+span*.44,front,.65,.55,.26,.035);
+                        this.arc(s,r-.048,a+span*.72,a+span*.88,front,1.8,.74,.53);
+                        if(s.kind!==1){for(let k=0;k<12;k++){const b=a+span*k/12,q=this.ringPoint(r+.12,b,s),p=this.ringPoint(r+.12-(k%6===0?.085:k%3===0?.052:.027),b,s);if((q.z>=0)===front)this.line(q,p,k%6===0?1.1:.65,(k%6===0?.64:.25)*(front?1:.42),.18);}}
+                    }
+                    // Axial raised brackets, connecting two depth-offset instrument surfaces.
+                    if(s.kind===1)for(let i=0;i<4;i++){const a=i*TAU/4+ph+.1,p=this.ringPoint(r-.025,a,s,-.11),q=this.ringPoint(r+.075,a,s,.11);if((q.z>=0)===front)this.line(p,q,1,.45*(front?1:.4),.35);}
+                }
+                for(const packet of this.packets){const s=specs[packet.ring+1],a=packet.angle+packet.age*packet.speed,p=this.ringPoint(s.r+.045,a,s,.025);if((p.z>=0)!==front)continue;const f=Math.sin(Math.PI*Math.min(1,packet.age/packet.life));g.fillStyle=this.tint(f*(front?.95:.4),.85);g.shadowColor='#ff5c37';g.shadowBlur=8;g.fillRect(p.x-1.6,p.y-1.6,3.2,3.2);g.shadowBlur=0;}
+            }
+            eye(){const g=this.ctx,R=this.R*(1+.023*this.audioLevel+.02*this.burst);g.save();
+                // Low-key volumetric glow, glass-shell rim, and a shaded spherical iris recessed within.
+                let glow=g.createRadialGradient(0,0,R*.55,0,0,R*1.55);glow.addColorStop(0,'rgba(255,64,23,.07)');glow.addColorStop(.38,'rgba(255,55,15,.12)');glow.addColorStop(1,'rgba(255,30,8,0)');g.fillStyle=glow;g.fillRect(-R*1.55,-R*1.55,R*3.1,R*3.1);
+                let shell=g.createRadialGradient(-R*.31,-R*.34,R*.08,0,0,R*1.02);shell.addColorStop(0,'rgba(48,19,20,.95)');shell.addColorStop(.68,'rgba(18,8,12,.98)');shell.addColorStop(.92,'rgba(7,3,7,.99)');shell.addColorStop(1,'rgba(78,25,23,.96)');g.beginPath();g.arc(0,0,R*1.02,0,Math.PI*2);g.fillStyle=shell;g.fill();
+                const iris=R*.82,dx=this.pose[1]*R*.085,dy=this.pose[0]*R*.045;g.save();g.translate(dx,dy);g.beginPath();g.arc(0,0,iris,0,Math.PI*2);g.clip();g.drawImage(this.texture,-iris*1.04,-iris*1.04,iris*2.08,iris*2.08);
+                // Actual state changes alter aperture rather than replaying a canned flame loop.
+                let pupil=iris*(.12+.075*this.energy+.075*this.audioLevel+.035*this.burst),hh=iris*.90;
+                g.beginPath();g.moveTo(0,-hh);g.bezierCurveTo(pupil*.74,-hh*.63,pupil*1.18,-hh*.18,pupil,0);g.bezierCurveTo(pupil*1.18,hh*.18,pupil*.74,hh*.63,0,hh);g.bezierCurveTo(-pupil*.74,hh*.63,-pupil*1.18,hh*.18,-pupil,0);g.bezierCurveTo(-pupil*1.18,-hh*.18,-pupil*.74,-hh*.63,0,-hh);g.closePath();g.fillStyle='#080409';g.shadowColor='#ff7143';g.shadowBlur=R*.045;g.fill();g.shadowBlur=0;
+                let shade=g.createRadialGradient(-iris*.24,-iris*.29,iris*.22,0,0,iris);shade.addColorStop(0,'rgba(255,190,150,.045)');shade.addColorStop(.66,'rgba(9,1,7,0)');shade.addColorStop(1,'rgba(8,1,7,.72)');g.fillStyle=shade;g.fillRect(-iris,-iris,2*iris,2*iris);g.restore();
+                // Optics: curved reflections, etched lens-retainer ring and small glass glints.
+                for(const [r,a,b,w,o] of [[1.01,3.5,5.1,1.4,.60],[.96,3.55,4.8,.7,.44],[1.015,.33,1.5,1,.27],[.86,0,6.283,.75,.34]]){g.beginPath();g.arc(0,0,R*r,a,b);g.lineWidth=w;g.strokeStyle=this.tint(o,.50);g.stroke();}
+                const reflect=g.createLinearGradient(-R*.7,-R*.9,R*.15,-R*.15);reflect.addColorStop(0,'rgba(255,190,155,.12)');reflect.addColorStop(1,'rgba(255,190,155,0)');g.fillStyle=reflect;g.beginPath();g.ellipse(-R*.22,-R*.43,R*.62,R*.25,-.43,0,6.283);g.fill();
+                g.restore();}
+            labels(){const g=this.ctx,R=this.R,fs=Math.max(9,Math.min(12,this.unit*.014));g.font=`${fs}px monospace`;g.textBaseline='middle';
+                const label=(side,y,title,value)=>{const x=side*R*2.85,end=side*R*2.26;g.beginPath();g.moveTo(end,y*.74);g.lineTo(x-side*R*.26,y);g.lineTo(x,y);g.strokeStyle=this.tint(.32);g.lineWidth=.7;g.stroke();g.textAlign=side<0?'right':'left';g.fillStyle=this.tint(.66,.24);g.fillText(title,x+side*6,y-7);g.fillStyle=this.tint(.92,.53);g.fillText(value,x+side*6,y+9);};
+                if(this.w/this.h>1.32){label(-1,-R*1.37,'INPUT',this.state==='listening'?'LISTENING':'STANDBY');label(1,-R*1.37,'COGNITION',this.state==='working'?this.activity.toUpperCase():this.state.toUpperCase());label(-1,R*1.33,'VOICE',this.state==='speaking'?'OUTPUT ACTIVE':'SIGNAL READY');label(1,R*1.33,'INTERFACE','WARDEN');}
+                if(SHOW_LABELS){g.textAlign='center';g.fillStyle=this.tint(.8,.45);g.fillText('W A R D E N',0,-R*2.65);g.fillStyle=this.tint(.68,.28);g.fillText(this.state==='working'?this.activity.toUpperCase():this.state.toUpperCase(),0,R*2.64);}
+                if(this.state==='listening'||this.state==='speaking'){const y=R*2.84;for(let i=0;i<31;i++){const v=this.audioLevel*(.22+.78*Math.abs(Math.sin(i*.72+this.clock*8)*Math.cos(i*.39-this.clock*5))),x=(i-15)*R*.055;this.line({x,y:y-R*(.012+v*.10)},{x,y:y+R*(.012+v*.10)},1.1,.38+Math.min(.5,v*.4),.5);}}
+            }
+            draw(){const g=this.ctx;g.clearRect(0,0,this.w,this.h);this.drawBinary();g.save();g.translate(this.cx,this.cy);const s=this.specs();this.rings(false,s);this.eye();this.rings(true,s);for(const r of this.ripples){const a=(1-r.age/1.15)*r.power;if(a<=0)continue;const spec=s[0];this.arc(spec,1.1+r.age*1.6,0,6.283,true,1.1,a*.38,.65);this.arc(spec,1.1+r.age*1.6,0,6.283,false,1.1,a*.38,.65);}this.labels();g.restore();}
+            animate(now){requestAnimationFrame(t=>this.animate(t));const dt=Math.min(.08,Math.max(0,(now-(this.last||now))/1000));this.last=now;if(!dt)return;this.clock+=dt;
+                const l=1-Math.exp(-dt*6);this.audioLevel+=(this.targetAudioLevel-this.audioLevel)*l;this.burst*=Math.exp(-dt*3);const motion={idle:.20,listening:.75,processing:1.5,speaking:.83,working:1.25,error:.15}[this.state];const act=this.state==='working'?this.activityParams.driftMul:1;this.flow+=(motion*act-this.flow)*l;this.energy+=(Math.min(1.5,motion*.55+this.audioLevel*.55+this.burst*.35)-this.energy)*l;
+                // Idle instruments settle; only background ingress remains. No timed demo states or looped clip.
+                if(this.state!=='idle'||this.burst>.025||this.audioLevel>.025)this.phase+=dt*(.35*this.flow+this.audioLevel*.21);
+                this.pose=this.pose.map((v,i)=>v+(this.targetPose[i]-v)*(1-Math.exp(-dt*2.4)));this.color=this.color.map((v,i)=>v+(this.targetColor[i]-v)*l);
+                for(let i=0;i<this.digits.length;i++){let d=this.digits[i];d.p+=dt*d.speed*(.45+this.flow*.85)*(.75+d.depth*.5);if(d.p>=1)this.digits[i]=this.newDigit(d.p-1,d.side);}
+                for(const p of this.packets)p.age+=dt;this.packets=this.packets.filter(p=>p.age<p.life);for(const r of this.ripples)r.age+=dt;this.ripples=this.ripples.filter(r=>r.age<1.15);
+                // Cap idle rendering at ~30fps while preserving smooth state transitions.
+                if(this.state==='idle'&&this.burst<.025&&this.audioLevel<.025&&now-this.frame<32)return;this.frame=now;this.draw();
+            }
+        }
+
+        // ======================================================================
+        // Jarvis — state management + public JS API
+        // ======================================================================
+        const STATES = ['idle', 'listening', 'processing', 'speaking', 'working', 'error'];
+
+        const hologram = new JarvisHologram('hologramCanvas');
+
+        const timerSlotEl = document.getElementById('timer-slot');
+        const timerValueEl = document.getElementById('timer-value');
+        const timerLabelEl = document.getElementById('timer-label');
+        const miniSlotsContainer = document.getElementById('mini-slots');
+
+        let currentState = 'idle';
+        // Timers: id -> { label, secondsRemaining }
+        const activeTimers = new Map();
+        // Mini holograms: id -> slotIndex
+        const activeMiniHolograms = new Map();
+
+        function setState(state) {
+            if (!STATES.includes(state)) {
+                console.warn('[jarvis] Unknown state:', state);
+                return;
+            }
+            currentState = state;
+            hologram.setState(state);
+        }
+
+        function renderTimer() {
+            if (activeTimers.size === 0) {
+                timerSlotEl.classList.remove('visible');
+                return;
+            }
+            // Pick the timer with the lowest remaining seconds (most urgent).
+            let best = null;
+            for (const t of activeTimers.values()) {
+                if (best === null || t.secondsRemaining < best.secondsRemaining) {
+                    best = t;
+                }
+            }
+            timerValueEl.textContent = formatSeconds(best.secondsRemaining);
+            timerLabelEl.textContent = best.label || '';
+            timerSlotEl.classList.add('visible');
+        }
+
+        function formatSeconds(s) {
+            const n = Math.max(0, Math.round(Number(s) || 0));
+            if (n < 60) return String(n);
+            const m = Math.floor(n / 60);
+            const sec = n % 60;
+            return m + ':' + String(sec).padStart(2, '0');
+        }
+
+        function setTimer(opts) {
+            if (!opts || typeof opts !== 'object') return;
+            const id = opts.id != null ? String(opts.id) : 'default';
+            const label = opts.label != null ? String(opts.label) : '';
+            // Accept both snake_case (Python) and camelCase.
+            const seconds = opts.seconds_remaining != null
+                ? opts.seconds_remaining
+                : opts.secondsRemaining;
+            activeTimers.set(id, {
+                label,
+                secondsRemaining: Math.max(0, Number(seconds) || 0)
+            });
+            renderTimer();
+        }
+
+        function clearTimer(id) {
+            const key = id != null ? String(id) : 'default';
+            activeTimers.delete(key);
+            renderTimer();
+        }
+
+        // --- Mini hologram stubs (Phase 4) ---
+        function addMiniHologram(opts) {
+            if (!opts || typeof opts !== 'object') return;
+            const id = opts.id != null ? String(opts.id) : null;
+            if (!id) return;
+            if (activeMiniHolograms.has(id)) return;
+
+            const slots = miniSlotsContainer.querySelectorAll('.mini-slot');
+            let targetIdx = -1;
+            for (let i = 0; i < slots.length; i++) {
+                if (!slots[i].classList.contains('active')) {
+                    targetIdx = i;
+                    break;
+                }
+            }
+            if (targetIdx === -1) {
+                console.warn('[jarvis] No free mini-hologram slot');
+                return;
+            }
+            const slot = slots[targetIdx];
+            slot.classList.add('active');
+            slot.innerHTML = '';
+            const label = document.createElement('div');
+            label.className = 'mini-label';
+            label.textContent = opts.label || '';
+            slot.appendChild(label);
+            activeMiniHolograms.set(id, targetIdx);
+        }
+
+        function removeMiniHologram(id, status) {
+            const key = id != null ? String(id) : null;
+            if (!key) return;
+            const idx = activeMiniHolograms.get(key);
+            if (idx == null) return;
+            const slot = miniSlotsContainer.querySelectorAll('.mini-slot')[idx];
+            if (!slot) {
+                activeMiniHolograms.delete(key);
+                return;
+            }
+
+            const flashClass = status === 'success'
+                ? 'flash-success'
+                : (status === 'failure' ? 'flash-failure' : null);
+
+            const finalize = () => {
+                slot.classList.remove('active', 'flash-success', 'flash-failure');
+                slot.innerHTML = '';
+                activeMiniHolograms.delete(key);
+            };
+
+            if (flashClass) {
+                slot.classList.add(flashClass);
+                setTimeout(finalize, 600);
+            } else {
+                finalize();
+            }
+        }
+
+        // --- Public API ---
+        // Exposed on window.jarvis:
+        //   jarvis.setState(state)                      — 'idle'|'listening'|'processing'|'speaking'|'error'
+        //   jarvis.setAudioLevel(level)                 — number 0..2, drives hologram pulse
+        //   jarvis.setTimer({id, label, seconds_remaining})
+        //   jarvis.clearTimer(id)
+        //   jarvis.addMiniHologram({id, label})         — Phase 4 stub
+        //   jarvis.removeMiniHologram(id, status)       — 'success' | 'failure'
+        //   jarvis.ready()                              — true once three.js + DOM loaded
+        const jarvis = {
+            setState: setState,
+            setActivity: (kind) => hologram.setActivity(kind),
+            pulse: () => hologram.pulse(),
+            setAudioLevel: (level) => hologram.setAudioLevel(level),
+            setTimer: setTimer,
+            clearTimer: clearTimer,
+            addMiniHologram: addMiniHologram,
+            removeMiniHologram: removeMiniHologram,
+            ready: () => !!hologram && hologram._ready === true && document.readyState === 'complete'
+        };
+        window.jarvis = jarvis;
+
+        // ── Host → iframe state channel ──
+        // panels.html evals holoBroadcast({cmd,...}) which postMessages here.
+        window.addEventListener('message', function(ev){
+            var d = ev.data;
+            if(!d || !d.__pm || !d.cmd) return;
+            try {
+                if(d.cmd === 'state') jarvis.setState(d.state);
+                else if(d.cmd === 'audio') jarvis.setAudioLevel(d.level);
+                else if(d.cmd === 'timer') jarvis.setTimer(d.payload);
+                else if(d.cmd === 'cleartimer') jarvis.clearTimer(d.id);
+                else if(d.cmd === 'mini') jarvis.addMiniHologram(d.payload);
+                else if(d.cmd === 'removemini') jarvis.removeMiniHologram(d.id, d.status);
+            } catch(e) { console.log('[jarvis] holo cmd failed', d.cmd, e); }
+        });
+        // Tell the parent the hologram API is bound and ready for state.
+        if(window.parent && window.parent !== window){
+            try { window.parent.postMessage({__pm:true, type:'hologram_ready'}, '*'); } catch(e){}
+        }
+
+        // ======================================================================
+        // Input: click/touch anywhere = button press
+        // ======================================================================
+        function callApi(methodName, ...args) {
+            try {
+                if (window.pywebview && window.pywebview.api && typeof window.pywebview.api[methodName] === 'function') {
+                    const result = window.pywebview.api[methodName](...args);
+                    // pywebview returns a Promise; swallow rejections.
+                    if (result && typeof result.catch === 'function') {
+                        result.catch(err => console.log('[jarvis] API', methodName, 'error:', err));
+                    }
+                    return result;
+                } else {
+                    console.log('[jarvis] pywebview.api.' + methodName + ' not ready');
+                }
+            } catch (err) {
+                console.log('[jarvis] API call failed:', methodName, err);
+            }
+        }
+
+        // The hologram IS the stop button. When it's orange/thinking
+        // (processing state), a press hard-kills the agent on the Pi —
+        // POST /api/chat/stop {hard:true} sends SIGKILL via killCurrentAgent,
+        // and hologram_click interrupts the voice side (playback/recording).
+        // In any other state a press is the normal toggle (start/stop a turn).
+        function hologramPress() {
+            if (currentState === 'processing') {
+                callApi('warden_api', '/api/chat/stop', 'POST', JSON.stringify({ hard: true }));
+            }
+            callApi('hologram_click');
+        }
+
+        // ======================================================================
+        // ── Settings ─────────────────────────────────────────────────────
+        // Settings (Warden URL, satellite host, widget show/hide) moved to the
+        // Warden Dashboard window (panels.html).
+
+        // pywebview readiness (only for logging; calls are guarded anyway)
+        window.addEventListener('pywebviewready', () => {
+            console.log('[jarvis] pywebview ready');
+        });
+
+        // Initial state
+        setState('idle');
+    </script>
+</body>
+</html>

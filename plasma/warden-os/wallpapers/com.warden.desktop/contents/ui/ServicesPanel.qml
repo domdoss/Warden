@@ -1,0 +1,144 @@
+import QtQuick
+import QtQuick.Layouts
+import "components"
+import "js/warden.js" as W
+
+Item {
+    id: sp
+    property string apiBase: ""
+    property var tel: ({})
+
+    readonly property string red: "#ff2f3c"
+    readonly property string ember: "#ff7a45"
+    readonly property string border: "#2a0f13"
+    readonly property string dim: "#8a5a5f"
+    readonly property string text: "#f2e9ea"
+
+    function refresh() {
+        if (!apiBase) return;
+        W.get(apiBase, "/api/telemetry", function (d) { if (d) tel = d; });
+    }
+    onApiBaseChanged: refresh()
+    Component.onCompleted: refresh()
+    Timer { interval: 2500; running: true; repeat: true; onTriggered: sp.refresh() }
+
+    RowLayout {
+        anchors.fill: parent
+        spacing: 12
+
+        // USER services
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            radius: 10
+            color: "#0d0809"
+            border.width: 1
+            border.color: sp.border
+            clip: true
+            ColumnLayout {
+                anchors.fill: parent
+                anchors.margins: 8
+                spacing: 3
+                Text { text: "USER SERVICES"; color: sp.red; font.family: "monospace"; font.pixelSize: 13; font.letterSpacing: 3; font.bold: true }
+                ListView {
+                    id: userList
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    clip: true
+                    spacing: 3
+                    boundsBehavior: Flickable.StopAtBounds
+                    model: sp.tel.userServices || []
+                    delegate: RowLayout {
+                        width: userList.width
+                        spacing: 6
+                        Rectangle {
+                            width: 6; height: 6; radius: 3
+                            color: modelData.active === "active" ? "#7dffa8" : (modelData.active === "failed" ? sp.red : "#3f2a2d")
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: modelData.unit
+                            color: sp.text
+                            font.family: "monospace"
+                            font.pixelSize: 14
+                            elide: Text.ElideRight
+                        }
+                        Bar {
+                            Layout.preferredWidth: 90
+                            height: 5
+                            value: Math.min(1, (modelData.cpuPct !== null ? modelData.cpuPct : 0)
+                                / (100 * ((sp.tel.host && sp.tel.host.cpus) ? sp.tel.host.cpus : 1)))
+                            accent: sp.red
+                            track: sp.border
+                        }
+                        Text {
+                            Layout.preferredWidth: 44
+                            text: modelData.cpuPct !== null ? modelData.cpuPct + "%" : "—"
+                            color: sp.ember
+                            font.family: "monospace"
+                            font.pixelSize: 13
+                            horizontalAlignment: Text.AlignRight
+                        }
+                        Text {
+                            Layout.preferredWidth: 58
+                            text: modelData.memoryBytes ? (modelData.memoryBytes / 1073741824).toFixed(1) + "G" : "—"
+                            color: sp.dim
+                            font.family: "monospace"
+                            font.pixelSize: 13
+                            horizontalAlignment: Text.AlignRight
+                        }
+                    }
+                }
+            }
+        }
+
+        // SYSTEM services
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            radius: 10
+            color: "#0d0809"
+            border.width: 1
+            border.color: sp.border
+            ColumnLayout {
+                anchors.fill: parent
+                anchors.margins: 8
+                spacing: 3
+                Text { text: "SYSTEM SERVICES"; color: sp.ember; font.family: "monospace"; font.pixelSize: 13; font.letterSpacing: 3; font.bold: true }
+                ListView {
+                    id: systemList
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    clip: true
+                    spacing: 3
+                    boundsBehavior: Flickable.StopAtBounds
+                    model: sp.tel.systemServices || []
+                    delegate: RowLayout {
+                        width: systemList.width
+                        spacing: 6
+                        Rectangle {
+                            width: 6; height: 6; radius: 3
+                            color: modelData.active === "active" ? "#7dffa8" : "#3f2a2d"
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: modelData.unit
+                            color: sp.text
+                            font.family: "monospace"
+                            font.pixelSize: 14
+                            elide: Text.ElideRight
+                        }
+                        Text {
+                            Layout.preferredWidth: 58
+                            text: modelData.memoryBytes ? (modelData.memoryBytes / 1073741824).toFixed(1) + "G" : "—"
+                            color: sp.dim
+                            font.family: "monospace"
+                            font.pixelSize: 13
+                            horizontalAlignment: Text.AlignRight
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

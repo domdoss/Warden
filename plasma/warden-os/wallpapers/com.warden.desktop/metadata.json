@@ -1,0 +1,12 @@
+{
+  "KPackageStructure": "Plasma/Wallpaper",
+  "KPlugin": {
+    "Id": "com.warden.desktop",
+    "Name": "Warden OS",
+    "Description": "Warden OS \u2014 the agent control plane desktop",
+    "Icon": "utilities-terminal",
+    "License": "MIT",
+    "Category": "Wallpaper"
+  },
+  "X-KDE-ParentApp": "org.kde.plasmashell"
+}

@@ -1,0 +1,163 @@
+import QtQuick
+import QtQuick.Layouts
+import QtWebEngine
+import org.kde.plasma.plasmoid
+import org.kde.plasma.core as PlasmaCore
+
+// Warden Orb — a Plasma widget. Place it on the desktop (or a floating panel),
+// configure it from Add Widgets → Configure. Click it to toggle the mic; it
+// looks toward the pointer.
+PlasmoidItem {
+    id: root
+
+    preferredRepresentation: fullRepresentation
+    Plasmoid.backgroundHints: PlasmaCore.Types.NoBackground
+    implicitWidth: 300
+    implicitHeight: 300
+
+    property bool listening: false
+    property bool pageReady: false
+    property real mic: 0
+    property string lastLabel: ""
+    property string activityKind: "tool"
+    property int loops: 0
+
+    readonly property string apiBase: "http://127.0.0.1:3200"
+    readonly property var pages: [
+        "assets/jarvis-lattice.html",
+        "assets/jarvis-instrument.html",
+        "assets/jarvis-fire-eye.html",
+        "assets/jarvis-wireframe.html"
+    ]
+    readonly property int variant: Math.max(0, Math.min(3, plasmoid.configuration.variant))
+    readonly property string pageUrl: Qt.resolvedUrl(pages[variant]) + "?labels=0"
+
+    function get(path, cb) {
+        var x = new XMLHttpRequest();
+        x.open("GET", apiBase + path);
+        x.timeout = 4000;
+        x.onreadystatechange = function () {
+            if (x.readyState !== XMLHttpRequest.DONE) return;
+            var d = null;
+            try { d = JSON.parse(x.responseText); } catch (e) { d = null; }
+            cb(d);
+        };
+        x.send();
+    }
+
+    function post(path, obj, cb) {
+        var x = new XMLHttpRequest();
+        x.open("POST", apiBase + path);
+        x.setRequestHeader("Content-Type", "application/json");
+        x.timeout = 5000;
+        x.onreadystatechange = function () {
+            if (x.readyState !== XMLHttpRequest.DONE) return;
+            var d = null;
+            try { d = JSON.parse(x.responseText); } catch (e) { d = null; }
+            cb(d);
+        };
+        x.send(JSON.stringify(obj || {}));
+    }
+
+    function js(code) {
+        if (!pageReady) return;
+        try { web.runJavaScript(code); } catch (e) {}
+    }
+
+    function toggleVoice() {
+        post("/api/voice/listen", {}, function (d) {
+            if (d && d.listening !== undefined) listening = d.listening;
+            js("try{jarvis.setState('" + (listening ? "listening" : "idle") + "')}catch(e){}");
+        });
+    }
+
+    function activityFor(label) {
+        var s = String(label || "").toLowerCase();
+        if (/read|cat |grep|search|view|inspect|sqlite|select /.test(s)) return "read";
+        if (/write|edit|patch|save|create|mkdir|append|rm /.test(s)) return "write";
+        if (/bash|shell|exec|run |npm|pnpm|cargo|make|test|build|git /.test(s)) return "code";
+        if (/browser|chrome|navigate|click|fetch|curl|http|api|web/.test(s)) return "net";
+        return loops > 0 ? "loop" : "tool";
+    }
+
+    fullRepresentation: Item {
+        implicitWidth: 300
+        implicitHeight: 300
+        Layout.preferredWidth: 300
+        Layout.preferredHeight: 300
+        Layout.minimumWidth: 120
+        Layout.minimumHeight: 120
+
+        WebEngineView {
+            id: web
+            anchors.fill: parent
+            url: root.pageUrl
+            backgroundColor: "transparent"
+            onLoadProgressChanged: {
+                if (loadProgress === 100) {
+                    root.pageReady = true;
+                    runJavaScript("try{document.body.style.background='transparent';document.documentElement.style.background='transparent';document.querySelectorAll('.hud').forEach(function(e){e.style.display='none'})}catch(e){}");
+                    root.js("try{jarvis.setState('" + (root.listening ? "listening" : "idle") + "')}catch(e){}");
+                }
+            }
+        }
+
+        MouseArea {
+            anchors.fill: parent
+            onClicked: {
+                if (plasmoid.configuration.clickToTalk) root.toggleVoice();
+            }
+        }
+
+        // mic level + listening state
+        Timer {
+            interval: 400
+            running: true
+            repeat: true
+            onTriggered: root.get("/api/voice/level", function (d) {
+                if (!d) return;
+                root.listening = !!d.listening;
+                root.mic = typeof d.level === "number" ? d.level : 0;
+                root.js("try{jarvis.setAudioLevel(" + (root.mic * 2).toFixed(3) + ")}catch(e){}");
+                root.js("try{jarvis.setState('" + (root.listening ? "listening" : "idle") + "')}catch(e){}");
+            })
+        }
+
+        // Warden activity
+        Timer {
+            interval: 1500
+            running: true
+            repeat: true
+            onTriggered: root.get("/api/status", function (d) {
+                if (!d) return;
+                var groups = d.groups || [];
+                var fg = null;
+                for (var i = 0; i < groups.length; i++)
+                    if (groups[i] && groups[i].active && !groups[i].idle) { fg = groups[i]; break; }
+                root.loops = (d.jobs || []).length;
+                var label = fg ? String(fg.liveLabel || fg.livePhase || "") : "";
+                root.activityKind = root.activityFor(label);
+                root.js("try{jarvis.setActivity('" + root.activityKind + "')}catch(e){}");
+                if ((fg || root.loops > 0) && label && label !== root.lastLabel) {
+                    root.lastLabel = label;
+                    root.js("try{jarvis.pulse(0.9)}catch(e){}");
+                }
+            })
+        }
+
+        // gaze toward the desktop pointer
+        Timer {
+            interval: 70
+            running: plasmoid.configuration.gaze
+            repeat: true
+            onTriggered: root.get("/api/desktop/cursor", function (d) {
+                if (!d || !d.ok) return;
+                var cx = root.x + root.width / 2;
+                var cy = root.y + root.height / 2;
+                var nx = (d.x - cx) / (root.width * 1.1);
+                var ny = (d.y - cy) / (root.height * 1.1);
+                root.js("try{jarvis.setGaze(" + nx.toFixed(3) + "," + ny.toFixed(3) + ")}catch(e){}");
+            })
+        }
+    }
+}
