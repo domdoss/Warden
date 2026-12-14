@@ -1,0 +1,12 @@
+{
+  "KPackageStructure": "Plasma/Applet",
+  "KPlugin": {
+    "Id": "com.warden.stats",
+    "Name": "Warden Stats",
+    "Description": "Live CPU / memory / cloud-bot readout for the taskbar",
+    "Icon": "utilities-system-monitor",
+    "Category": "Utilities",
+    "License": "MIT"
+  },
+  "X-Plasma-API-Minimum-Version": "6.0"
+}
