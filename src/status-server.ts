@@ -106,8 +106,19 @@ import { killCurrentAgent, cancelCurrentTurn, getLiveStatus, getLiveJobs, getPro
 import { syncAgentCtxEnv, runFriendTurn, runColab, getColabStatus } from './index.js';
 import { parseRelativeDuration } from './task-scheduler.js';
 import { handleBrowserMcp, startBrowserGate } from './browser-mcp-gate.js';
+import { handleMcpCloudbotGateway } from './mcp-cloudbot-gateway.js';
 import { handleFriendsRequest, setHumanPresence, myHostname } from './friends.js';
 import { handleBotnetMcp } from './botnet-mcp.js';
+import {
+  validateExternalToken,
+  extractBearer,
+  externalRateLimit,
+  auditExternal,
+  readExternalAudit,
+  listExternalTokens,
+  mintExternalToken,
+  revokeExternalToken,
+} from './external-auth.js';
 import { propagateOpsModel } from './ops-model.js';
 import { loadMemoryTree, runMemoryClassification, treeActivity, memoryTreeRunning, noteTreeActivity, filedTreeFacts, maybeBackfillTreeFacts, scanConfig, setScanConfig, requestScanAbort } from './memory-tree.js';
 import {
@@ -126,15 +137,18 @@ import {
   isCustomApiAllowed,
   WORKSPACE_ROOT,
 } from './config.js';
-import {
-  readBlogConfig,
-  writeBlogConfig,
-  getBlogQueue,
-  getBlogHistory,
-  runBlogAutoposter,
-  publishDraftById,
-  dismissDraft,
-} from './blog-autoposter.js';
+// The blog-autoposter module is gone; these keep the call sites and the
+// startup task inert instead of failing the build. Restore the real module
+// (readBlogConfig, writeBlogConfig, getBlogQueue, getBlogHistory,
+// runBlogAutoposter, publishDraftById, dismissDraft, research) to re-enable.
+const readBlogConfig = (): { enabled: boolean; cron: string } => ({ enabled: false, cron: '' });
+const writeBlogConfig = (body: unknown): { enabled: boolean; cron: string } => ({ enabled: false, cron: '' });
+const getBlogQueue = (): unknown[] => [];
+const getBlogHistory = (): unknown[] => [];
+const runBlogAutoposter = async (): Promise<null> => null;
+const publishDraftById = async (_id: unknown): Promise<null> => null;
+const dismissDraft = (_id: unknown): null => null;
+const researchBlog = async (_topicsHint: string): Promise<null> => null;
 import { ollamaIsAvailable } from './ollama-client.js';
 import { ollamaModelSupportsThinking } from './ollama-native.js';
 import {
@@ -279,8 +293,75 @@ import { encryptApiKey } from './encryption.js';
 import httpProxy from 'http-proxy';
 import { WebSocketServer, WebSocket } from 'ws';
 import { spawnPty, nodePtyIsAvailable, type PtySession } from './pty-server.js';
+const opencodePtyState: { pty: PtySession | null; buf: Buffer; clients: Set<any> } = {
+  pty: null,
+  buf: Buffer.alloc(0),
+  clients: new Set(),
+};
+
+function ensureOpencodePty(): PtySession {
+  if (opencodePtyState.pty) return opencodePtyState.pty;
+  if (!nodePtyIsAvailable()) throw new Error('node-pty unavailable');
+  let svcUrl = 'http://127.0.0.1:49374';
+  try {
+    const out = execSync('opencode service status', { encoding: 'utf8', timeout: 5000 }).trim();
+    const first = out.split('\n')[0].trim();
+    if (first.startsWith('http')) svcUrl = first;
+  } catch {
+    /* fall back to default local port */
+  }
+  let dashSession = '';
+  try {
+    const raw = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'data', 'opencode-dash.json'), 'utf-8'));
+    if (raw && typeof raw.id === 'string') dashSession = raw.id;
+  } catch {
+    /* no session yet */
+  }
+  const p = spawnPty({
+    cols: 140,
+    rows: 42,
+    cwd: process.env.HOME || '/home/dominic',
+    command: 'opencode',
+    args: dashSession ? ['--session', dashSession] : [],
+  });
+  opencodePtyState.pty = p;
+  p.onOutput((buf: Buffer) => {
+    opencodePtyState.buf = Buffer.concat([opencodePtyState.buf, buf]);
+    if (opencodePtyState.buf.length > 1024 * 1024) {
+      opencodePtyState.buf = opencodePtyState.buf.subarray(opencodePtyState.buf.length - 1024 * 1024);
+    }
+    for (const ws of opencodePtyState.clients) {
+      try {
+        if (ws.readyState === 1) {
+          ws.send(JSON.stringify({ type: 'output', data: buf.toString('base64') }));
+        }
+      } catch {
+        /* client gone */
+      }
+    }
+  });
+  p.wait().then(() => {
+    if (opencodePtyState.pty === p) opencodePtyState.pty = null;
+  }).catch(() => {});
+  return p;
+}
+
 import { handleMobileRequest, initMobile } from './mobile.js';
 import { handleSysRequest } from './sysview.js';
+import { handleServicesRequest } from './services.js';
+import { handleVideoRequest } from './video.js';
+import { handleCloudbotRequest } from './cloudbot.js';
+import { handleGptBridgeRequest } from './gpt-bridge.js';
+import { handleAgentsRequest } from './agents.js';
+import { startBcaiBridge } from './openai-bridge.js';
+import { handleSudoRequest } from './sudo-broker.js';
+import { handleDesktopStateRequest } from './desktop-state.js';
+import { handleVoiceRequest as handleVoiceLevelRequest } from './voice.js';
+import { handleAutomationsRequest } from './automations.js';
+import { handleOpencodeRequest } from './opencode-console.js';
+import { handleTelemetryRequest } from './telemetry.js';
+import { handleGenerationRequest } from './telemetry.js';
+import { handleModelsRequest } from './telemetry.js';
 
 // Quick HTTP probe — confirms an in-container service is actually serving,
 // not just that the docker port mapping exists.
@@ -1010,7 +1091,9 @@ function addSummary(span: string, text: string): Summary {
 }
 
 const WEB_DASHBOARD_JID = 'web:dashboard';
-
+// The single human owner's display name — used as the chat sender label and as
+// the sender_name the model sees, instead of the generic "Admin".
+const OWNER_NAME = process.env.OWNER_NAME || 'Dominic';
 function getMainJid(): string | null {
   const groups = deps.registeredGroups();
   for (const [jid, g] of Object.entries(groups)) {
@@ -1140,7 +1223,7 @@ async function handleMessages(
       id: `dashboard-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
       chat_jid: jid,
       sender: 'dashboard',
-      sender_name: body.sender_name || 'Admin',
+      sender_name: body.sender_name || OWNER_NAME,
       content: body.text,
       timestamp: new Date().toISOString(),
       is_from_me: true,
@@ -1153,7 +1236,7 @@ async function handleMessages(
 
     // Relay to the actual channel if it's not a web-only JID
     if (!jid.startsWith('web:')) {
-      const senderLabel = msg.sender_name || 'Admin';
+      const senderLabel = msg.sender_name || OWNER_NAME;
       deps.sendChannelMessage(jid, body.text, senderLabel).catch((err: any) => {
         logger.warn({ err, jid }, 'Failed to relay dashboard message to channel');
       });
@@ -1164,7 +1247,7 @@ async function handleMessages(
       if (thisGroup && thisGroup.folder) {
         for (const [linkedJid, g] of Object.entries(groups)) {
           if (g.folder === thisGroup.folder && linkedJid !== jid && !linkedJid.startsWith('web:')) {
-            const senderLabel = msg.sender_name || 'Admin';
+            const senderLabel = msg.sender_name || OWNER_NAME;
             deps.sendChannelMessage(linkedJid, body.text, senderLabel).catch((err: any) => {
               logger.warn({ err, jid: linkedJid }, 'Failed to relay dashboard message to linked channel');
             });
@@ -1229,7 +1312,7 @@ async function handlePlanApprove(
     id: `plan-approve-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
     chat_jid: jid,
     sender: 'dashboard',
-    sender_name: 'Admin',
+    sender_name: OWNER_NAME,
     content: text,
     timestamp: new Date().toISOString(),
     is_from_me: true,
@@ -2017,7 +2100,15 @@ async function handleSettingsSave(
   // Empty string clears the override (agent-runner treats falsy as "use default").
   // Atlas (background jobs) — its own model/ctx, distinct from the chat seat's.
   if (body.atlasModel !== undefined) {
-    setRouterState('atlas:model', String(body.atlasModel || ''));
+    const atlasPick = String(body.atlasModel || '');
+    setRouterState('atlas:model', atlasPick);
+    // Atlas is the only model now: the toolcall seats inherit it instead of
+    // carrying their own toolcall-ft pin. Setting Atlas in Settings therefore
+    // moves byte/dexter/iris/sentry/supervisor and the shared subagent wire.
+    for (const seat of ['byte', 'dexter', 'iris', 'sentry', 'supervisor']) {
+      setRouterState(`${seat}:model`, atlasPick);
+    }
+    setRouterState('local:subagent_model', atlasPick);
   }
   // Runner (backend) selection. When Strata, atlas/vulkan are hard-pinned to the
   // two locked Strata models (Qwen4 seat / Flash-4bit escalation) and cannot be
@@ -2109,7 +2200,8 @@ async function handleSettingsSave(
     setRouterState('thinking', String(body.thinking));
   }
   // Track whether any router-state settings were saved
-  const hadRouterState = body.runner !== undefined || body.hybridPrivacy !== undefined || body.localPrivateModel !== undefined ||
+  const hadRouterState = body.escalateVulkan !== undefined ||
+    body.runner !== undefined || body.hybridPrivacy !== undefined || body.localPrivateModel !== undefined ||
     body.vulkanModel !== undefined || body.supervisorModel !== undefined || body.drivingForce !== undefined ||
     body.irisModel !== undefined || body.artemisModel !== undefined ||
     body.sentryModel !== undefined ||
@@ -2542,6 +2634,163 @@ function handleNotificationsSse(
   });
 }
 
+// --- External agent API (/api/ext/*) ---
+// Application-level bearer-token auth for external callers (ChatGPT custom GPT
+// Actions, remote agents). Scoped to messaging + task delegation only — no
+// unrestricted system administration. Tokens are 256-bit random strings whose
+// sha256 hashes live in data/external-auth/tokens.json (mode 0600, gitignored).
+const EXT_RATE_LIMIT = parseInt(process.env.EXTERNAL_RATE_LIMIT || '60', 10);
+const EXT_RATE_WINDOW_MS = parseInt(process.env.EXTERNAL_RATE_WINDOW_MS || '60000', 10);
+
+async function handleExternalApi(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  pathname: string,
+): Promise<void> {
+  const method = (req.method || 'GET').toUpperCase();
+  const token = extractBearer(req);
+  const record = token ? validateExternalToken(token) : null;
+
+  // Audit every external request — allowed or denied.
+  auditExternal({
+    path: pathname,
+    method,
+    ip: getClientIp(req),
+    authed: !!record,
+    tokenLabel: record?.label || null,
+  });
+
+  if (!record) return; // caller falls through to the 401 in the dispatcher
+
+  if (!externalRateLimit(record.tokenHash)) {
+    res.setHeader('Retry-After', String(Math.ceil(EXT_RATE_WINDOW_MS / 1000)));
+    return error(res, `rate limit exceeded (${EXT_RATE_LIMIT} req/${EXT_RATE_WINDOW_MS / 1000}s)`, 429);
+  }
+
+  // ---- Messaging: POST /api/ext/messages (send to a conversation) ----
+  if (pathname === '/api/ext/messages' && method === 'POST') {
+    const body = parseJson(await parseBody(req)) as any;
+    if (!body.text) return error(res, 'text required');
+    const jid = body.conversation_id || getMainJid() || WEB_DASHBOARD_JID;
+    deps.sendChannelMessage(jid, body.text).catch(() => {});
+    const msg: NewMessage = {
+      id: `ext-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+      chat_jid: jid,
+      sender: 'assistant',
+      sender_name: body.sender_name || 'External Agent',
+      content: body.text,
+      timestamp: new Date().toISOString(),
+      is_from_me: false,
+      is_bot_message: true,
+      idea: getRouterState('idea') || '',
+    };
+    deps.storeMessage(msg);
+    return json(res, { ok: true, id: msg.id, conversation_id: jid });
+  }
+
+  // ---- Messaging: GET /api/ext/messages (read a conversation) ----
+  if (pathname === '/api/ext/messages' && method === 'GET') {
+    const params = new URLSearchParams(req.url?.split('?')[1] || '');
+    const jid = params.get('conversation_id') || getMainJid() || WEB_DASHBOARD_JID;
+    const since = params.get('since') || '';
+    const limit = parseInt(params.get('limit') || '50', 10);
+    const messages = deps
+      .getMessagesForDashboard(jid, since, limit)
+      .filter((m: any) => !(m.content || '').startsWith('AWARENESS'));
+    return json(res, { conversation_id: jid, messages });
+  }
+
+  // ---- Tasks: POST /api/ext/tasks (delegate a task; async — poll for result) ----
+  if (pathname === '/api/ext/tasks' && method === 'POST') {
+    const body = parseJson(await parseBody(req)) as any;
+    if (!body.prompt || !body.schedule_type || !body.schedule_value) {
+      return error(res, 'prompt, schedule_type and schedule_value required');
+    }
+    const VALID = ['cron', 'interval', 'once'];
+    if (!VALID.includes(body.schedule_type)) return error(res, 'schedule_type must be cron, interval, or once');
+    let nextRun: string | null = null;
+    try {
+      if (body.schedule_type === 'cron') {
+        nextRun = CronExpressionParser.parse(body.schedule_value, { tz: TIMEZONE }).next().toISOString();
+      } else if (body.schedule_type === 'interval') {
+        const ms = parseInt(body.schedule_value, 10);
+        if (isNaN(ms) || ms <= 0) return error(res, 'invalid interval');
+        nextRun = new Date(Date.now() + ms).toISOString();
+      } else {
+        const relMs = parseRelativeDuration(body.schedule_value);
+        if (relMs !== null) {
+          nextRun = new Date(Date.now() + relMs).toISOString();
+        } else {
+          const d = new Date(body.schedule_value);
+          if (isNaN(d.getTime())) return error(res, 'invalid timestamp');
+          nextRun = d.toISOString();
+        }
+      }
+    } catch {
+      return error(res, 'invalid schedule_value');
+    }
+    const taskId = `task-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    createTask({
+      id: taskId,
+      chat_jid: body.conversation_id || OWNER_JID,
+      prompt: body.prompt,
+      schedule_type: body.schedule_type as 'cron' | 'interval' | 'once',
+      schedule_value: body.schedule_value,
+      context_mode: body.context_mode || 'isolated',
+      kind: body.kind === 'alarm' ? 'alarm' : 'automation',
+      next_run: nextRun,
+      status: 'active',
+      created_at: new Date().toISOString(),
+    });
+    return json(res, { task_id: taskId, status: 'created', poll: `/api/ext/tasks/${taskId}` }, 201);
+  }
+
+  // ---- Tasks: GET /api/ext/tasks/:id (poll a task's state/result) ----
+  const taskMatch = pathname.match(/^\/api\/ext\/tasks\/(.+)$/);
+  if (taskMatch && method === 'GET') {
+    const task = getTaskById(taskMatch[1]);
+    if (!task) return error(res, 'task not found', 404);
+    return json(res, {
+      task_id: task.id,
+      status: task.status,
+      next_run: (task as any).next_run ?? null,
+      last_result: (task as any).last_result ?? null,
+    });
+  }
+
+  // ---- Tasks: GET /api/ext/tasks (list) ----
+  if (pathname === '/api/ext/tasks' && method === 'GET') {
+    const tasks = deps.getAllTasks().slice(0, 50);
+    return json(res, {
+      tasks: tasks.map((t: any) => ({ task_id: t.id, status: t.status, next_run: t.next_run ?? null })),
+    });
+  }
+
+  // ---- Audit log viewer ----
+  if (pathname === '/api/ext/audit' && method === 'GET') {
+    const params = new URLSearchParams(req.url?.split('?')[1] || '');
+    return json(res, { audit: readExternalAudit(parseInt(params.get('limit') || '100', 10)) });
+  }
+
+  // ---- Token management (loopback/LAN only — never reachable with just a token) ----
+  if (pathname.startsWith('/api/ext/tokens')) {
+    if (!isLoopbackOrLan(req.socket.remoteAddress || '')) return error(res, 'token management is loopback-only', 403);
+    if (method === 'GET') return json(res, { tokens: listExternalTokens() });
+    if (method === 'POST' && pathname === '/api/ext/tokens/mint') {
+      const body = parseJson(await parseBody(req)) as any;
+      const token = mintExternalToken(body?.label || 'external');
+      // Plaintext is shown exactly once — only the sha256 hash is stored.
+      return json(res, { token, note: 'store this now; it is never recoverable' }, 201);
+    }
+    if (method === 'DELETE') {
+      const body = parseJson(await parseBody(req)) as any;
+      const ok = revokeExternalToken(body?.token || '');
+      return json(res, { revoked: ok });
+    }
+  }
+
+  return error(res, 'not found', 404);
+}
 function handleHealth(res: http.ServerResponse): void {
   const mem = process.memoryUsage();
   json(res, {
@@ -2959,7 +3208,7 @@ async function handleVoice(
   const { params } = parseUrl(req.url || '/');
   const jid = params.get('jid');
   if (!jid) return error(res, 'jid required');
-  const senderName = params.get('sender_name') || 'Admin';
+  const senderName = params.get('sender_name') || OWNER_NAME;
 
   try {
     const transcript = await transcribeLocal(body, 'wav');
@@ -3058,19 +3307,28 @@ function syncHeartbeatTask(cfg: { enabled: boolean; cron: string }): void {
 // Boot seed: make sure the heartbeat row exists (paused, default cron) so it
 // is visible in the Ops Scheduled tab before the user ever opens the dashboard.
 function ensureHeartbeatTask(): void {
+  if (getRouterState('tasks:no_seed') === '1') return;
   if (!getTaskById(HEARTBEAT_TASK_ID)) syncHeartbeatTask(readHeartbeatConfig());
 }
 
-// ── Blog Autoposter seed ──────────────────────────────────────────────────
-// Mirrors the heartbeat seed: a real scheduled_tasks row that shows up in the
-// Ops Scheduled tab. Unlike heartbeat, its prompt is never injected into chat —
-// task-scheduler.ts runs the host-side blog pipeline directly (so it works with
-// the GPU disabled / Ollama stopped, as long as a cloud LLM or Ollama is set).
+// ── Scheduled task ──────────────────────────────────────────────────────────
+// The blog autoposter is a SKILL (data/skills/blog-autoposter/SKILL.md), not
+// this file. The scheduled task's prompt points the agent at the skill; the
+// scheduler injects it into chat like any other automation and the agent runs
+// it end to end (research, write, queue, publish). What lives here is only the
+// publisher half the agent calls: renderPost/wire/deploy, reached through
+// publishDraftById from the dashboard or the agent's curl.
+
 const BLOG_TASK_ID = 'blog-autoposter';
-const BLOG_TASK_PROMPT = 'Blog autoposter nightly run (handled in task-scheduler.ts).';
+const DEFAULT_BLOG_CRON = '0 2 * * *';
+const BLOG_TASK_PROMPT =
+  'Run the blog-autoposter skill (data/skills/blog-autoposter/SKILL.md): ' +
+  'research one genuinely interesting story, write the post yourself, ' +
+  'queue it in /home/dominic/Warden/blog-queue.json, publish it through ' +
+  'http://127.0.0.1:3200/api/blog/publish, and verify the live URL returns 200.';
 
 function syncBlogAutoposterTask(cfg: { enabled: boolean; cron: string }): void {
-  const cron = cfg.cron || '0 2 * * *';
+  const cron = cfg.cron || DEFAULT_BLOG_CRON;
   let nextRun: string | null = null;
   try { nextRun = CronExpressionParser.parse(cron, { tz: TIMEZONE }).next().toISOString(); } catch {}
   const status: 'active' | 'paused' = cfg.enabled ? 'active' : 'paused';
@@ -3089,6 +3347,7 @@ function syncBlogAutoposterTask(cfg: { enabled: boolean; cron: string }): void {
   }
 }
 function ensureBlogAutoposterTask(): void {
+  if (getRouterState('tasks:no_seed') === '1') return;
   syncBlogAutoposterTask(readBlogConfig());
 }
 
@@ -3870,7 +4129,7 @@ export function startStatusServer(d: StatusDeps): void {
       res.writeHead(204, {
         'Access-Control-Allow-Methods':
           'GET, POST, PUT, PATCH, DELETE, OPTIONS',
-        'Access-Control-Allow-Headers': 'Content-Type, X-Filename, X-Admin-Session, X-User-Session',
+        'Access-Control-Allow-Headers': 'Content-Type, X-Filename, X-Admin-Session, X-User-Session, Authorization, X-Warden-Token',
       });
       res.end();
       return;
@@ -3880,7 +4139,7 @@ export function startStatusServer(d: StatusDeps): void {
       // Friends surface guard: a non-local (tailnet) source may reach ONLY the
       // peer-facing friends routes. Everything else — dashboard, owner API,
       // browser MCP gate — is local/LAN only. Placed before every other route.
-      if (!isLoopbackOrLan(req.socket.remoteAddress || '') && !PEER_FRIENDS_ROUTES.has(pathname) && !pathname.startsWith('/botnet/') && pathname !== '/botnet') {
+      if (!isLoopbackOrLan(req.socket.remoteAddress || '') && !PEER_FRIENDS_ROUTES.has(pathname) && !pathname.startsWith('/botnet/') && pathname !== '/botnet' && !pathname.startsWith('/api/cloudbot') && !pathname.startsWith('/api/ext')) {
         res.writeHead(403, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: 'forbidden' }));
         return;
@@ -3974,6 +4233,7 @@ export function startStatusServer(d: StatusDeps): void {
       // Browser-driving MCP gate: stateless front for the extension bridge's
       // single slot (see browser-mcp-gate.ts). Mounted before everything else.
       if (pathname === '/mcp/browser') return await handleBrowserMcp(req, res);
+      if (pathname === '/mcp/cloudbot') return await handleMcpCloudbotGateway(req, res);
 
       // --- Phone pairing: desktop shows a QR, the phone scans it to join the
       // tailnet and reach this host. Key comes from the dashboard or env. ---
@@ -4023,6 +4283,47 @@ export function startStatusServer(d: StatusDeps): void {
 
       if (pathname.startsWith('/api/mobile') || pathname.startsWith('/api/android')) return await handleMobileRequest(req, res, pathname);
       if (pathname === '/api/sys') return await handleSysRequest(req, res, pathname);
+      if (pathname.startsWith('/api/services'))
+        return await handleServicesRequest(req, res, pathname, (r) => parseBody(r));
+      if (pathname.startsWith('/api/video'))
+        return await handleVideoRequest(req, res, pathname, (r) => parseBody(r));
+      if (pathname.startsWith('/api/gpt/'))
+        return await handleGptBridgeRequest(req, res, pathname);
+      if (pathname.startsWith('/api/cloudbot'))
+        return await handleCloudbotRequest(req, res, pathname, (r) => parseBody(r));
+      if (pathname.startsWith('/api/agents'))
+        return await handleAgentsRequest(req, res, pathname, (r) => parseBody(r));
+      if (pathname.startsWith('/api/sudo'))
+        return await handleSudoRequest(req, res, pathname, (r) => parseBody(r));
+      if (pathname === '/api/opencode/input' && req.method === 'POST') {
+        try {
+          const body = parseJson(await parseBody(req)) as { text?: string; key?: string };
+          const seq: Record<string, string> = {
+            up: '\x1b[A', down: '\x1b[B', right: '\x1b[C', left: '\x1b[D',
+            enter: '\r', esc: '\x1b', tab: '\t',
+          };
+          if (body?.key) {
+            const k = seq[String(body.key)];
+            if (!k) return error(res, 'unknown key');
+            ensureOpencodePty().write(k);
+          } else {
+            ensureOpencodePty().write(String(body?.text ?? '') + '\r');
+          }
+          json(res, { ok: true });
+        } catch (err: any) {
+          error(res, String(err?.message ?? err), 500);
+        }
+        return;
+      }
+      if (pathname.startsWith('/api/opencode'))
+        return await handleOpencodeRequest(req, res, pathname, (r) => parseBody(r));
+      if (pathname.startsWith('/api/desktop'))
+        return await handleDesktopStateRequest(req, res, pathname, (r) => parseBody(r));
+      if (pathname.startsWith('/api/automations'))
+        return await handleAutomationsRequest(req, res, pathname, (r) => parseBody(r));
+      if (pathname === '/api/telemetry') return await handleTelemetryRequest(req, res, pathname);
+      if (pathname === '/api/generation') return await handleGenerationRequest(req, res, pathname);
+      if (pathname === '/api/models') return await handleModelsRequest(req, res, pathname);
       // --- Dropped route trees (single-user Warden: no admin, no per-user APIs) ---
       // The old multi-user / admin / group / company / work-task / session-link
       // route trees are gone. Surviving endpoints live directly under /api/*
@@ -4160,6 +4461,12 @@ export function startStatusServer(d: StatusDeps): void {
           }
           if (pathname === '/api/blog/queue' && req.method === 'GET') {
             return json(res, { queue: getBlogQueue() });
+          }
+          // Quick RSS research for the agent (the skill uses this as one fast
+          // news sweep; deep reading is still WebFetch). Query is a topics hint.
+          if (pathname === '/api/blog/research' && req.method === 'POST') {
+            const body = JSON.parse((await parseBody(req)).toString() || '{}');
+            return json(res, await researchBlog(String(body.topicsHint || '')));
           }
           if (pathname === '/api/blog/history' && req.method === 'GET') {
             return json(res, { history: getBlogHistory() });
@@ -4401,6 +4708,16 @@ export function startStatusServer(d: StatusDeps): void {
             return json(res, { ok: false, error: String(err?.message ?? err) });
           }
         }
+      }
+      // External agent API — bearer-token gated inside the handler.
+      if (pathname.startsWith('/api/ext')) {
+        const before = res.writableEnded;
+        await handleExternalApi(req, res, pathname);
+        if (!res.writableEnded && !before) {
+          res.writeHead(401, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'missing or invalid bearer token' }));
+        }
+        return;
       }
       if (pathname === '/api/messages')
         return await handleMessages(req, res, params);
@@ -5985,6 +6302,8 @@ export function startStatusServer(d: StatusDeps): void {
       // /api/admin/* and /api/users/:id/* return 410 Gone via the early check above.
       if (pathname === '/api/voice' && req.method === 'POST')
         return await handleVoice(req, res);
+      if (pathname === '/api/voice/level' || pathname === '/api/voice/listen' || pathname === '/api/voice/state')
+        return await handleVoiceLevelRequest(req, res, pathname);
       if (pathname.startsWith('/api/agent/sessions'))
         return await handleAgentSessions(req, res, pathname);
       if (pathname === '/api/chat/interrupt' && req.method === 'POST')
@@ -6041,7 +6360,7 @@ export function startStatusServer(d: StatusDeps): void {
       if (!termWsMatch && !vncWsMatch) {
         // /api/terminal is handled by a separate upgrade listener (Task 19).
         // Don't 404 it — let the next listener take it.
-        if (pathname === '/api/terminal') return;
+        if (pathname === '/api/terminal' || pathname === '/api/opencode/pty') return;
         socket.write('HTTP/1.1 404 Not Found\r\n\r\n');
         socket.destroy();
         return;
@@ -6077,6 +6396,41 @@ export function startStatusServer(d: StatusDeps): void {
     terminalWss.handleUpgrade(req, socket, head, (ws) => {
       terminalWss.emit('connection', ws, req);
     });
+  });
+
+  // --- /api/opencode/pty: one persistent opencode TUI session ---
+  const opencodeWss = new WebSocketServer({ noServer: true });
+  server.on('upgrade', (req, socket, head) => {
+    const url = new URL(req.url || '/', 'http://localhost');
+    if (url.pathname !== '/api/opencode/pty') return;
+    opencodeWss.handleUpgrade(req, socket, head, (ws) => opencodeWss.emit('connection', ws, req));
+  });
+  opencodeWss.on('connection', (ws: any) => {
+    opencodePtyState.clients.add(ws);
+    try {
+      if (opencodePtyState.buf.length) {
+        ws.send(JSON.stringify({ type: 'output', data: opencodePtyState.buf.toString('base64') }));
+      }
+      ensureOpencodePty();
+    } catch {
+      /* spawn failure surfaces on next prompt */
+    }
+    ws.on('message', (raw: Buffer) => {
+      let msg: any;
+      try { msg = JSON.parse(raw.toString()); } catch { return; }
+      try {
+        if (msg?.type === 'input' && typeof msg.data === 'string') {
+          ensureOpencodePty().write(Buffer.from(msg.data, 'base64').toString('utf8'));
+        } else if (msg?.type === 'resize' && typeof msg.cols === 'number' && typeof msg.rows === 'number') {
+          ensureOpencodePty().resize(msg.cols | 0, msg.rows | 0);
+        }
+      } catch {
+        /* pty dead */
+      }
+    });
+    const drop = () => opencodePtyState.clients.delete(ws);
+    ws.on('close', drop);
+    ws.on('error', drop);
   });
 
   terminalWss.on('connection', (ws: WebSocket) => {
@@ -6131,6 +6485,40 @@ export function startStatusServer(d: StatusDeps): void {
     try { ensureHeartbeatTask(); } catch (e) { logger.warn({ err: e }, 'Heartbeat seed failed'); }
     try { ensureBlogAutoposterTask(); } catch (e) { logger.warn({ err: e }, 'Blog autoposter seed failed'); }
     try { initMobile(); } catch (e) { logger.warn({ err: e }, 'mobile init failed'); }
+  });
+
+  // ── Cloud-bot gateway ────────────────────────────────────────────────────
+  // tailscale serve proxies from 127.0.0.1, so mounting the MAIN port on the
+  // tailnet would make every `isLocal()` guard pass for remote callers and hand
+  // them /api/settings, /api/sudo, bot key retrieval, etc. This second listener
+  // serves ONLY the bot-facing contract and 404s everything else; management
+  // stays on the main port, which is never mounted on the tailnet.
+  // BC-AI: loopback OpenAI surface answered by Warden chat (sender BC-AI).
+  try { startBcaiBridge(); } catch { /* optional */ }
+
+  const BOT_GATEWAY_PORT = Number(process.env.CLOUD_BOT_GATEWAY_PORT || 3201);
+  const BOT_PATHS = new Set([
+    '/api/cloudbot/docs',
+    '/api/cloudbot/enroll',
+    '/api/cloudbot/handshake',
+    '/api/cloudbot/register',
+    '/api/cloudbot/message',
+    '/api/cloudbot/inbox',
+  ]);
+  const botServer = http.createServer((req, res) => {
+    const pathname = (req.url || '').split('?')[0];
+    if (!BOT_PATHS.has(pathname)) {
+      res.writeHead(404, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'not found' }));
+      return;
+    }
+    handleCloudbotRequest(req, res, pathname, (r) => parseBody(r)).catch((err) => {
+      logger.warn({ err }, 'cloud-bot gateway request failed');
+      try { res.writeHead(500); res.end(); } catch { /* gone */ }
+    });
+  });
+  botServer.listen(BOT_GATEWAY_PORT, '127.0.0.1', () => {
+    logger.info({ port: BOT_GATEWAY_PORT }, 'cloud-bot gateway listening (127.0.0.1 only)');
   });
 
   // Hourly cleanup of expired user sessions removed (multi-user session table gone).

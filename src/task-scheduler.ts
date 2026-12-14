@@ -3,7 +3,6 @@ import fs from 'fs';
 import path from 'path';
 
 import { ASSISTANT_NAME, SCHEDULER_POLL_INTERVAL, TIMEZONE, TRIGGER_PATTERN, WORKSPACE_ROOT } from './config.js';
-import { runBlogAutoposter } from './blog-autoposter.js';
 import {
   getDueTasks,
   getTaskById,
@@ -641,19 +640,6 @@ export function startSchedulerLoop(deps: SchedulerDependencies): void {
           continue;
         }
 
-        // Blog autoposter: run the host-side pipeline directly (never injected
-        // into chat), then advance next_run. Works with the GPU disabled /
-        // Ollama stopped provided a cloud LLM (or Ollama) is configured.
-        if (task.id === 'blog-autoposter') {
-          try {
-            void runBlogAutoposter()
-              .then((r) => logger.info({ ok: r.ok, msg: r.message }, 'blog autoposter run'))
-              .catch((e) => logger.warn({ err: e }, 'blog autoposter run failed'));
-            const nextRun = computeNextRun(currentTask);
-            if (nextRun) updateTaskAfterRun(task.id, nextRun, 'blog autoposter ran');
-          } catch { /* ignore */ }
-          continue;
-        }
         // Sentry scans likewise: the host's checkSentryDue() (src/index.ts)
         // fires the peek/deep scans directly as background sentry spawns. The
         // rows exist for visibility + cron editing; skip to avoid double-fire.
