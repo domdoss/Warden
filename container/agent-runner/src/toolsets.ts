@@ -76,7 +76,7 @@ export const TOOLSETS: Record<string, ToolsetDef> = {
     // one provider — the default app (Settings → Default apps, e.g. the
     // browser-driving bridge on the real Chrome). WebSearch/WebFetch (plain
     // HTTP, no browser) stay core.
-    'atlas-core':    { name: 'atlas-core',    includes: ['web','terminal','desktop-vision','documents','media','youtube','friends','bbs'] },
+    'atlas-core':    { name: 'atlas-core',    includes: ['web','terminal','desktop-vision','documents','media','youtube','friends','bbs','tasks'] },
     // Vulkan — the coding specialist, coding-only. Read/Write/Edit/Glob/Grep
     // to edit source, Bash to run builds/tests/git. NO browser, NO desktop,
     // NO screenshot, NO open_app — vulkan edits code and reports done; seeing

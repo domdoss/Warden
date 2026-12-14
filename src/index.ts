@@ -476,6 +476,10 @@ function cleanAgentText(raw: string): string {
     .replace(/\[thinking\][\s\S]*?\[\/thinking\]\s*/g, '')
     .replace(/<(?:think|reasoning)>[\s\S]*?<\/(?:think|reasoning)>\s*/g, '')
     .replace(/<\/?(?:think|reasoning)>\s*/g, '')
+    // Answer wrappers are a model-output habit, not content — the text inside
+    // is the reply. Left in, the tags leak into chat (and MarkdownText hides
+    // anything after an unknown tag).
+    .replace(/<\/?answer>\s*/gi, '')
     .replace(/\[\/thinking\]\s*/g, '')
     .trim();
 }
@@ -3337,6 +3341,9 @@ const IRIS_DIGEST_TASKS = [
 ];
 
 function seedIrisDigestTasks(): void {
+  // A one-way opt-out: once the owner has removed the seeded automations,
+  // never put them back on boot. Set by the loop migration (tasks:no_seed=1).
+  if (getRouterState('tasks:no_seed') === '1') return;
   const existing = new Map((getAllTasks() ?? []).map((t) => [t.id, t]));
   for (const t of IRIS_DIGEST_TASKS) {
     const found = existing.get(t.id);
@@ -3689,6 +3696,8 @@ const SENTRY_TASK_DEFS = [
 const SENTRY_SCANS_ENABLED = false;
 
 function seedSentryTasks(): void {
+  // Same one-way opt-out as the Iris digests: removed automations stay removed.
+  if (getRouterState('tasks:no_seed') === '1') return;
   const existing = new Map((getAllTasks() ?? []).map((t) => [t.id, t]));
   for (const t of SENTRY_TASK_DEFS) {
     const found = existing.get(t.id);
