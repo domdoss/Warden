@@ -145,7 +145,12 @@ async function modelIds(): Promise<string[]> {
     const ids: string[] = [];
     const add = (id: unknown) => {
         const s = String(id ?? '').trim();
-        if (s && !ids.includes(s)) ids.push(s);
+        // Cloud models (kimi-k2.5:cloud, glm-5.2:cloud, …) are listed by
+        // Ollama's tag endpoint but the local shim cannot serve them (410
+        // Gone). Never offer them in the AGENTS ←/→ cycle so a stray arrow
+        // key can't brick the seat.
+        if (!s || /cloud/i.test(s)) return;
+        if (!ids.includes(s)) ids.push(s);
     };
     for (const m of (tags && Array.isArray(tags.models) ? tags.models : [])) add(m?.name);
     for (const m of (strata && Array.isArray(strata.data) ? strata.data : [])) add(m?.id);
@@ -227,6 +232,9 @@ export async function handleAgentsRequest(
             next = at < 0 ? models[0] : models[(at + delta + models.length) % models.length];
         }
         if (!next) return writeError(res, 'no model given', 400), true;
+        if (/cloud/i.test(next)) {
+            return writeError(res, 'cloud models are not served by the local runner; pick a local model'), true;
+        }
 
         applyModel(def, next);
         // Mirror the toolcall wire into the live env, exactly like the settings

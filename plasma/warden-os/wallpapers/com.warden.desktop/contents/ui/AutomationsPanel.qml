@@ -141,7 +141,7 @@ Item {
                 color: root.red
                 font.family: "monospace"
                 font.pixelSize: 13
-                font.letterSpacing: 3
+                font.letterSpacing: 2
                 font.bold: true
             }
             Text {
@@ -160,7 +160,7 @@ Item {
             Item { Layout.fillWidth: true }
             Text {
                 text: "▲▼ select   ←→ " + (root.modeLabel || "mode") + "   OK " + (root.actionLabel || "act")
-                color: "#6d4548"
+                color: "#9d7e83"
                 font.family: "monospace"
                 font.pixelSize: 13
             }
@@ -193,10 +193,23 @@ Item {
                 Rectangle {
                     anchors.fill: parent
                     anchors.margins: 4
-                    radius: 9
-                    color: index === root.selIndex ? "#1a0b0f" : "#0d0809"
-                    border.width: index === root.selIndex ? 2 : 1
+                    radius: 10
+                    color: index === root.selIndex ? "#1c0a0e" : "#990d0809"
+                    border.width: 1
                     border.color: index === root.selIndex ? root.red : root.border
+                    Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                    Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                    Rectangle {
+                        anchors.left: parent.left
+                        anchors.leftMargin: 3
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 2
+                        height: Math.max(0, parent.height - 18)
+                        radius: 1
+                        color: root.red
+                        opacity: index === root.selIndex ? 0.95 : 0
+                        Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                    }
 
                     ColumnLayout {
                         anchors.fill: parent
@@ -241,7 +254,7 @@ Item {
                             Layout.fillWidth: true
                             Layout.fillHeight: true
                             text: root.whatItDoes(modelData)
-                            color: "#c8b3b5"
+                            color: "#d4c0c2"
                             font.family: "monospace"
                             font.pixelSize: 13
                             wrapMode: Text.WordWrap
@@ -275,7 +288,7 @@ Item {
         Text {
             Layout.topMargin: 2
             text: "PAUSED"
-            color: "#6d4548"
+            color: "#9d7e83"
             font.family: "monospace"
             font.pixelSize: 11
             font.letterSpacing: 2
@@ -304,7 +317,9 @@ Item {
                     anchors.fill: parent
                     anchors.leftMargin: 2
                     anchors.rightMargin: 2
-                    color: parent.selected ? "#170a0d" : "transparent"
+                    color: parent.selected ? "#1c0a0e" : "transparent"
+                    radius: 5
+                    Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
                 }
                 Rectangle {
                     width: 3
@@ -323,7 +338,7 @@ Item {
 
                     Rectangle {
                         width: 6; height: 6; radius: 3
-                        color: "#2a1418"
+                        color: "#36242a"
                         border.width: 1
                         border.color: root.border
                     }
@@ -333,7 +348,7 @@ Item {
                         Text {
                             width: parent.width
                             text: modelData.label
-                            color: ((root.selIndex - root.activeRows.length) === index) ? root.ember : "#8b7376"
+                            color: ((root.selIndex - root.activeRows.length) === index) ? root.ember : "#a68e93"
                             font.family: "monospace"
                             font.pixelSize: 14
                             elide: Text.ElideRight
@@ -342,7 +357,7 @@ Item {
                             width: parent.width
                             text: (modelData.kind === "timer" ? "timer" : root.humanCron(modelData.schedule))
                                 + (modelData.nextRun ? " · next " + root.rel(modelData.nextRun) : "")
-                            color: "#4e3538"
+                            color: "#8e7379"
                             font.family: "monospace"
                             font.pixelSize: 11
                             elide: Text.ElideRight
@@ -350,7 +365,7 @@ Item {
                     }
                     Text {
                         text: "OFF"
-                        color: "#4e3538"
+                        color: "#8e7379"
                         font.family: "monospace"
                         font.pixelSize: 12
                     }

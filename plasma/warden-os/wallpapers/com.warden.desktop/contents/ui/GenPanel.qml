@@ -7,7 +7,7 @@ Item {
 
     RowLayout {
         anchors.fill: parent
-        spacing: 10
+        spacing: 12
         ListPanel {
             Layout.fillWidth: true
             Layout.fillHeight: true

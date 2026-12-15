@@ -32,14 +32,18 @@ Item {
             Layout.fillWidth: true
             Layout.preferredHeight: 70
             radius: 10
-            color: "#0d0809"
+            color: "#990d0809"
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: "#120a0b" }
+                GradientStop { position: 1.0; color: "#110d11" }
+            }
             border.width: 1
             border.color: cb.border
             ColumnLayout {
                 anchors.fill: parent
                 anchors.margins: 8
                 spacing: 3
-                Text { text: "TAILSCALE TUNNEL"; color: cb.red; font.family: "monospace"; font.pixelSize: 13; font.letterSpacing: 3; font.bold: true }
+                Text { text: "TAILSCALE TUNNEL"; color: cb.red; font.family: "monospace"; font.pixelSize: 13; font.letterSpacing: 2; font.bold: true }
                 Text {
                     text: ts.tunnelUrl ? ts.tunnelUrl : "no tailnet address"
                     color: cb.text
@@ -55,7 +59,7 @@ Item {
             }
         }
 
-        Text { text: "BOTS"; color: cb.red; font.family: "monospace"; font.pixelSize: 13; font.letterSpacing: 3; font.bold: true }
+        Text { text: "BOTS"; color: cb.red; font.family: "monospace"; font.pixelSize: 13; font.letterSpacing: 2; font.bold: true }
 
         ListView {
             Layout.fillWidth: true
@@ -67,7 +71,11 @@ Item {
                 width: ListView.view.width
                 height: 65
                 radius: 8
-                color: "#0d0809"
+                color: "#060506"
+                gradient: Gradient {
+                    GradientStop { position: 0.0; color: "#120a0b" }
+                    GradientStop { position: 1.0; color: "#110d11" }
+                }
                 border.width: 1
                 border.color: cb.border
                 RowLayout {

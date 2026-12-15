@@ -8,6 +8,8 @@
  * POST /api/desktop/panel/step       { screen, order: [...], delta: 1|-1 }
  */
 import http from 'http';
+import { execFile } from 'child_process';
+import os from 'os';
 import fs from 'fs';
 import path from 'path';
 import { handleDesktopFocusRequest } from './desktop-focus.js';
@@ -17,11 +19,13 @@ const STATE_FILE = path.join(DATA_DIR, 'desktop-state.json');
 
 const PANELS = [
     'voice', 'chat', 'system', 'agents', 'bots', 'memory',
-    'automations', 'calendar', 'projects', 'console',
+    'automations', 'calendar', 'projects', 'goal', 'console',
 ];
 
 interface DesktopState {
     panels: Record<string, string>;
+    // Which hologram variant the Voice panel shows, per screen.
+    holo: Record<string, number>;
     updatedAt: string | null;
 }
 
@@ -30,10 +34,11 @@ function readState(): DesktopState {
         const raw = JSON.parse(fs.readFileSync(STATE_FILE, 'utf-8'));
         return {
             panels: raw && raw.panels && typeof raw.panels === 'object' ? raw.panels : {},
+            holo: raw && raw.holo && typeof raw.holo === 'object' ? raw.holo : {},
             updatedAt: raw.updatedAt || null,
         };
     } catch {
-        return { panels: {}, updatedAt: null };
+        return { panels: {}, holo: {}, updatedAt: null };
     }
 }
 
@@ -93,9 +98,59 @@ export async function handleDesktopStateRequest(
         return handleDesktopFocusRequest(req, res, pathname, readBodyFn);
     }
 
+    if (req.method === 'GET' && pathname === '/api/desktop/cursor') {
+        // Global pointer position for the gaze-tracking orb. Wayland hides it
+        // from apps; the KWin script (warden-cursor) publishes it to a file via
+        // the org.warden.Cursor session-bus service, and we serve that.
+        const runtime = process.env.XDG_RUNTIME_DIR || `/run/user/${typeof process.getuid === 'function' ? process.getuid() : 1000}`;
+        const cursorFile = path.join(runtime, 'warden-cursor.json');
+        try {
+            const d = JSON.parse(fs.readFileSync(cursorFile, 'utf-8'));
+            if (Number.isFinite(Number(d?.x)) && Number.isFinite(Number(d?.y))) {
+                writeJson(res, 200, { ok: true, x: Number(d.x), y: Number(d.y), source: 'kwin' });
+                return true;
+            }
+        } catch { /* fall through to xdotool */ }
+        // XWayland fallback (only reliable over X windows).
+        execFile('xdotool', ['getmouselocation'], { timeout: 900 }, (err, stdout) => {
+            if (err || !stdout) return writeJson(res, 200, { ok: false });
+            const mx = /x:(\d+)/.exec(stdout);
+            const my = /y:(\d+)/.exec(stdout);
+            if (!mx || !my) return writeJson(res, 200, { ok: false });
+            writeJson(res, 200, { ok: true, x: Number(mx[1]), y: Number(my[1]), source: 'xdotool' });
+        });
+        return true;
+    }
+
     if (req.method === 'GET' && pathname === '/api/desktop/state') {
         const state = readState();
         writeJson(res, 200, { ...state, default: 'chat', panels_list: PANELS });
+        return true;
+    }
+
+    if (req.method === 'POST' && pathname === '/api/desktop/holo/step') {
+        const body = await readBody(req, readBodyFn).catch(() => ({}));
+        const screen = String(body?.screen || 'display');
+        const delta = Number(body?.delta) >= 0 ? 1 : -1;
+        const state = readState();
+        const cur = Number(state.holo[screen]) || 0;
+        const next = (cur + delta + 4) % 4;   // 4 hologram variants
+        state.holo[screen] = next;
+        state.updatedAt = new Date().toISOString();
+        writeState(state);
+        writeJson(res, 200, { ok: true, screen, index: next });
+        return true;
+    }
+
+    if (req.method === 'POST' && pathname === '/api/desktop/holo') {
+        const body = await readBody(req, readBodyFn).catch(() => ({}));
+        const screen = String(body?.screen || 'display');
+        const index = Math.max(0, Math.min(9, Math.floor(Number(body?.index) || 0)));
+        const state = readState();
+        state.holo[screen] = index;
+        state.updatedAt = new Date().toISOString();
+        writeState(state);
+        writeJson(res, 200, { ok: true, screen, index });
         return true;
     }
 

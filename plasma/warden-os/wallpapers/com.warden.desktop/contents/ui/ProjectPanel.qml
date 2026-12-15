@@ -88,7 +88,12 @@ Item {
         Rectangle {
             Layout.fillHeight: true
             Layout.preferredWidth: Math.max(300, parent.width * 0.36)
-            color: "#0a0607"
+            color: "#120a0b"
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: "#e6191718" }
+                GradientStop { position: 0.22; color: "#ed0f0d0e" }
+                GradientStop { position: 1.0; color: "#f5060506" }
+            }
             border.width: 1
             border.color: root.border
             radius: 8
@@ -105,7 +110,7 @@ Item {
                         color: root.red
                         font.family: "monospace"
                         font.pixelSize: 15
-                        font.letterSpacing: 3
+                        font.letterSpacing: 2
                         font.bold: true
                     }
                     Item { Layout.fillWidth: true }
@@ -128,10 +133,23 @@ Item {
                     delegate: Rectangle {
                         width: ListView.view.width
                         height: 83
-                        radius: 6
-                        color: index === root.selIndex ? "#1c0a0e" : "#0d0809"
+                        radius: 10
+                        color: index === root.selIndex ? "#1c0a0e" : "#990d0809"
                         border.width: 1
                         border.color: index === root.selIndex ? root.red : root.border
+                        Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                        Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                        Rectangle {
+                            anchors.left: parent.left
+                            anchors.leftMargin: 3
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 2
+                            height: Math.max(0, parent.height - 18)
+                            radius: 1
+                            color: root.red
+                            opacity: index === root.selIndex ? 0.95 : 0
+                            Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                        }
 
                         ColumnLayout {
                             anchors.fill: parent
@@ -150,7 +168,7 @@ Item {
                                 Text {
                                     Layout.fillWidth: true
                                     text: modelData.name || "project"
-                                    color: index === root.selIndex ? root.text : "#c9b6b8"
+                                    color: index === root.selIndex ? root.text : "#d4c0c2"
                                     font.family: "monospace"
                                     font.pixelSize: 17
                                     font.bold: index === root.selIndex
@@ -168,7 +186,7 @@ Item {
                                 Layout.fillWidth: true
                                 height: 3
                                 radius: 2
-                                color: "#1a0d10"
+                                color: "#120a0b"
                                 Rectangle {
                                     width: parent.width * root.cardPct(index) / 100
                                     height: parent.height
@@ -211,7 +229,12 @@ Item {
         Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            color: "#0a0607"
+            color: "#120a0b"
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: "#e6191718" }
+                GradientStop { position: 0.22; color: "#ed0f0d0e" }
+                GradientStop { position: 1.0; color: "#f5060506" }
+            }
             border.width: 1
             border.color: root.border
             radius: 8
@@ -250,7 +273,7 @@ Item {
                     Item { Layout.fillWidth: true }
                     Text {
                         text: root.depth === 1 ? "◂ OK = toggle · → BACK" : "OK = open tasks"
-                        color: "#6d4548"
+                        color: "#9d7e83"
                         font.family: "monospace"
                         font.pixelSize: 14
                     }
@@ -260,7 +283,7 @@ Item {
                     Layout.fillWidth: true
                     height: 4
                     radius: 2
-                    color: "#1a0d10"
+                    color: "#120a0b"
                     Rectangle {
                         width: parent.width * root.pct() / 100
                         height: parent.height
@@ -294,9 +317,22 @@ Item {
                         width: taskList.width
                         height: 48
                         radius: 5
-                        color: (root.depth === 1 && index === root.taskIndex) ? "#1c0a0e" : "#0d0809"
+                        color: (root.depth === 1 && index === root.taskIndex) ? "#1c0a0e" : "#990d0809"
                         border.width: 1
-                        border.color: (root.depth === 1 && index === root.taskIndex) ? root.red : "#1e0b0e"
+                        border.color: (root.depth === 1 && index === root.taskIndex) ? root.red : "#2a1a20"
+                        Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                        Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                        Rectangle {
+                            anchors.left: parent.left
+                            anchors.leftMargin: 3
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 2
+                            height: Math.max(0, parent.height - 18)
+                            radius: 1
+                            color: root.red
+                            opacity: (root.depth === 1 && index === root.taskIndex) ? 0.95 : 0
+                            Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                        }
 
                         RowLayout {
                             anchors.fill: parent
@@ -305,7 +341,7 @@ Item {
                             spacing: 8
 
                             Rectangle {
-                                width: 12; height: 17; radius: 6
+                                width: 12; height: 17; radius: 10
                                 color: modelData.status === "completed" ? root.red : "transparent"
                                 border.width: 1
                                 border.color: modelData.status === "completed" ? root.red : "#5a2a2e"
@@ -314,7 +350,7 @@ Item {
                             Text {
                                 Layout.fillWidth: true
                                 text: modelData.title || "task"
-                                color: modelData.status === "completed" ? "#7d6467" : root.text
+                                color: modelData.status === "completed" ? "#9a8388" : root.text
                                 font.family: "monospace"
                                 font.pixelSize: 16
                                 font.strikeout: modelData.status === "completed"

@@ -1,0 +1,12 @@
+{
+  "KPackageStructure": "Plasma/Applet",
+  "KPlugin": {
+    "Id": "com.warden.nudge",
+    "Name": "Warden Nudge Loop",
+    "Description": "Set the standing goal for the large chain and the interval at which it is injected into Warden's live prompt",
+    "Icon": "chronometer",
+    "Category": "Utilities",
+    "License": "MIT"
+  },
+  "X-Plasma-API-Minimum-Version": "6.0"
+}

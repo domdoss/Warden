@@ -75,7 +75,12 @@ Item {
             Layout.fillWidth: true
             Layout.preferredHeight: 330
             radius: 10
-            color: "#0d0809"
+            color: "#120a0b"
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: "#e6191718" }
+                GradientStop { position: 0.22; color: "#ed0f0d0e" }
+                GradientStop { position: 1.0; color: "#f5060506" }
+            }
             border.width: 1
             border.color: cp.border
 
@@ -92,7 +97,7 @@ Item {
                         color: cp.red
                         font.family: "monospace"
                         font.pixelSize: 13
-                        font.letterSpacing: 3
+                        font.letterSpacing: 2
                         font.bold: true
                     }
                     Text {
@@ -137,7 +142,7 @@ Item {
                         Layout.preferredWidth: 264
                         Layout.preferredHeight: 264
                         Layout.alignment: Qt.AlignTop
-                        radius: 6
+                        radius: 10
                         color: "#f4f1ee"
                         border.width: 1
                         border.color: cp.border
@@ -161,7 +166,7 @@ Item {
                             width: parent.width - 20
                             visible: qr.status === Image.Error || qr.status === Image.Null
                             text: cp.qrError || "qr unavailable — is the tunnel up?"
-                            color: "#5a1418"
+                            color: "#99241015"
                             font.family: "monospace"
                             font.pixelSize: 12
                             wrapMode: Text.WordWrap
@@ -213,8 +218,13 @@ Item {
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: 64
-            radius: 8
-            color: "#0b0708"
+            radius: 10
+            color: "#120a0b"
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: "#e6191718" }
+                GradientStop { position: 0.22; color: "#ed0f0d0e" }
+                GradientStop { position: 1.0; color: "#f5060506" }
+            }
             border.width: 1
             border.color: cp.border
 
@@ -257,10 +267,16 @@ Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.minimumHeight: 150
-            radius: 8
-            color: "#0b0708"
+            radius: 10
+            color: "#120a0b"
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: "#e6191718" }
+                GradientStop { position: 0.22; color: "#ed0f0d0e" }
+                GradientStop { position: 1.0; color: "#f5060506" }
+            }
             border.width: 1
             border.color: cp.botId ? cp.ember : cp.border
+            Behavior on border.color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
 
             ColumnLayout {
                 anchors.fill: parent
@@ -334,7 +350,7 @@ Item {
                     Layout.fillWidth: true
                     visible: !!cp.botId
                     text: "console:  OK = kill/revoke  ·  KEY = rotate key  ·  ↑↓ = pick"
-                    color: "#5a1418"
+                    color: "#99241015"
                     font.family: "monospace"
                     font.pixelSize: 12
                     wrapMode: Text.WordWrap
