@@ -16,7 +16,7 @@ WallpaperItem {
     readonly property string deepRed: "#b3121a"
     readonly property string ember: "#ff7a45"
     readonly property string ink: "#050304"
-    readonly property string card: "#0b0708"
+    readonly property string card: "#100b0c0e"
     readonly property string border: "#2a0f13"
     readonly property string dim: "#8a5a5f"
     readonly property string text: "#f2e9ea"
@@ -25,11 +25,11 @@ WallpaperItem {
 
     readonly property var order: [
         "voice", "chat", "system", "agents", "bots", "memory",
-        "automations", "calendar", "projects", "console"
+        "automations", "calendar", "projects", "goal", "console"
     ]
     readonly property var labels: ({
         voice: "VOICE", chat: "CHAT", system: "SYSTEM", agents: "AGENTS", bots: "CLOUD BOTS", memory: "MEMORY",
-        automations: "AUTOMATIONS", calendar: "CALENDAR", projects: "PROJECTS", console: "OPENCODE"
+        automations: "AUTOMATIONS", calendar: "CALENDAR", projects: "PROJECTS", goal: "GOAL", console: "OPENCODE"
     })
 
     property var sysData: ({})
@@ -114,6 +114,7 @@ WallpaperItem {
         if (id === "automations") return "AutomationsPanel.qml";
         if (id === "calendar") return "CalendarPanel.qml";
         if (id === "projects") return "ProjectPanel.qml";
+        if (id === "goal") return "GoalPanel.qml";
         if (id === "console") return "ConsolePanel.qml";
         return "ListPanel.qml";
     }
@@ -136,32 +137,36 @@ WallpaperItem {
     Shortcut { sequence: "Meta+Alt+Left"; onActivated: root.stepPanel(-1) }
 
     // ── background: black with a red bloom ───────────────────────────────────
-    Rectangle { anchors.fill: parent; color: "#040203" }
+    Rectangle { anchors.fill: parent; color: "#050304" }
     Canvas {
         anchors.fill: parent
+        onWidthChanged: requestPaint()
+        onHeightChanged: requestPaint()
         onPaint: {
             var ctx = getContext("2d");
+            ctx.clearRect(0, 0, width, height);
+            if (width < 2 || height < 2) return;
             var g = ctx.createRadialGradient(width * 0.72, height * 0.18, 40, width * 0.72, height * 0.18, Math.max(width, height) * 0.9);
-            g.addColorStop(0, "rgba(179,18,26,0.16)");
-            g.addColorStop(0.45, "rgba(120,10,18,0.06)");
+            g.addColorStop(0, "rgba(179,32,45,0.13)");
+            g.addColorStop(0.45, "rgba(120,25,36,0.045)");
             g.addColorStop(1, "rgba(0,0,0,0)");
             ctx.fillStyle = g;
             ctx.fillRect(0, 0, width, height);
             var g2 = ctx.createRadialGradient(width * 0.1, height * 0.9, 20, width * 0.1, height * 0.9, Math.max(width, height) * 0.7);
-            g2.addColorStop(0, "rgba(255,122,69,0.07)");
+            g2.addColorStop(0, "rgba(255,122,69,0.04)");
             g2.addColorStop(1, "rgba(0,0,0,0)");
             ctx.fillStyle = g2;
             ctx.fillRect(0, 0, width, height);
         }
     }
     Repeater {
-        model: 46
+        model: Math.ceil(root.height / 22)
         Rectangle {
             width: parent.width
             height: 1
             y: index * 22
             color: "#1a0a0c"
-            opacity: 0.30
+            opacity: 0.13
         }
     }
     // faint lattice mark watermark
@@ -173,7 +178,7 @@ WallpaperItem {
         anchors.bottom: parent.bottom
         anchors.rightMargin: -width * 0.18
         anchors.bottomMargin: -height * 0.10
-        opacity: 0.045
+        opacity: 0.035
         fillMode: Image.PreserveAspectFit
     }
 
@@ -258,14 +263,14 @@ WallpaperItem {
                             font.family: "monospace"
                             font.pixelSize: 34
                             font.bold: true
-                            font.letterSpacing: 8
+                            font.letterSpacing: 6
                         }
                         Text {
                             text: "AGENT CONTROL PLANE"
-                            color: root.deepRed
+                            color: root.dim
                             font.family: "monospace"
                             font.pixelSize: 13
-                            font.letterSpacing: 5
+                            font.letterSpacing: 3
                         }
                         Rectangle {
                             width: 150
@@ -294,7 +299,7 @@ WallpaperItem {
                             height: 54
                             width: chip.width + 20
                             radius: 5
-                            color: "#0d0708"
+                            color: "#990d0809"
                             border.width: 1
                             border.color: root.border
                             RowLayout {
@@ -314,9 +319,10 @@ WallpaperItem {
                     height: 54
                     width: 280
                     radius: 9
-                    color: "#0d0708"
+                    color: "#990d0809"
                     border.width: 1
                     border.color: pillBusy ? root.red : root.border
+                    Behavior on border.color { ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
 
                     readonly property var prog: {
                         var p = (root.status && root.status.progress) ? root.status.progress : [];
@@ -503,14 +509,16 @@ WallpaperItem {
                     height: 37
                     width: tabLabel.implicitWidth + 22
                     radius: 4
-                    color: modelData === root.panelId ? root.red : "#0d0809"
+                    color: modelData === root.panelId ? "#2a0d10" : "#990d0809"
                     border.width: 1
                     border.color: modelData === root.panelId ? root.red : root.border
+                    Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                    Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
                     Text {
                         id: tabLabel
                         anchors.centerIn: parent
                         text: root.labels[modelData] || modelData
-                        color: modelData === root.panelId ? "#0a0405" : root.dim
+                        color: modelData === root.panelId ? root.text : root.dim
                         font.family: "monospace"
                         font.pixelSize: 15
                         font.bold: modelData === root.panelId
@@ -521,9 +529,9 @@ WallpaperItem {
                         width: parent.width * 0.6
                         height: 2
                         radius: 1
-                        visible: modelData === root.panelId
                         color: root.red
-                        opacity: 0.85
+                        opacity: modelData === root.panelId ? 0.95 : 0
+                        Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
                     }
                 }
             }
@@ -544,6 +552,12 @@ WallpaperItem {
                 Layout.bottomMargin: 140
                 radius: 12
                 color: root.card
+                gradient: Gradient {
+                    GradientStop { position: 0.0; color: "#2bffb283" }
+                    GradientStop { position: 0.08; color: "#10ff9658" }
+                    GradientStop { position: 0.22; color: "#1f0f11" }
+                    GradientStop { position: 1.0; color: "#0d0809" }
+                }
                 border.width: 1
                 border.color: root.border
 
@@ -579,22 +593,38 @@ WallpaperItem {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         source: root.panelSource(root.panelId)
+                        NumberAnimation {
+                            id: panelFade
+                            target: loader
+                            property: "opacity"
+                            from: 0.88
+                            to: 1.0
+                            duration: 180
+                            easing.type: Easing.OutCubic
+                        }
                         onLoaded: {
                             if (item) {
                                 item.apiBase = root.apiBase;
                                 if (item.panelKind !== undefined) item.panelKind = root.panelId;
+                                panelFade.restart();
                             }
                         }
                     }
                 }
             }
 
-            // right tab sidebar
+            // right tab sidebar — not on VOICE, the hologram rail replaces it there
             Rectangle {
+                visible: root.panelId !== "voice"
                 Layout.preferredWidth: 270
                 Layout.fillHeight: true
                 radius: 10
-                color: "#080506"
+                color: "#060506"
+                gradient: Gradient {
+                    GradientStop { position: 0.0; color: "#e6191718" }
+                    GradientStop { position: 0.22; color: "#ed0f0d0e" }
+                    GradientStop { position: 1.0; color: "#f5060506" }
+                }
                 border.width: 1
                 border.color: root.border
 

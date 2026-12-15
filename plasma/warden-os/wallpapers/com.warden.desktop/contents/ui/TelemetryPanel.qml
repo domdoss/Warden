@@ -254,7 +254,8 @@ Item {
         // RAM / load / disks
         Rectangle {
             Layout.fillWidth: true
-            Layout.preferredHeight: 74
+            Layout.preferredHeight: 94
+            Layout.minimumHeight: 94
             radius: 10
             color: "#0d0809"
             border.width: 1

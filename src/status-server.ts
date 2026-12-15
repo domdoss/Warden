@@ -149,6 +149,8 @@ const runBlogAutoposter = async (): Promise<null> => null;
 const publishDraftById = async (_id: unknown): Promise<null> => null;
 const dismissDraft = (_id: unknown): null => null;
 const researchBlog = async (_topicsHint: string): Promise<null> => null;
+import { readGoalHeartbeatConfig, writeGoalHeartbeatConfig, type GoalHeartbeatConfig } from './goal-heartbeat.js';
+import { syncTaskLoopTask, getTaskLoopStatus, ensureTaskLoopTask, stopTaskLoop } from './task-loop.js';
 import { ollamaIsAvailable } from './ollama-client.js';
 import { ollamaModelSupportsThinking } from './ollama-native.js';
 import {
@@ -250,6 +252,7 @@ import {
   updateTimesheetEntry,
   getActiveTimers,
   getWorkTasks,
+  getWorkTask,
   createWorkTask,
   updateWorkTask,
   deleteWorkTask as deleteWorkTaskDb,
@@ -3311,6 +3314,10 @@ function ensureHeartbeatTask(): void {
   if (!getTaskById(HEARTBEAT_TASK_ID)) syncHeartbeatTask(readHeartbeatConfig());
 }
 
+// ── Goal heartbeat / task loop ──────────────────────────────────────────────
+// Config + loop logic live in goal-heartbeat.ts / task-loop.ts so the status
+// API, the scheduler, and the agent-runner all share one definition.
+
 // ── Scheduled task ──────────────────────────────────────────────────────────
 // The blog autoposter is a SKILL (data/skills/blog-autoposter/SKILL.md), not
 // this file. The scheduled task's prompt points the agent at the skill; the
@@ -5785,6 +5792,76 @@ export function startStatusServer(d: StatusDeps): void {
         syncHeartbeatTask(cfg);
         return json(res, { ok: true, enabled: cfg.enabled });
       }
+      // Goal heartbeat: periodic goal reminder injected into the running seat's
+      // prompt (never a new chat turn). GET reads it for the desktop GOAL page /
+      // widget; PUT/POST updates it. Accept POST too so simple QML fetch widgets
+      // can write without a PUT helper.
+      if (pathname === '/api/goal-heartbeat' && req.method === 'GET') {
+        return json(res, readGoalHeartbeatConfig());
+      }
+      if (pathname === '/api/goal-heartbeat' && (req.method === 'PUT' || req.method === 'POST')) {
+        const body = parseJson(await parseBody(req)) as {
+          goal?: string; enabled?: boolean; intervalMinutes?: number;
+          projectId?: string | null; armedAt?: string | null; model?: string;
+        };
+        const prev = readGoalHeartbeatConfig();
+        const intervalRaw = body.intervalMinutes !== undefined ? Number(body.intervalMinutes) : prev.intervalMinutes;
+        const intervalMinutes = Number.isFinite(intervalRaw)
+          ? Math.min(1440, Math.max(1, Math.round(intervalRaw)))
+          : prev.intervalMinutes;
+        const cfg: GoalHeartbeatConfig = {
+          enabled: body.enabled !== undefined ? !!body.enabled : prev.enabled,
+          goal: typeof body.goal === 'string' ? body.goal : prev.goal,
+          intervalMinutes,
+          lastInjectedAt: prev.lastInjectedAt,
+          projectId: body.projectId !== undefined
+            ? (typeof body.projectId === 'string' && body.projectId.trim() ? body.projectId.trim() : null)
+            : prev.projectId,
+          armedAt: body.armedAt !== undefined
+            ? (typeof body.armedAt === 'string' && body.armedAt.trim() ? body.armedAt.trim() : null)
+            : prev.armedAt,
+          model: typeof body.model === 'string' && body.model.trim() ? body.model.trim() : prev.model,
+        };
+        writeGoalHeartbeatConfig(cfg);
+        if (!cfg.enabled) stopTaskLoop('disabled'); else syncTaskLoopTask(cfg);
+        return json(res, { ok: true, ...cfg });
+      }
+      // Task loop control — the same config as goal-heartbeat plus the resolved
+      // loop state. Warden calls this from chat ("finish the tasks tonight") with
+      // { enabled:true, armedAt:"<ISO>" } or { enabled:true, intervalMinutes:5 }.
+      if (pathname === '/api/task-loop' && req.method === 'GET') {
+        return json(res, getTaskLoopStatus());
+      }
+      if (pathname === '/api/task-loop' && (req.method === 'PUT' || req.method === 'POST')) {
+        const body = parseJson(await parseBody(req)) as {
+          enabled?: boolean; goal?: string; intervalMinutes?: number;
+          projectId?: string | null; armedAt?: string | null;
+          armAt?: string | null; inMinutes?: number; model?: string;
+        };
+        const prev = readGoalHeartbeatConfig();
+        const intervalRaw = body.intervalMinutes !== undefined ? Number(body.intervalMinutes) : prev.intervalMinutes;
+        const intervalMinutes = Number.isFinite(intervalRaw)
+          ? Math.min(1440, Math.max(1, Math.round(intervalRaw)))
+          : prev.intervalMinutes;
+        let armedAt = body.armedAt !== undefined ? body.armedAt : (body.armAt !== undefined ? body.armAt : prev.armedAt);
+        if (body.inMinutes !== undefined && Number.isFinite(Number(body.inMinutes))) {
+          armedAt = new Date(Date.now() + Math.max(0, Number(body.inMinutes)) * 60000).toISOString();
+        }
+        const cfg: GoalHeartbeatConfig = {
+          enabled: body.enabled !== undefined ? !!body.enabled : (body.armedAt || body.armAt || body.inMinutes !== undefined ? true : prev.enabled),
+          goal: typeof body.goal === 'string' ? body.goal : prev.goal,
+          intervalMinutes,
+          lastInjectedAt: prev.lastInjectedAt,
+          projectId: body.projectId !== undefined
+            ? (typeof body.projectId === 'string' && body.projectId.trim() ? body.projectId.trim() : null)
+            : prev.projectId,
+          armedAt: typeof armedAt === 'string' && armedAt.trim() ? armedAt.trim() : null,
+          model: typeof body.model === 'string' && body.model.trim() ? body.model.trim() : prev.model,
+        };
+        writeGoalHeartbeatConfig(cfg);
+        if (!cfg.enabled) stopTaskLoop('disabled'); else syncTaskLoopTask(cfg);
+        return json(res, { ok: true, ...cfg, status: getTaskLoopStatus() });
+      }
       if (pathname === '/api/alarms' && req.method === 'GET') {
         return json(res, { alarms: getUserAlarms(OWNER_JID) });
       }
@@ -5885,11 +5962,27 @@ export function startStatusServer(d: StatusDeps): void {
           const body = parseJson(await parseBody(req)) as {
             title: string; description?: string; priority?: string;
             assigned_to?: string; due_date?: string; project_id?: string;
+            parent_id?: string | null; test_command?: string;
           };
           if (!body.title || !body.title.trim()) {
             res.writeHead(400, { 'Content-Type': 'application/json' });
             res.end(JSON.stringify({ error: 'title required' }));
             return;
+          }
+          const projectId = body.project_id || PERSONAL_PROJECT_ID;
+          const parentId = typeof body.parent_id === 'string' && body.parent_id.trim() ? body.parent_id.trim() : null;
+          if (parentId) {
+            const parent = getWorkTask(parentId);
+            if (!parent) {
+              res.writeHead(404, { 'Content-Type': 'application/json' });
+              res.end(JSON.stringify({ error: 'parent task not found' }));
+              return;
+            }
+            if ((parent.project_id || null) !== (projectId || null)) {
+              res.writeHead(400, { 'Content-Type': 'application/json' });
+              res.end(JSON.stringify({ error: 'parent task must be in the same project' }));
+              return;
+            }
           }
           const task = createWorkTask({
             title: body.title.trim(),
@@ -5898,7 +5991,9 @@ export function startStatusServer(d: StatusDeps): void {
             assigned_to: body.assigned_to,
             created_by: OWNER_JID,
             due_date: body.due_date,
-            project_id: body.project_id || PERSONAL_PROJECT_ID,
+            project_id: projectId,
+            parent_id: parentId,
+            test_command: typeof body.test_command === 'string' ? body.test_command : undefined,
           });
           res.writeHead(201, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ ok: true, task }));
@@ -5942,6 +6037,57 @@ export function startStatusServer(d: StatusDeps): void {
       // project Tasks kanban (renderProjectWorkTasks) + assign/delete handlers
       // use these.
       const projTasksListMatch = pathname.match(/^\/api\/projects\/([^/]+)\/tasks$/);
+      if (projTasksListMatch && req.method === 'POST') {
+        // Create a project task (the dashboard's add-task button already POSTs
+        // here; without this handler it 404'd). Accepts parent_id for subtasks.
+        try {
+          const pid = decodeURIComponent(projTasksListMatch[1]);
+          if (!getProject(pid)) {
+            res.writeHead(404, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ error: 'project not found' }));
+            return;
+          }
+          const body = parseJson(await parseBody(req)) as Record<string, any>;
+          const title = typeof body.title === 'string' ? body.title.trim() : '';
+          if (!title) {
+            res.writeHead(400, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ error: 'title required' }));
+            return;
+          }
+          const parentId = typeof body.parent_id === 'string' && body.parent_id.trim() ? body.parent_id.trim() : null;
+          if (parentId) {
+            const parent = getWorkTask(parentId);
+            if (!parent) {
+              res.writeHead(404, { 'Content-Type': 'application/json' });
+              res.end(JSON.stringify({ error: 'parent task not found' }));
+              return;
+            }
+            if (parent.project_id !== pid) {
+              res.writeHead(400, { 'Content-Type': 'application/json' });
+              res.end(JSON.stringify({ error: 'parent task must be in the same project' }));
+              return;
+            }
+          }
+          const task = createWorkTask({
+            title,
+            description: typeof body.description === 'string' ? body.description : '',
+            notes: typeof body.notes === 'string' ? body.notes : '',
+            priority: typeof body.priority === 'string' ? body.priority : 'medium',
+            assigned_to: typeof body.assigned_to === 'string' ? body.assigned_to : undefined,
+            created_by: typeof body.created_by === 'string' && body.created_by ? body.created_by : OWNER_JID,
+            due_date: typeof body.due_date === 'string' && body.due_date ? body.due_date : undefined,
+            project_id: pid,
+            parent_id: parentId,
+            test_command: typeof body.test_command === 'string' && body.test_command.trim() ? body.test_command.trim() : undefined,
+          });
+          res.writeHead(201, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ok: true, task }));
+        } catch (err: any) {
+          res.writeHead(500, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: err.message }));
+        }
+        return;
+      }
       if (projTasksListMatch && req.method === 'GET') {
         const pid = decodeURIComponent(projTasksListMatch[1]);
         res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -5954,6 +6100,29 @@ export function startStatusServer(d: StatusDeps): void {
         if (req.method === 'PUT' || req.method === 'PATCH') {
           try {
             const body = parseJson(await parseBody(req)) as Record<string, any>;
+            if (body.parent_id !== undefined) {
+              const pv = typeof body.parent_id === 'string' ? body.parent_id.trim() : '';
+              if (pv) {
+                if (pv === tid) {
+                  res.writeHead(400, { 'Content-Type': 'application/json' });
+                  res.end(JSON.stringify({ error: 'task cannot be its own parent' }));
+                  return;
+                }
+                const parent = getWorkTask(pv);
+                const current = getWorkTask(tid);
+                const proj = body.project_id !== undefined ? body.project_id : current?.project_id;
+                if (!parent) {
+                  res.writeHead(404, { 'Content-Type': 'application/json' });
+                  res.end(JSON.stringify({ error: 'parent task not found' }));
+                  return;
+                }
+                if ((parent.project_id || null) !== (proj || null)) {
+                  res.writeHead(400, { 'Content-Type': 'application/json' });
+                  res.end(JSON.stringify({ error: 'parent task must be in the same project' }));
+                  return;
+                }
+              }
+            }
             const task = updateWorkTask(tid, body);
             if (!task) {
               res.writeHead(404, { 'Content-Type': 'application/json' });
@@ -6483,6 +6652,7 @@ export function startStatusServer(d: StatusDeps): void {
   server.listen(STATUS_PORT, bindHost, () => {
     logger.info({ port: STATUS_PORT, host: bindHost }, 'Warden Dashboard started');
     try { ensureHeartbeatTask(); } catch (e) { logger.warn({ err: e }, 'Heartbeat seed failed'); }
+    try { ensureTaskLoopTask(); } catch (e) { logger.warn({ err: e }, 'Task loop seed failed'); }
     try { ensureBlogAutoposterTask(); } catch (e) { logger.warn({ err: e }, 'Blog autoposter seed failed'); }
     try { initMobile(); } catch (e) { logger.warn({ err: e }, 'mobile init failed'); }
   });

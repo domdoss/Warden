@@ -449,7 +449,7 @@ window.UserDash = (() => {
         try {
           const tasksRes = await fetch('/api/work-tasks', { headers: { 'x-user-session': session } });
           const tasksData = tasksRes.ok ? await tasksRes.json() : { tasks: [] };
-          const allTasks = (tasksData.tasks || []).filter(t => t.status !== 'done');
+          const allTasks = (tasksData.tasks || []).filter(t => t.status !== 'completed');
           const priOrder = { urgent: 0, high: 1, medium: 2, low: 3 };
           allTasks.sort((a, b) => {
             if (a.status === 'in_progress' && b.status !== 'in_progress') return -1;
@@ -470,9 +470,9 @@ window.UserDash = (() => {
               const overdue = t.due_date && t.due_date < today;
               const dueStr = t.due_date ? new Date(t.due_date + 'T00:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '';
               const fromLabel = t.project_name ? esc(t.project_name) : (isAssignedToMe && t.created_by_name ? 'from ' + esc(t.created_by_name) : (!isAssignedToMe && t.assigned_to_name ? 'for ' + esc(t.assigned_to_name) : ''));
-              const statusNext = t.status === 'todo' ? 'in_progress' : 'done';
+              const statusNext = t.status === 'pending' ? 'in_progress' : 'completed';
               const priColor = priColors[t.priority] || '#3b82f6';
-              const checked = t.status === 'done' ? ' checked' : '';
+              const checked = t.status === 'completed' ? ' checked' : '';
               return '<div class="home-task-row' + (t.status === 'in_progress' ? ' in-progress' : '') + '">'
                 + '<input type="checkbox"' + checked + ' style="width:18px;height:18px;accent-color:var(--accent);cursor:pointer;flex-shrink:0" onclick="UserDash.updateQuickTaskStatus(\'' + escAttr(t.id) + '\',\'' + statusNext + '\')">'
                 + '<div class="home-task-info">'
@@ -1352,7 +1352,7 @@ window.UserDash = (() => {
     const dels = p.deliverables || [];
     const done = dels.filter(d => d.done).length;
     const tasks = p.tasks || [];
-    const tasksDone = tasks.filter(t => t.status === 'done').length;
+    const tasksDone = tasks.filter(t => t.status === 'completed').length;
     const blockers = p.blockers || [];
     const ts = p.timesheet_summary || { total_hours: 0 };
     const dueStr = p.due_date ? new Date(p.due_date + 'T00:00:00').toLocaleDateString() : 'Not set';
@@ -1392,30 +1392,53 @@ window.UserDash = (() => {
       el.innerHTML = '<div class="empty-state"><p class="empty-desc">No tasks yet</p></div>';
       return;
     }
-    var cols = { todo: [], in_progress: [], done: [] };
-    tasks.forEach(function(t) { (cols[t.status] || cols.todo).push(t); });
+    var cols = { pending: [], in_progress: [], completed: [] };
+    var byId = {};
+    tasks.forEach(function(t) { byId[t.id] = t; (cols[t.status] || cols.pending).push(t); });
+    var childCount = {};
+    tasks.forEach(function(t) {
+      if (t.parent_id && byId[t.parent_id] && t.parent_id !== t.id) {
+        childCount[t.parent_id] = (childCount[t.parent_id] || 0) + 1;
+      }
+    });
+    function isSubtask(t) {
+      return !!(t.parent_id && byId[t.parent_id] && t.parent_id !== t.id);
+    }
     function taskCard(t) {
       var prioClass = t.priority === 'urgent' ? 'urgent' : t.priority === 'high' ? 'high' : t.priority === 'low' ? 'low' : 'medium';
       var dueStr = t.due_date ? new Date(t.due_date + 'T00:00:00').toLocaleDateString() : '';
-      var overdue = t.due_date && t.status !== 'done' && t.due_date < new Date().toISOString().split('T')[0];
-      return '<div class="wt-card" draggable="true" data-taskid="' + escAttr(t.id) + '" data-status="' + escAttr(t.status) + '">'
+      var overdue = t.due_date && t.status !== 'completed' && t.due_date < new Date().toISOString().split('T')[0];
+      var sub = isSubtask(t);
+      var subs = childCount[t.id] || 0;
+      return '<div class="wt-card' + (sub ? ' wt-subtask' : '') + '" draggable="true" data-taskid="' + escAttr(t.id) + '" data-status="' + escAttr(t.status) + '" data-parentid="' + escAttr(t.parent_id || '') + '"' + (sub ? ' style="margin-left:18px;border-left:2px solid var(--accent,#ff2f3c)"' : '') + '>'
         + '<div class="wt-card-top">'
-        + '<span class="wt-card-title">' + esc(t.title) + '</span>'
+        + '<span class="wt-card-title">' + (sub ? '↳ ' : '') + esc(t.title) + (subs ? ' <span class="wt-subcount" style="opacity:.6;font-size:.75em">(' + subs + ' sub)</span>' : '') + '</span>'
         + '<span class="wt-prio-badge prio-' + prioClass + '">' + esc(t.priority) + '</span>'
         + '</div>'
         + (t.description ? '<div class="wt-card-desc">' + esc(t.description).substring(0, 80) + '</div>' : '')
         + (dueStr ? '<div class="wt-card-meta"><span class="wt-due' + (overdue ? ' overdue' : '') + '" style="margin-left:auto;' + (overdue ? 'color:var(--danger,#ef4444);font-weight:600' : '') + '">' + esc(dueStr) + '</span></div>' : '')
         + '<div class="wt-card-actions">'
+        + '<button class="btn btn-ghost btn-sm" data-add-subtask="' + escAttr(t.id) + '" title="Add subtask" style="padding:2px 6px;font-size:.7rem">+sub</button>'
         + '<button class="btn btn-danger btn-sm" onclick="UserDash.deleteProjectWorkTask(\'' + escAttr(t.id) + '\')" style="padding:2px 6px;font-size:.7rem">&times;</button>'
         + '</div></div>';
     }
-    var colLabels = { todo: 'To Do', in_progress: 'In Progress', done: 'Done' };
-    var colColors = { todo: '#94a3b8', in_progress: '#f59e0b', done: '#10b981' };
+    var colLabels = { pending: 'To Do', in_progress: 'In Progress', completed: 'Done' };
+    var colColors = { pending: '#94a3b8', in_progress: '#f59e0b', completed: '#10b981' };
+    // Order each column so a subtask sits right after its parent when both are
+    // in the same column; tasks in other columns keep their own grouping.
+    function ordered(colStatus) {
+      return cols[colStatus].slice().sort(function(a, b) {
+        var pa = (isSubtask(a) && byId[a.parent_id].status === colStatus) ? a.parent_id : a.id;
+        var pb = (isSubtask(b) && byId[b.parent_id].status === colStatus) ? b.parent_id : b.id;
+        if (pa !== pb) return pa < pb ? -1 : 1;
+        return (isSubtask(a) ? 1 : 0) - (isSubtask(b) ? 1 : 0);
+      });
+    }
     var html = '<div class="wt-kanban">';
-    ['todo', 'in_progress', 'done'].forEach(function(status) {
+    ['pending', 'in_progress', 'completed'].forEach(function(status) {
       html += '<div class="wt-kanban-col" data-col-status="' + status + '">'
         + '<div class="wt-kanban-header"><span style="color:' + colColors[status] + '">' + colLabels[status] + '</span> <span class="wt-kanban-count">' + cols[status].length + '</span></div>'
-        + '<div class="wt-kanban-col-body">' + cols[status].map(taskCard).join('') + '</div>'
+        + '<div class="wt-kanban-col-body">' + ordered(status).map(taskCard).join('') + '</div>'
         + '</div>';
     });
     html += '</div>';
@@ -1492,7 +1515,7 @@ window.UserDash = (() => {
       if (totalItems) {
         var delPoints = dels.filter(function(d) { return d.done; }).length;
         var taskPoints = tasks.reduce(function(sum, x) {
-          if (x.status === 'done') return sum + 1;
+          if (x.status === 'completed') return sum + 1;
           if (x.status === 'in_progress') return sum + 0.5;
           return sum;
         }, 0);
@@ -1521,17 +1544,19 @@ window.UserDash = (() => {
     } catch { toast('Failed to assign task', 'error'); }
   }
 
-  async function addProjectWorkTask() {
+  async function addProjectWorkTask(parentId) {
     if (!currentProjectId) return;
-    var title = prompt('Task title:');
+    // Called directly by button listeners too — a DOM Event is not a parent id.
+    if (parentId && typeof parentId === 'object') parentId = null;
+    var title = prompt(parentId ? 'Subtask title:' : 'Task title:');
     if (!title) return;
     try {
       await fetch('/api/projects/' + encodeURIComponent(currentProjectId) + '/tasks', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-user-session': userSession() },
-        body: JSON.stringify({ title: title, created_by: currentUser.id })
+        body: JSON.stringify({ title: title, created_by: currentUser.id, parent_id: parentId || undefined })
       });
-      toast('Task added', 'success');
+      toast(parentId ? 'Subtask added' : 'Task added', 'success');
       openProject(currentProjectId);
     } catch { toast('Failed to add task', 'error'); }
   }
@@ -3665,6 +3690,8 @@ window.UserDash = (() => {
   document.addEventListener('click', function (e) {
     const tab = e.target.closest('.project-tab');
     if (tab && tab.dataset.ptab) { switchProjectTab(tab.dataset.ptab); return; }
+    const subBtn = e.target.closest('[data-add-subtask]');
+    if (subBtn) { addProjectWorkTask(subBtn.dataset.addSubtask); return; }
   });
   document.getElementById('btnAddWorkTask')?.addEventListener('click', addProjectWorkTask);
   document.getElementById('btnAddDeliverable')?.addEventListener('click', () => openProjectItemModal('deliverable'));

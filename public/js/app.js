@@ -52,6 +52,8 @@
     cachedFriendlyNames: {},
     cachedCloudModels: [],
     cachedThinking: {},
+    cachedRunners: {},
+    backendFilter: '',
     cachedSettings: null,
     planMode: false,
     planReady: null,
@@ -359,6 +361,7 @@
       const progress = d.progress || [];
       renderOversight(d);
       syncThinkingBar();
+      renderStreamingReply();
 
       // stop button enable/disable
       $('btnStop').disabled = !active;
@@ -494,13 +497,15 @@
     const isBot = !!m.is_bot_message;
     div.className = 'msg ' + (isBot ? 'bot' : 'user');
     const sender = isBot ? (m.sender_name || STATE.assistantName) : (m.sender_name || m.sender || 'You');
+    const isLoop = sender === 'task-loop';
     const ts = fmtTime(m.timestamp);
     // Meta goes ABOVE the text. With meta below (old order), each message's
     // name/time sat directly on top of the NEXT message's bubble — the chat
     // read as if every reply carried the previous sender's name (2026-09-21).
     // .msg-meta's margin-bottom was authored for this header position.
+    if (isLoop) div.classList.add('task-loop');
     div.innerHTML =
-      '<div class="msg-meta"><span class="sender ' + (isBot ? 'bot' : '') + '">' + esc(sender) + '</span>' +
+      '<div class="msg-meta"><span class="sender ' + (isBot ? 'bot' : '') + '"' + (isLoop ? ' style="color:#b6ff4d"' : '') + '>' + esc(sender) + '</span>' +
       '<span class="ts">' + esc(ts) + '</span></div>' +
       '<div class="msg-text">' + renderMarkdown(m.content || '') + '</div>';
     el.appendChild(div);
@@ -532,6 +537,35 @@
         ' <span class="retry">retry</span>';
       const r = qs('.retry', meta);
       if (r) r.addEventListener('click', () => { pendingEl.remove(); sendChatText(text); });
+    }
+  }
+
+  // Live streaming reply: while the seat is generating, render the accumulating
+  // reply text into a transient bot bubble instead of waiting for the whole
+  // message to land at once. Driven by SSE `reply_stream` events (word-by-word);
+  // the status poll is only a fallback. `override` is the SSE text when given.
+  function renderStreamingReply(override) {
+    const el = $('messages');
+    if (!el) return;
+    const d = STATE.cachedStatus;
+    const g = d && d.groups && d.groups.find(x => x.jid === STATE.currentJid);
+    const fromSse = typeof override === 'string';
+    const live = fromSse ? override : (g && g.liveStream ? String(g.liveStream) : '');
+    const fresh = fromSse || (g && g.liveStreamAt && (Date.now() - Number(g.liveStreamAt) < 15000));
+    let bubble = qs('.msg.bot.streaming', el);
+    if (live && fresh) {
+      if (!bubble) {
+        bubble = document.createElement('div');
+        bubble.className = 'msg bot streaming';
+        bubble.innerHTML = '<div class="msg-meta"><span class="sender bot">' + esc(STATE.assistantName || 'Warden') + '</span><span class="ts">…</span></div>' +
+          '<div class="msg-text"></div>';
+        el.appendChild(bubble);
+      }
+      const text = qs('.msg-text', bubble);
+      if (text) text.innerHTML = renderMarkdown(live);
+      el.scrollTop = el.scrollHeight;
+    } else if (bubble && !live) {
+      bubble.remove();
     }
   }
 
@@ -671,6 +705,7 @@
           if (!STATE.pollTimer) startChatPolling();
         }
       }
+      renderStreamingReply();
     } catch (e) {
       /* swallow; will retry next tick */
     } finally {
@@ -681,12 +716,15 @@
   // Poll cadence: fast (2.5s) while a turn is in flight, slow (6s) while idle.
   // The slow poll always runs so pushed messages (Telegram, scheduled agents,
   // sub-agent replies) show up without a hard refresh.
-  const FAST_POLL_MS = 2500;
+  const FAST_POLL_MS = 1000;
   const SLOW_POLL_MS = 6000;
   function startChatPolling() {
     const tick = async () => {
       await pollChat();
       const idle = !STATE.waitingForReply && STATE.cachedStatus && isAgentIdle();
+      // Refresh the live stream at the fast cadence so the streaming reply
+      // bubble tracks generation closely instead of the slow 5s status poll.
+      if (!idle) await pollStatus();
       const wantMode = idle ? 'slow' : 'fast';
       if (wantMode !== STATE.pollMode) {
         STATE.pollMode = wantMode;
@@ -778,6 +816,14 @@
   function closeDrawer() {
     $('drawer').classList.remove('open');
     $('drawerBackdrop').classList.remove('show');
+    stopTaskLoopPolling();
+  }
+
+  // Settings → Task Loop live polling (widget parity). Cleared when the drawer
+  // closes or another settings tab is selected.
+  let taskLoopPollTimer = null;
+  function stopTaskLoopPolling() {
+    if (taskLoopPollTimer) { clearInterval(taskLoopPollTimer); taskLoopPollTimer = null; }
   }
 
   async function openSettings() {
@@ -919,12 +965,14 @@
       STATE.cachedCloudModels = d.cloudModels || [];
       STATE.cachedModelSizes = d.modelSizes || {};
       STATE.cachedThinking = d.thinking || {};
+      STATE.cachedRunners = d.runners || {};
     } catch (e) {
       STATE.cachedOllamaModels = [];
       STATE.cachedFriendlyNames = {};
       STATE.cachedCloudModels = [];
       STATE.cachedModelSizes = {};
       STATE.cachedThinking = {};
+      STATE.cachedRunners = {};
     }
   }
 
@@ -938,6 +986,14 @@
     const mb = bytes / (1024 * 1024);
     return Math.round(mb) + ' MB';
   }
+  function filteredModels() {
+    const all = STATE.cachedOllamaModels || [];
+    const f = STATE.backendFilter;
+    if (!f) return all;
+    const runners = STATE.cachedRunners || {};
+    return all.filter((m) => (runners[m] || '') === f);
+  }
+
   function buildModelOptions(models, fn, valueFn, opts) {
     opts = opts || {};
     if (!models.length) return '<option value="">No models</option>';
@@ -985,7 +1041,7 @@
     let d = {};
     try { d = await api('/api/settings'); STATE.cachedSettings = d; } catch (e) { console.error(e); }
 
-    const models = STATE.cachedOllamaModels || [];
+    const models = filteredModels();
     const fn = STATE.cachedFriendlyNames || {};
 
     // All models come from Ollama's /api/tags (including :cloud variants).
@@ -998,6 +1054,19 @@
       (d.drivingForces || []).map(p => modelOption(p.id, p.label)).join('');
 
     const body = `
+      <div class="setting-card">
+        <h3>Model backend</h3>
+        <div class="hint">Show only one runner's models in the dropdowns below. Strata = the local Strata engine (Qwen4 / Qwen Flash).</div>
+        <div class="setting-row"><label>Backend</label>
+          <select class="select" id="sBackend">
+            <option value="">All backends</option>
+            <option value="ollama"${STATE.backendFilter === 'ollama' ? ' selected' : ''}>Ollama</option>
+            <option value="llama.cpp"${STATE.backendFilter === 'llama.cpp' ? ' selected' : ''}>llama.cpp</option>
+            <option value="strata"${STATE.backendFilter === 'strata' ? ' selected' : ''}>Strata</option>
+          </select>
+        </div>
+      </div>
+
       <div class="setting-card">
         <h3>General</h3>
         <div class="hint">Assistant name, timezone. Changes propagate to all group WARDEN.md files on save.</div>
@@ -1041,6 +1110,16 @@
       <div class="setting-card">
         <h3>Atlas — the seat</h3>
         <div class="hint">The model you talk to. It replies and runs every turn.</div>
+        <div class="escalate-row">
+          <label class="toggle-switch big">
+            <input type="checkbox" id="sEscalateVulkan">
+            <span class="toggle-slider"></span>
+          </label>
+          <div style="display:flex;flex-direction:column;gap:2px">
+            <span class="escalate-label">Use Vulkan model for Atlas</span>
+            <span class="dim mono escalate-note">Atlas runs the Vulkan model (the step-up). Takes effect on the next turn — the engine swaps models. Off restores the previous Atlas model.</span>
+          </div>
+        </div>
         <div class="setting-row"><label>Atlas</label>
           <select class="select" id="sAtlas">${orchHtml}</select>
           <span class="dim mono" style="font-size:10px">this model replies to you and runs every turn</span>
@@ -1160,6 +1239,22 @@
           </select>
           <span class="dim mono" style="font-size:10px">also compact after this long with no activity</span>
         </div>
+        <div class="setting-row"><label>Rolling context</label>
+          <input class="input small" id="sMercuryRecent" type="number" min="5" max="200" value="${escAttr(d.mercuryRecentMessages || '30')}">
+          <span class="dim mono" style="font-size:10px">last N messages always kept verbatim in context (default 30)</span>
+        </div>
+        <div class="setting-row"><label>Summarize block</label>
+          <input class="input small" id="sMercuryBlock" type="number" min="20" max="1000" value="${escAttr(d.mercuryCompactBlock || '200')}">
+          <span class="dim mono" style="font-size:10px">messages before the rolling window that compaction summarizes (default 200)</span>
+        </div>
+        <div class="setting-row"><label>Recall window</label>
+          <input class="input small" id="sRecallWindow" type="number" min="50" max="1000" value="${escAttr(d.recallWindow || '200')}">
+          <span class="dim mono" style="font-size:10px">recent messages kept in the semantic index (default 200)</span>
+        </div>
+        <div class="setting-row"><label>Recall results</label>
+          <input class="input small" id="sRecallTopK" type="number" min="1" max="20" value="${escAttr(d.recallTopK || '6')}">
+          <span class="dim mono" style="font-size:10px">relevant older turns injected per message (default 6)</span>
+        </div>
       </div>
 
       <div class="setting-card">
@@ -1235,7 +1330,7 @@
       const tabs = document.createElement('div');
       tabs.className = 'settings-tabs';
       tabs.setAttribute('role', 'tablist');
-      const defs = [['assistant','Assistant'],['models','Models'],['tools','Tools'],['servers','Servers'],['advanced','Advanced']];
+      const defs = [['assistant','Assistant'],['taskloop','Task Loop'],['models','Models'],['tools','Tools'],['servers','Servers'],['advanced','Advanced']];
       defs.forEach(([id, label], i) => {
         const b = document.createElement('button');
         b.type = 'button';
@@ -1328,9 +1423,162 @@
       `;
       panels.tools.appendChild(rag);
 
+      // ── Task Loop tab (Settings) — same start/stop + status + goal + task
+      // list as the Warden OS task-loop widget and desktop TASKS card. ──
+      (function buildTaskLoopPanel() {
+        const card = document.createElement('div');
+        card.className = 'setting-card taskloop-card';
+        card.innerHTML = `
+          <h3>Task Loop</h3>
+          <p class="hint">Runs open work tasks one after another until the list is done. Start it here, from the widget, by telling Warden "start the loop", or from an automation.</p>
+          <div class="taskloop-status">
+            <span class="taskloop-dot"></span>
+            <span class="taskloop-state" id="tlState">OFF</span>
+            <span class="taskloop-current" id="tlCurrent">Loading…</span>
+          </div>
+          <div class="taskloop-meta" id="tlMeta"></div>
+          <div class="taskloop-goal-row">
+            <input class="input" id="tlGoal" placeholder="goal override (blank = finish tasks)" autocomplete="off" spellcheck="false">
+            <button class="btn btn-ghost btn-sm" id="btnTlSetGoal" type="button">SET</button>
+          </div>
+          <div class="save-row">
+            <button class="btn btn-primary btn-sm" id="btnTlToggle" type="button">START</button>
+            <span class="status" id="tlStatus"></span>
+          </div>
+          <div class="taskloop-summary" id="tlSummary" style="display:none"></div>
+          <div class="section-divider" style="margin:14px 0 8px">Open tasks</div>
+          <div class="taskloop-tasks" id="tlTasks"><div class="dim mono" style="font-size:11px">Loading…</div></div>
+        `;
+        panels.taskloop.appendChild(card);
+
+        const dot = card.querySelector('.taskloop-dot');
+        const stateEl = $('tlState');
+        const currentEl = $('tlCurrent');
+        const metaEl = $('tlMeta');
+        const goalEl = $('tlGoal');
+        const toggleBtn = $('btnTlToggle');
+        const statusEl = $('tlStatus');
+        const summaryEl = $('tlSummary');
+        const tasksEl = $('tlTasks');
+        let last = null;
+        let busy = false;
+
+        const statusLabel = (d) => {
+          if (!d.enabled && !d.awaitingInput) return 'OFF';
+          if (d.awaitingInput || d.phase === 'awaiting_input') return 'NEEDS INPUT';
+          if (d.phase === 'planning') return 'PLANNING';
+          if (d.phase === 'executing' || d.phase === 'testing') return 'WORKING';
+          if (d.phase === 'idle') return (Number(d.openCount) || 0) > 0 ? 'IDLE' : 'DONE';
+          return String(d.phase || '').toUpperCase();
+        };
+
+        const render = (d) => {
+          last = d;
+          const label = statusLabel(d);
+          const cur = d.inProgress || d.nextTask;
+          card.classList.toggle('loop-on', !!d.enabled);
+          card.classList.toggle('needs-input', !!(d.awaitingInput || d.phase === 'awaiting_input'));
+          stateEl.textContent = label;
+          currentEl.textContent = (d.awaitingInput || d.phase === 'awaiting_input')
+            ? 'reply in chat'
+            : (Number(d.openCount) === 0
+              ? 'no open tasks'
+              : (cur && cur.title ? String(cur.title) : (d.openCount + ' open')));
+          currentEl.title = currentEl.textContent;
+          const bits = [];
+          bits.push((Number(d.openCount) || 0) + ' open');
+          if (Number(d.deferredCount)) bits.push(d.deferredCount + ' need input');
+          if (d.jobId) bits.push('job ' + d.jobId);
+          if (d.model) bits.push(String(d.model));
+          if (d.lastCompletedAt) bits.push('last done ' + fmtTime(d.lastCompletedAt));
+          metaEl.textContent = bits.join('  ·  ');
+          if (document.activeElement !== goalEl) goalEl.value = d.goal || '';
+          toggleBtn.textContent = d.enabled ? 'STOP' : 'START';
+          toggleBtn.classList.toggle('btn-primary', !d.enabled);
+          toggleBtn.classList.toggle('btn-danger', !!d.enabled);
+          if (d.lastSummary) {
+            summaryEl.style.display = '';
+            summaryEl.textContent = 'Last: ' + d.lastSummary;
+          } else {
+            summaryEl.style.display = 'none';
+          }
+        };
+
+        const refreshLoop = async () => {
+          try {
+            const [d, w] = await Promise.all([
+              api('/api/task-loop'),
+              api('/api/work-tasks').catch(() => ({ tasks: [] })),
+            ]);
+            render(d);
+            const all = (w && w.tasks) || [];
+            const open = all.filter(t => t.status !== 'completed' && t.status !== 'cancelled' && t.status !== 'done');
+            const done = all.length - open.length;
+            const shown = open.slice(0, 8);
+            let html = shown.map(t => {
+              const cls = 'taskloop-task' + (t.priority === 'high' || t.priority === 'urgent' ? ' high' : '')
+                + (t.status === 'in_progress' ? ' inprog' : '');
+              return '<div class="' + cls + '"><span class="tl-dot"></span>' +
+                '<span class="tl-title" title="' + escAttr(t.title || '') + '">' + esc(t.title || '') + '</span>' +
+                (t.priority && t.priority !== 'medium' ? '<span class="badge">' + esc(t.priority) + '</span>' : '') +
+                '</div>';
+            }).join('');
+            if (!shown.length) html = '<div class="dim mono" style="font-size:11px">no open work tasks</div>';
+            if (open.length > shown.length) html += '<div class="tl-more">+' + (open.length - shown.length) + ' more in project tasks</div>';
+            if (!open.length && done > 0) html += '<div class="tl-more">' + done + ' completed</div>';
+            tasksEl.innerHTML = html;
+          } catch (e) {
+            currentEl.textContent = 'Failed to load: ' + (e && e.message ? e.message : e);
+          }
+        };
+        card._tlRefresh = refreshLoop;
+        refreshLoop();
+        stopTaskLoopPolling();
+        taskLoopPollTimer = setInterval(() => {
+          const panel = panels.taskloop;
+          if (!panel || !panel.classList.contains('active') || !$('drawer').classList.contains('open')) return;
+          refreshLoop();
+        }, 2500);
+
+        toggleBtn.addEventListener('click', async () => {
+          if (busy) return;
+          busy = true;
+          toggleBtn.disabled = true;
+          const next = !(last && last.enabled);
+          statusEl.textContent = next ? 'Starting…' : 'Stopping…';
+          try {
+            await postJson('/api/task-loop', { enabled: next });
+            statusEl.textContent = next ? 'STARTED' : 'STOPPED';
+            await refreshLoop();
+          } catch (e) {
+            statusEl.textContent = 'Failed: ' + (e && e.message ? e.message : e);
+          } finally {
+            busy = false;
+            toggleBtn.disabled = false;
+          }
+        });
+        const saveGoal = async () => {
+          const val = goalEl.value;
+          statusEl.textContent = 'Saving goal…';
+          try {
+            await postJson('/api/task-loop', { goal: val });
+            statusEl.textContent = 'GOAL SET';
+            await refreshLoop();
+          } catch (e) {
+            statusEl.textContent = 'Failed: ' + (e && e.message ? e.message : e);
+          }
+        };
+        $('btnTlSetGoal').addEventListener('click', saveGoal);
+        goalEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); saveGoal(); } });
+      })();
+
       tabs.querySelectorAll('.settings-tab').forEach(t => t.addEventListener('click', () => {
         tabs.querySelectorAll('.settings-tab').forEach(x => x.classList.toggle('active', x === t));
         Object.values(panels).forEach(pn => pn.classList.toggle('active', pn.dataset.panel === t.dataset.tab));
+        if (t.dataset.tab === 'taskloop') {
+          const card = document.querySelector('.taskloop-card');
+          if (card && card._tlRefresh) card._tlRefresh();
+        }
       }));
     })();
 
@@ -1457,6 +1705,10 @@
     setSelect('sContextIdleClear', d.contextIdleClearMinutes || '0');
     setSelect('sMercuryTurns', d.mercuryTurns || '30');
     setSelect('sMercuryIdle', d.mercuryIdleMinutes || '5');
+    if ($('sMercuryRecent')) $('sMercuryRecent').value = d.mercuryRecentMessages || '30';
+    if ($('sMercuryBlock')) $('sMercuryBlock').value = d.mercuryCompactBlock || '200';
+    if ($('sRecallWindow')) $('sRecallWindow').value = d.recallWindow || '200';
+    if ($('sRecallTopK')) $('sRecallTopK').value = d.recallTopK || '6';
     // Timezone dropdown: select the saved zone, appending it as an extra
     // option if it isn't in the curated list (preserves custom values).
     (function () {
@@ -1468,6 +1720,7 @@
       }
       _sel.value = _tz;
     })();
+    if ($('sEscalateVulkan')) $('sEscalateVulkan').checked = !!d.escalateVulkan;
     setSelect('sAtlas', (d.atlasModel || '').replace(/^local:/, ''));
     setSelect('sAtlasCtx', d.atlasCtx || '');
     setSelect('sMaxOutput', d.maxOutputTokens || '');
@@ -1525,6 +1778,7 @@
 
     // Hook save buttons
     $('btnSaveGeneral').addEventListener('click', saveGeneral);
+    $('sBackend').addEventListener('change', () => { STATE.backendFilter = $('sBackend').value; loadSettingsValues(); });
     const btnDA = $('btnSaveDefaultApps');
     if (btnDA) btnDA.addEventListener('click', async () => {
       const st = $('defaultAppsStatus');
@@ -1539,6 +1793,22 @@
       }
     });
     $('btnSaveModels').addEventListener('click', saveModels);
+    // The escalation switch saves itself: it is a mode, not a form value, and
+    // the Models "Save" button sits far below it. POST only the flag so the
+    // atlas:model the server derives from it is not overwritten by the select.
+    if ($('sEscalateVulkan')) {
+      $('sEscalateVulkan').addEventListener('change', async (e) => {
+        const on = !!e.target.checked;
+        try {
+          await postJson('/api/settings', { escalateVulkan: on });
+          toast(on ? 'Atlas now runs the Vulkan model' : 'Atlas model restored', 'success');
+          await loadSettingsValues();
+        } catch (err) {
+          e.target.checked = !on;
+          toast('Failed: ' + err.message, 'error');
+        }
+      });
+    }
     if ($('btnSaveRag')) $('btnSaveRag').addEventListener('click', saveRag);
     $('btnSaveServers').addEventListener('click', saveServers);
     $('btnSaveFriendly').addEventListener('click', saveFriendly);
@@ -1614,6 +1884,13 @@
       const body = {
         artemisModel: stripLocal($('sArtemis').value),
         vulkanModel: stripLocal($('sVulkan').value),
+        escalateVulkan: $('sEscalateVulkan') ? $('sEscalateVulkan').checked : false,
+        // While escalation is on, atlas:model IS the Vulkan model (set by the
+        // escalate flag). Sending the dropdown's stale value would overwrite it
+        // and turn the switch off again on save.
+        atlasModel: ($('sEscalateVulkan') && $('sEscalateVulkan').checked)
+          ? undefined
+          : stripLocal($('sAtlas').value),
         ollamaChatModel: stripLocal($('sToolcallModel').value),
         drivingForce: $('sDrivingForce').value,
         councilSkepticModel: stripLocal($('sSkeptic').value),
@@ -1628,7 +1905,10 @@
         contextIdleClearMinutes: $('sContextIdleClear').value,
         mercuryTurns: $('sMercuryTurns').value,
         mercuryIdleMinutes: $('sMercuryIdle').value,
-        atlasModel: stripLocal($('sAtlas').value),
+        mercuryRecentMessages: $('sMercuryRecent') ? $('sMercuryRecent').value : undefined,
+        mercuryCompactBlock: $('sMercuryBlock') ? $('sMercuryBlock').value : undefined,
+        recallWindow: $('sRecallWindow') ? $('sRecallWindow').value : undefined,
+        recallTopK: $('sRecallTopK') ? $('sRecallTopK').value : undefined,
         atlasCtx: $('sAtlasCtx').value,
         maxOutputTokens: $('sMaxOutput').value,
         artemisCtx: $('sArtemisCtx').value,
@@ -5293,6 +5573,10 @@
       // Also update the typing status text with the same token stream
       const statusEl = $('typingStatusText');
       if (statusEl) statusEl.textContent = typingWords.join(' ');
+    } else if (data.type === 'reply_stream' && typeof data.text === 'string') {
+      // Live reply content pushed over SSE — render it word-by-word.
+      if (!STATE.waitingForReply) { STATE.waitingForReply = true; waitingForReply = true; }
+      renderStreamingReply(data.text);
     } else if (data.message) {
       toast(data.message, data.type === 'alarm' ? 'warn' : 'info');
     }
@@ -5378,7 +5662,7 @@
       const body = sheet.querySelector('.navsheet-body');
       const PRIMARY = ['chat', 'alphastack', 'talk'];
       const svgOf = (btn) => { const s = btn.querySelector('svg'); return s ? s.outerHTML : ''; };
-      qsa('.rail-nav > *').forEach(el => {
+      qsa('.rail-nav > *, .rail-nav .rail-more > *').forEach(el => {
         if (el.classList.contains('rail-group-label')) {
           const h = document.createElement('div');
           h.className = 'navsheet-group';

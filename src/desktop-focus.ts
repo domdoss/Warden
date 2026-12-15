@@ -81,7 +81,7 @@ let voiceListening = false;
 
 export const FOCUS_TABS = [
     'voice', 'chat', 'system', 'agents', 'bots', 'memory',
-    'automations', 'calendar', 'projects', 'console',
+    'automations', 'calendar', 'projects', 'goal', 'console',
 ];
 
 interface Item {
@@ -99,6 +99,9 @@ interface TabState {
     /** memory page: the node path drilled into, root first. */
     path?: string[];
     confirmAt: number | null;
+    /** agents page: first ←/→ press arms this target; second press applies it. */
+    pendingModel?: string | null;
+    pendingAgent?: string | null;
     notice: string | null;
     /** notices are ephemeral; without this they'd stare at you forever. */
     noticeAt?: number;
@@ -501,6 +504,27 @@ async function pageProjects(state: TabState): Promise<Page> {
     };
 }
 
+/**
+ * GOAL — the standing goal for the desktop goal heartbeat. The agent-runner
+ * injects it into the live prompt every N minutes; this page shows the state
+ * and lets the compass toggle it, cycle the interval, or clear the goal.
+ */
+async function pageGoal(): Promise<Page> {
+    const d = await fetchJson('/api/goal-heartbeat');
+    const enabled = !!d?.enabled;
+    const goal = String(d?.goal || '').trim();
+    const interval = Math.max(1, Math.round(Number(d?.intervalMinutes) || 5));
+    return {
+        items: [
+            { id: 'enabled', label: 'heartbeat', sub: enabled ? `on · every ${interval}m` : 'off' },
+            { id: 'interval', label: 'interval', sub: `every ${interval} min` },
+            { id: 'goal', label: 'goal', sub: goal ? oneLine(goal).slice(0, 56) : '(not set)' },
+        ],
+        modes: ['TOGGLE', 'INTERVAL', 'CLEAR'],
+        title: 'goal',
+    };
+}
+
 async function pageConsole(): Promise<Page> {
     const d = await fetchJson('/api/opencode/models');
     const models: any[] = Array.isArray(d?.models) ? d.models : [];
@@ -526,6 +550,7 @@ const BUILDERS: Record<string, (state: TabState) => Promise<Page>> = {
     voice: pageVoice,
     calendar: pageCalendar,
     projects: pageProjects,
+    goal: pageGoal,
     console: pageConsole,
 };
 
@@ -580,6 +605,11 @@ function actionLabel(tab: string, page: Page, mode: number, state: TabState): st
     if (verb === 'PRELOAD') return `preload ${item.label}`;
     if (verb === 'OPEN') return tab === 'memory' ? `open ${item.label}` : `open ${item.label}`;
     if (verb === 'BACK' && tab === 'memory') return `up from ${tab === 'memory' ? (item.label || 'this level') : ''}`.trim();
+    if (tab === 'goal') {
+        if (verb === 'TOGGLE') return item.sub.indexOf('on') === 0 ? `turn goal heartbeat off` : `turn goal heartbeat on`;
+        if (verb === 'INTERVAL') return `cycle goal interval (${item.sub})`;
+        if (verb === 'CLEAR') return 'clear goal';
+    }
     if (tab === 'automations') return verb === 'RUN' ? `run ${item.label}` : `turn ${item.sub.split(' · ')[0] === 'on' ? 'off' : 'on'} ${item.label}`;
     if (verb === 'BACK') return 'back to projects';
     if (verb === 'TOGGLE' && tab === 'projects') return `toggle ${item.label}`;
@@ -898,11 +928,36 @@ async function actConsole(tab: TabState, item: Item): Promise<ActionResult> {
     return { ok: true, message: `session model → ${r.model?.modelID ?? item.label}`, invalidate: true };
 }
 
+const GOAL_INTERVALS = [1, 5, 10, 15, 30, 60];
+
+async function actGoal(item: Item, verb: string): Promise<ActionResult> {
+    const cur = await fetchJson('/api/goal-heartbeat');
+    const enabled = !!cur?.enabled;
+    const interval = Math.max(1, Math.round(Number(cur?.intervalMinutes) || 5));
+    if (verb === 'TOGGLE') {
+        const next = !enabled;
+        const r = await putJson('/api/goal-heartbeat', { enabled: next });
+        return { ok: !!r?.ok && !r?.error, message: next ? `goal heartbeat on · ${item?.label || 'goal'}` : 'goal heartbeat off' };
+    }
+    if (verb === 'INTERVAL') {
+        const idx = GOAL_INTERVALS.indexOf(interval);
+        const next = GOAL_INTERVALS[(idx < 0 ? 0 : idx + 1) % GOAL_INTERVALS.length];
+        const r = await putJson('/api/goal-heartbeat', { intervalMinutes: next });
+        return { ok: !!r?.ok && !r?.error, message: `goal interval → ${next}m` };
+    }
+    if (verb === 'CLEAR') {
+        const r = await putJson('/api/goal-heartbeat', { goal: '' });
+        return { ok: !!r?.ok && !r?.error, message: 'goal cleared' };
+    }
+    return { ok: false, message: 'unknown action' };
+}
+
 async function runAction(tab: string, state: TabState, item: Item, verb: string): Promise<ActionResult> {
     try {
         switch (tab) {
             case 'chat': return await actChat(state, item, verb);
             case 'system': return await actSystem(state, item, verb);
+            case 'goal': return await actGoal(item, verb);
             case 'agents': {
                 // ←→ already writes; OK confirms what is now set.
                 if (!item) return { ok: false, message: 'no agent selected' };
@@ -1014,7 +1069,14 @@ export async function handleDesktopFocusRequest(
         const store = readStore();
         const state = store[tab] ?? blank();
         const page = await getPage(tab, state);
-        state.confirmAt = null;
+        // The agents ←/→ change is two-press confirmed, so navigation there
+        // preserves the armed state instead of clearing it.
+        const agentsModelNav = tab === 'agents' && axis === 'x';
+        if (!agentsModelNav) {
+            state.confirmAt = null;
+            state.pendingModel = null;
+            state.pendingAgent = null;
+        }
         state.notice = null;
 
         if (tab === 'memory') {
@@ -1027,15 +1089,44 @@ export async function handleDesktopFocusRequest(
                 state.mode = ((state.mode ?? 0) + delta + n) % n;
             }
         } else if (tab === 'agents' && axis === 'x') {
-            // ←→ on AGENTS steps the model of the selected agent and writes it
-            // through the same router_state keys the dashboard uses.
+            // ←→ on AGENTS steps the model — but only after a second press:
+            // first press previews the target, second press within the confirm
+            // window applies it. Prevents a stray arrow key from changing the
+            // seat model.
             const at = clampIndex(page, page.index !== undefined ? page.index : state.index);
             const item = page.items[at];
             if (item) {
-                const r = await postJson('/api/agents/model', { id: item.id, delta });
-                state.notice = r?.model
-                    ? `${item.label} → ${r.model}`
-                    : `model step failed: ${r?.error ?? 'error'}`;
+                const roster = await fetchJson('/api/agents');
+                const models: string[] = Array.isArray(roster?.models) ? roster.models : [];
+                const fresh = (roster?.agents ?? []).find((a: any) => String(a.id) === item.id);
+                const current = String(fresh?.model || item.sub || '').replace(/^cloud · /, '');
+                if (!models.length) {
+                    state.notice = 'no local models available';
+                } else {
+                    const atModel = models.indexOf(current);
+                    const target = atModel < 0
+                        ? models[0]
+                        : models[(atModel + delta + models.length) % models.length];
+                    const armed = state.confirmAt !== null
+                        && Date.now() - state.confirmAt < CONFIRM_MS
+                        && state.pendingAgent === item.id
+                        && state.pendingModel === target;
+                    if (!armed) {
+                        state.confirmAt = Date.now();
+                        state.pendingAgent = item.id;
+                        state.pendingModel = target;
+                        state.notice = `${item.label} → ${target} · press ←/→ again to confirm`;
+                    } else {
+                        state.confirmAt = null;
+                        state.pendingAgent = null;
+                        state.pendingModel = null;
+                        const r = await postJson('/api/agents/model', { id: item.id, model: target });
+                        state.notice = r && !r.error
+                            ? `${item.label} → ${r.model || target}`
+                            : `model change failed: ${r?.error ?? 'error'}`;
+                        invalidate(tab);
+                    }
+                }
                 state.noticeAt = Date.now();
             }
         } else if (axis === 'x') {

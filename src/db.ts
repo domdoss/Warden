@@ -154,6 +154,10 @@ function createSchema(database: Database.Database): void {
       created_by TEXT,
       due_date TEXT,
       project_id TEXT,
+      parent_id TEXT,
+      test_command TEXT,
+      attempts INTEGER DEFAULT 0,
+      deferred INTEGER DEFAULT 0,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
       confirmed INTEGER DEFAULT 1
@@ -603,6 +607,16 @@ export function initDatabase(): void {
     // default to confirmed=1 so a migration doesn't surface old tasks/events as
     // "needs review".
     ['user_work_tasks', 'confirmed', 'INTEGER DEFAULT 1'],
+    // Subtasks: a work task may point at a parent task in the same project.
+    // NULL/empty = top-level task.
+    ['user_work_tasks', 'parent_id', 'TEXT'],
+    // Task loop: optional shell command that must pass before the loop marks
+    // the task completed, and how many times the loop has tried it.
+    ['user_work_tasks', 'test_command', 'TEXT'],
+    ['user_work_tasks', 'attempts', 'INTEGER DEFAULT 0'],
+    // Deferred: the loop parked this task because it needs user input; it is
+    // sorted to the end and its questions are asked all at once.
+    ['user_work_tasks', 'deferred', 'INTEGER DEFAULT 0'],
     ['calendar_events', 'confirmed', 'INTEGER DEFAULT 1'],
     // Friends BBS columns added 2026-10-18: which specialists a friend can
     // route to (agent-aware asks) and a short self-description its seat set.
@@ -641,6 +655,14 @@ export function initDatabase(): void {
   ] as const) {
     try { db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`); } catch { /* already exists */ }
   }
+
+  // Normalize work-task statuses to the canonical three: pending, in_progress,
+  // completed. Older code wrote todo/open/done; collapses them so the loop,
+  // the desktop pages, and the dashboard all agree on what "open" means.
+  try {
+    db.exec(`UPDATE user_work_tasks SET status = 'pending' WHERE status IS NULL OR status IN ('', 'todo', 'open')`);
+    db.exec(`UPDATE user_work_tasks SET status = 'completed' WHERE status IN ('done', 'cancelled')`);
+  } catch { /* table may not exist on a very old DB — it is created above */ }
 
   // Ensure the OWNER_JID chat row exists so messages.chat_jid FK is satisfied.
   // The migration inserts this conditionally; on a fresh or already-migrated
@@ -1592,6 +1614,10 @@ export interface WorkTask {
   created_by: string;
   due_date: string | null;
   project_id: string | null;
+  parent_id: string | null;
+  test_command: string | null;
+  attempts: number;
+  deferred: number;
   created_at: string;
   updated_at: string;
   confirmed: number;
@@ -1623,13 +1649,15 @@ export function createWorkTask(task: {
   created_by: string;
   due_date?: string;
   project_id?: string;
+  parent_id?: string | null;
+  test_command?: string | null;
   confirmed?: number;
 }): WorkTask {
   const id = `wtask-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
   const now = new Date().toISOString();
   db.prepare(
-    'INSERT INTO user_work_tasks (id, title, description, notes, priority, assigned_to, created_by, due_date, project_id, created_at, updated_at, confirmed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-  ).run(id, task.title, task.description || '', task.notes || '', task.priority || 'medium', task.assigned_to || null, task.created_by, task.due_date || null, task.project_id || null, now, now, task.confirmed ?? 1);
+    'INSERT INTO user_work_tasks (id, title, description, notes, priority, assigned_to, created_by, due_date, project_id, parent_id, test_command, created_at, updated_at, confirmed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+  ).run(id, task.title, task.description || '', task.notes || '', task.priority || 'medium', task.assigned_to || null, task.created_by, task.due_date || null, task.project_id || null, task.parent_id || null, task.test_command || null, now, now, task.confirmed ?? 1);
   return getWorkTask(id)!;
 }
 
@@ -1646,6 +1674,10 @@ export function updateWorkTask(taskId: string, updates: Partial<WorkTask>): Work
   if (updates.assigned_to !== undefined) { fields.push('assigned_to = ?'); values.push(updates.assigned_to); }
   if (updates.due_date !== undefined) { fields.push('due_date = ?'); values.push(updates.due_date); }
   if (updates.project_id !== undefined) { fields.push('project_id = ?'); values.push(updates.project_id); }
+  if (updates.parent_id !== undefined) { fields.push('parent_id = ?'); values.push(updates.parent_id || null); }
+  if (updates.test_command !== undefined) { fields.push('test_command = ?'); values.push(updates.test_command || null); }
+  if (updates.attempts !== undefined) { fields.push('attempts = ?'); values.push(updates.attempts || 0); }
+  if (updates.deferred !== undefined) { fields.push('deferred = ?'); values.push(updates.deferred ? 1 : 0); }
   if (updates.confirmed !== undefined) { fields.push('confirmed = ?'); values.push(updates.confirmed ? 1 : 0); }
   if (fields.length === 0) return existing;
   fields.push('updated_at = ?');

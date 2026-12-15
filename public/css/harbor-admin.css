@@ -52,38 +52,38 @@
 }
 
 [data-theme="dark"] {
-  /* Midnight — deep blue-black + periwinkle */
-  --color-bg: #0a0c14;
-  --color-surface: #161926;
-  --color-surface-elevated: #1b1f2e;
+  /* Midnight → true black + gold + darker crimson (matches the app) */
+  --color-bg: #050506;
+  --color-surface: #111114;
+  --color-surface-elevated: #18181c;
   --color-surface-hover: rgba(255, 255, 255, 0.045);
   --color-surface-active: rgba(255, 255, 255, 0.085);
-  --color-primary: #7d92ff;
-  --color-primary-hover: #94a6ff;
-  --color-primary-light: rgba(125, 146, 255, 0.11);
-  --color-primary-medium: rgba(125, 146, 255, 0.22);
-  --color-secondary: #3fce8f;
-  --color-secondary-light: rgba(63, 206, 143, 0.12);
-  --color-warning: #e8a33d;
-  --color-warning-light: rgba(232, 163, 61, 0.12);
-  --color-error: #f06a6f;
-  --color-error-light: rgba(240, 106, 111, 0.13);
-  --color-text-primary: #eceef2;
-  --color-text-secondary: #9aa1b0;
-  --color-text-tertiary: #5e6471;
+  --color-primary: #FFB300;
+  --color-primary-hover: #ffce54;
+  --color-primary-light: rgba(255, 179, 0, 0.11);
+  --color-primary-medium: rgba(255, 179, 0, 0.22);
+  --color-secondary: #2ecc71;
+  --color-secondary-light: rgba(46, 204, 113, 0.12);
+  --color-warning: #ffaa00;
+  --color-warning-light: rgba(255, 170, 0, 0.12);
+  --color-error: #e84a5f;
+  --color-error-light: rgba(232, 74, 95, 0.13);
+  --color-text-primary: #f2f2f2;
+  --color-text-secondary: #a0a0a8;
+  --color-text-tertiary: #6b6b74;
   --color-border: rgba(255, 255, 255, 0.085);
   --color-border-light: rgba(255, 255, 255, 0.05);
-  --color-shadow: rgba(0, 0, 0, 0.35);
-  --color-shadow-lg: rgba(0, 0, 0, 0.55);
-  --color-backdrop: rgba(4, 5, 8, 0.66);
-  --color-sidebar-bg: rgba(22, 24, 31, 0.72);
+  --color-shadow: rgba(0, 0, 0, 0.5);
+  --color-shadow-lg: rgba(0, 0, 0, 0.7);
+  --color-backdrop: rgba(0, 0, 0, 0.7);
+  --color-sidebar-bg: rgba(17, 17, 20, 0.72);
   --color-sidebar-hover: rgba(255, 255, 255, 0.045);
-  --color-sidebar-active: rgba(125, 146, 255, 0.11);
-  --color-topbar-bg: rgba(22, 24, 31, 0.72);
-  --color-chat-sent: #232c4d;
-  --color-chat-sent-text: #e9ecf6;
-  --color-chat-received: #16181f;
-  --color-chat-received-text: #eceef2;
+  --color-sidebar-active: rgba(255, 179, 0, 0.14);
+  --color-topbar-bg: rgba(17, 17, 20, 0.72);
+  --color-chat-sent: #2a2008;
+  --color-chat-sent-text: #fff1e0;
+  --color-chat-received: #241018;
+  --color-chat-received-text: #f5e6e9;
   --color-code-bg: rgba(0, 0, 0, 0.32);
   --color-msg-actions-border: rgba(255, 255, 255, 0.085);
 }
@@ -105,8 +105,8 @@ body {
 }
 [data-theme="dark"] body, body[data-theme="dark"] {
   background:
-    radial-gradient(1000px 680px at 10% -12%, rgba(93, 118, 255, 0.18), transparent 60%),
-    radial-gradient(900px 620px at 96% -8%, rgba(140, 92, 246, 0.12), transparent 55%),
+    radial-gradient(1000px 680px at 10% -12%, rgba(255, 179, 0, 0.16), transparent 60%),
+    radial-gradient(900px 620px at 96% -8%, rgba(217, 40, 60, 0.12), transparent 55%),
     var(--color-bg);
   background-attachment: fixed;
 }

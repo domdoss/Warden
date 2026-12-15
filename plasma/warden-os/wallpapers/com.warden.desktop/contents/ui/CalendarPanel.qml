@@ -137,14 +137,16 @@ Item {
                     height: 28
                     width: verbText.implicitWidth + 16
                     radius: 4
-                    color: index === root.focusMode ? "#2a0d10" : "#0d0809"
+                    color: index === root.focusMode ? "#2a0d10" : "#990d0809"
                     border.width: 1
                     border.color: index === root.focusMode ? root.red : root.border
+                    Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                    Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
                     Text {
                         id: verbText
                         anchors.centerIn: parent
                         text: modelData
-                        color: index === root.focusMode ? root.red : "#6d4548"
+                        color: index === root.focusMode ? root.red : "#9d7e83"
                         font.family: "monospace"
                         font.pixelSize: 14
                         font.bold: index === root.focusMode
@@ -185,9 +187,11 @@ Item {
                 Rectangle {
                     width: grid.width / 7
                     height: grid.height / 6
-                    color: root.dayHasSelection(dayNum) ? "#1c0a0e" : "#0a0607"
+                    color: root.dayHasSelection(dayNum) ? "#1c0a0e" : "#100d11"
                     border.width: 1
                     border.color: root.dayHasSelection(dayNum) ? root.red : root.border
+                    Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                    Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
 
                     readonly property int dayNum: index - root.offset() + 1
                     readonly property bool valid: dayNum >= 1 && dayNum <= root.daysInMonth()
@@ -195,8 +199,8 @@ Item {
 
                     Rectangle {
                         anchors.fill: parent
-                        color: root.isToday(dayNum) ? "#1a0a0d" : "transparent"
-                        border.width: root.isToday(dayNum) ? 1 : 0
+                        color: "transparent"
+                        border.width: root.isToday(dayNum) && !root.dayHasSelection(dayNum) ? 1 : 0
                         border.color: root.ember
                     }
 
@@ -245,7 +249,12 @@ Item {
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: 190
-            color: "#0a0607"
+            color: "#120a0b"
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: "#e6191718" }
+                GradientStop { position: 0.22; color: "#ed0f0d0e" }
+                GradientStop { position: 1.0; color: "#f5060506" }
+            }
             border.width: 1
             border.color: root.border
             radius: 6
@@ -290,9 +299,11 @@ Item {
                             width: remoteList.width
                             height: 31
                             radius: 3
-                            color: index === root.focusIndex ? "#22090d" : "transparent"
+                            color: index === root.focusIndex ? "#1c0a0e" : "transparent"
                             border.width: index === root.focusIndex ? 1 : 0
                             border.color: root.red
+                            Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                            Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
 
                             RowLayout {
                                 anchors.fill: parent
@@ -315,7 +326,7 @@ Item {
                                 Text {
                                     Layout.fillWidth: true
                                     text: String(modelData.label || "event")
-                                    color: index === root.focusIndex ? root.text : "#b9a3a5"
+                                    color: index === root.focusIndex ? root.text : "#c9b5b9"
                                     font.family: "monospace"
                                     font.pixelSize: 16
                                     font.bold: index === root.focusIndex
@@ -339,7 +350,12 @@ Item {
                     Layout.preferredWidth: 320
                     Layout.maximumWidth: 320
                     Layout.fillHeight: true
-                    color: "#0d0809"
+                    color: "#120a0b"
+                    gradient: Gradient {
+                        GradientStop { position: 0.0; color: "#e6191718" }
+                        GradientStop { position: 0.22; color: "#ed0f0d0e" }
+                        GradientStop { position: 1.0; color: "#f5060506" }
+                    }
                     border.width: 1
                     border.color: root.border
                     radius: 5
@@ -386,7 +402,7 @@ Item {
                         Text {
                             Layout.fillWidth: true
                             text: "↑↓ select\n←→ verb\nOK do it"
-                            color: "#6d4548"
+                            color: "#9d7e83"
                             font.family: "monospace"
                             font.pixelSize: 14
                             lineHeight: 1.2

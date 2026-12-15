@@ -15,7 +15,7 @@ PlasmoidItem {
 
     readonly property var order: [
         "voice", "chat", "system", "agents", "bots", "memory",
-        "automations", "calendar", "projects", "console"
+        "automations", "calendar", "projects", "goal", "console"
     ]
 
     property string panelId: "chat"
@@ -40,7 +40,7 @@ PlasmoidItem {
     readonly property var labels: ({
         voice: "VOICE", chat: "CHAT", system: "SYSTEM", agents: "AGENTS", bots: "CLOUD BOTS",
         memory: "MEMORY", automations: "AUTOMATIONS", calendar: "CALENDAR",
-        projects: "PROJECTS", console: "OPENCODE"
+        projects: "PROJECTS", goal: "GOAL", console: "OPENCODE"
     })
 
     function step(delta) {

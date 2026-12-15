@@ -449,6 +449,8 @@ Due dates: ISO format like "2026-03-15"`,
     priority: z.enum(['low', 'medium', 'high', 'urgent']).default('medium').describe('Task priority'),
     assigned_to: z.string().optional().describe('User ID to assign the task to (check available_users.json)'),
     due_date: z.string().optional().describe('Due date in ISO format (e.g., "2026-03-15")'),
+    parent_id: z.string().optional().describe('Parent task ID to make this task a subtask of (must be in the same project)'),
+    test_command: z.string().optional().describe('Shell command that must pass before the task loop marks this complete (e.g. "npm run eval -- CT-03")'),
   },
   async (args) => {
     // Validate project_id is provided
@@ -469,6 +471,8 @@ Due dates: ISO format like "2026-03-15"`,
       createdBy: groupFolder,
       dueDate: args.due_date || undefined,
       projectId: args.project_id,
+      parentId: args.parent_id || undefined,
+      testCommand: args.test_command || undefined,
       timestamp: new Date().toISOString(),
     };
 
@@ -531,11 +535,13 @@ server.tool(
     title: z.string().optional().describe('New title'),
     description: z.string().optional().describe('New description'),
     notes: z.string().optional().describe('Updated notes/comments'),
-    status: z.enum(['todo', 'in_progress', 'done']).optional().describe('New status'),
+    status: z.enum(['pending', 'in_progress', 'completed', 'failed', 'todo', 'done']).optional().describe('New status'),
     priority: z.enum(['low', 'medium', 'high', 'urgent']).optional().describe('New priority'),
     assigned_to: z.string().optional().describe('User ID to assign to'),
     due_date: z.string().optional().describe('New due date'),
     project_id: z.string().optional().describe('Project ID to associate this task with'),
+    parent_id: z.string().optional().describe('Parent task ID to make this a subtask of (empty string clears it)'),
+    test_command: z.string().optional().describe('Shell command that must pass before the task loop marks this complete (empty clears it)'),
   },
   async (args) => {
     const data: Record<string, string | undefined> = {
@@ -551,6 +557,8 @@ server.tool(
     if (args.assigned_to !== undefined) data.assignedTo = args.assigned_to;
     if (args.due_date !== undefined) data.dueDate = args.due_date;
     if (args.project_id !== undefined) data.projectId = args.project_id;
+    if (args.parent_id !== undefined) data.parentId = args.parent_id;
+    if (args.test_command !== undefined) data.testCommand = args.test_command;
 
     writeCallback('ipc', data);
 

@@ -72,17 +72,28 @@ Item {
             model: root.messages
             delegate: Rectangle {
                 width: ListView.view.width
-                height: bubble.implicitHeight + 12
-                radius: 6
-                color: modelData.role === "user" ? "#1a0a0d" : "#0d0809"
+                height: bubble.implicitHeight + 18
+                radius: 10
+                color: modelData.role === "user" ? "#241216" : "#990d0809"
                 border.width: 1
                 border.color: modelData.role === "user" ? "#b3121a" : root.border
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.leftMargin: 3
+                    anchors.top: parent.top
+                    anchors.topMargin: 10
+                    width: 2
+                    height: Math.min(28, Math.max(0, parent.height - 20))
+                    radius: 1
+                    color: "#d15a60"
+                    visible: modelData.role === "user"
+                }
 
                 ColumnLayout {
                     id: bubble
                     anchors.fill: parent
-                    anchors.margins: 6
-                    spacing: 2
+                    anchors.margins: 9
+                    spacing: 3
                     RowLayout {
                         Layout.fillWidth: true
                         Text {
@@ -107,6 +118,7 @@ Item {
                         color: root.text
                         font.family: "monospace"
                         font.pixelSize: 17
+                        lineHeight: 1.12
                         wrapMode: Text.Wrap
                         textFormat: Text.MarkdownText
                     }

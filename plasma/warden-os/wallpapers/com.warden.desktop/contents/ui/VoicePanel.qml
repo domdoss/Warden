@@ -129,14 +129,23 @@ Item {
                 if (groups[i] && groups[i].active && !groups[i].idle) { fg = groups[i]; break; }
             }
             var jobs = d.jobs || [];
+            // Standalone task-loop/sub-agent workers stream progress entries
+            // without registering in groups/jobs — treat a fresh progress line
+            // as busy so the hologram animates instead of showing IDLE.
+            var prog = d.progress || [];
+            var lastProg = prog.length ? prog[prog.length - 1] : null;
+            var progLive = !!(lastProg && lastProg.ts && (Date.now() - lastProg.ts) < 120000);
             loops = jobs.length;
-            busy = !!fg || jobs.length > 0;
+            busy = !!fg || jobs.length > 0 || progLive;
             if (fg) {
                 activityLabel = String(fg.liveLabel || fg.livePhase || "working")
                     .replace(/^[^A-Za-z0-9]+\s*/, "").slice(0, 64);
             } else if (jobs.length) {
                 var j = jobs[0];
                 activityLabel = ((j.agent ? j.agent + " · " : "") + (j.action || "working")).slice(0, 64);
+            } else if (progLive) {
+                activityLabel = String(lastProg.label || lastProg.phase || "working")
+                    .replace(/^[^A-Za-z0-9]+\s*/, "").slice(0, 64);
             } else {
                 activityLabel = "";
             }
@@ -263,6 +272,29 @@ Item {
                 font.family: "monospace"
                 font.pixelSize: 10
             }
+        }
+
+        // two rails flanking the hologram — symmetric, vertically centred,
+        // clipped to the card so nothing spills.
+        AtAGlance {
+            id: railA
+            z: 6
+            apiBase: root.apiBase
+            anchors.left: parent.left
+            anchors.leftMargin: 14
+            anchors.verticalCenter: parent.verticalCenter
+            width: 280
+            height: Math.min(implicitHeight, parent.height - 24)
+        }
+        AtAGlanceSide {
+            id: railB
+            z: 6
+            apiBase: root.apiBase
+            anchors.right: parent.right
+            anchors.rightMargin: 14
+            anchors.verticalCenter: parent.verticalCenter
+            width: 280
+            height: railA.height
         }
 
         // state + level caption at the bottom

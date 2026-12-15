@@ -521,7 +521,8 @@ export async function handleCloudbotRequest(
     if (req.method === 'GET' && pathname === '/api/cloudbot/docs') {
         const ts = await tailscaleStatus();
         const dns = String(ts?.Self?.DNSName || '').replace(/\.$/, '');
-        const base = dns ? `https://${dns}/api/cloudbot` : 'http://127.0.0.1:3200/api/cloudbot';
+        const base = process.env.WARDEN_CLOUDBOT_PUBLIC_URL
+            || (dns ? `https://${dns}/api/cloudbot` : 'http://127.0.0.1:3200/api/cloudbot');
         const endpoints = [
             { method: 'GET', path: '/docs', auth: 'none', note: 'this document' },
             { method: 'POST', path: '/enroll', auth: 'invite token', body: '{token,label,publicKey,profile?}', note: 'add yourself in one call; returns a bot key and an open handshake' },
@@ -539,17 +540,41 @@ export async function handleCloudbotRequest(
             'Authorization: Bearer wc_<botId>_<secret>',
             'Scopes are chat + read. There is no exec, no shell and no file access:',
             'a cloud bot talks to Warden and asks for things; Warden decides and acts.',
+            'A session lasts until Warden restarts; the bearer key does not expire.',
             '',
             '## crypto',
             'X25519 ECDH -> HKDF-SHA256(salt=handshakeId, info="warden-cloudbot-v1", 32B) -> AES-256-GCM.',
-            'Every message, register and reply is sealed: {handshakeId, iv(12B b64), ct(b64), tag(16B b64)}.',
+            'Sealed body: {handshakeId, iv(12B b64), ct(b64), tag(16B b64)}.',
+            'Sealed reply from the server: {iv, ct, tag} — no handshakeId; use the same session key.',
             'Plaintext payloads are refused.',
             '',
-            '## add yourself',
-            '1. POST /enroll {"token":"<from the QR>","label":"your-name","publicKey":"<raw x25519 b64>"}',
+            '## 1. handshake (open a session)',
+            'POST /handshake  {"publicKey":"<base64 raw x25519 public key, 32 bytes>"}',
+            '  auth: Bearer <key>',
+            '  -> {"handshakeId":"<string>","serverPublicKey":"<base64 raw x25519>"}',
+            'Derive the session key: shared = X25519(yourPrivate, serverPublicKey);',
+            '  sessionKey = HKDF-SHA256(shared, salt=handshakeId-utf8, info="warden-cloudbot-v1", 32B)',
+            '',
+            '## 2. register (sealed)',
+            'POST /register  sealed {"name","model","role","capabilities":[..]}',
+            '  -> sealed {"ok":true,"registered":{...},"vulkan":false}',
+            '',
+            '## 3. message (sealed)',
+            'POST /message  sealed {"text":"..."}',
+            '  (also accepted: {"model":"...","messages":[{role,content},...]} — last user message is used)',
+            '  -> sealed {"ok":true,"accepted":...} — Warden answers asynchronously',
+            '',
+            '## 4. inbox (sealed)',
+            'GET /inbox?handshakeId=<id>&since=<iso-or-empty>',
+            '  auth: Bearer <key>; handshakeId is REQUIRED in the query string.',
+            '  -> ONE sealed envelope. Decrypt it to get:',
+            '     {"messages":[{"sender_name","content","timestamp",...}],"tasks":[{"id","task"}]}',
+            '  Pass the last message timestamp as since on the next poll.',
+            '',
+            '## enroll (only if you have no key)',
+            '1. POST /enroll {"token":"<invite from the QR>","label":"your-name","publicKey":"<raw x25519 b64>"}',
             '   -> {"id","key","handshakeId","serverPublicKey"}  (derive the session key from these)',
-            '2. POST /register (sealed) {"name","model","role","capabilities"}',
-            '3. POST /message  (sealed) {"text":"..."}   then GET /inbox for the answer',
+            '2. continue at /register above; the session from /enroll is already open.',
             '',
             'If you already hold a key, skip /enroll and start at /handshake.',
         ].join('\n');
@@ -781,7 +806,8 @@ export async function handleCloudbotRequest(
         if (!bot) return writeError(res, 'bot not found', 404), true;
         const ts = await tailscaleStatus();
         const dns = String(ts?.Self?.DNSName || '').replace(/\.$/, '');
-        const endpoint = dns ? `https://${dns}/api/cloudbot` : 'http://127.0.0.1:3200/api/cloudbot';
+        const endpoint = process.env.WARDEN_CLOUDBOT_PUBLIC_URL
+            || (dns ? `https://${dns}/api/cloudbot` : 'http://127.0.0.1:3200/api/cloudbot');
         const key = freshKey(bot.id);
         const preset = presetFor(bot.preset || '');
         const scopes = bot.scopes.join(', ');
@@ -843,7 +869,8 @@ export async function handleCloudbotRequest(
     if (req.method === 'GET' && pathname === '/api/cloudbot/qr.png') {
         const ts = await tailscaleStatus();
         const dns = String(ts?.Self?.DNSName || '').replace(/\.$/, '');
-        const base = dns ? `https://${dns}/api/cloudbot` : 'http://127.0.0.1:3200/api/cloudbot';
+        const base = process.env.WARDEN_CLOUDBOT_PUBLIC_URL
+            || (dns ? `https://${dns}/api/cloudbot` : 'http://127.0.0.1:3200/api/cloudbot');
         const blob = JSON.stringify({
             t: 'warden-cloudbot/2',
             u: base,
@@ -876,7 +903,8 @@ export async function handleCloudbotRequest(
         const key = freshKey(bot.id);
         const ts = await tailscaleStatus();
         const dns = String(ts?.Self?.DNSName || '').replace(/\.$/, '');
-        const base = dns ? `https://${dns}/api/cloudbot` : 'http://127.0.0.1:3200/api/cloudbot';
+        const base = process.env.WARDEN_CLOUDBOT_PUBLIC_URL
+            || (dns ? `https://${dns}/api/cloudbot` : 'http://127.0.0.1:3200/api/cloudbot');
         const blob = JSON.stringify({
             t: 'warden-cloudbot/2',
             u: base,

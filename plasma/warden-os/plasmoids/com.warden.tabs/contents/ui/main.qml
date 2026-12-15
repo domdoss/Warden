@@ -18,22 +18,26 @@ PlasmoidItem {
 
     readonly property var order: [
         "voice", "chat", "system", "agents", "bots", "memory",
-        "automations", "calendar", "projects", "console"
+        "automations", "calendar", "projects", "goal", "console"
     ]
     readonly property var labels: ({
         voice: "VOICE", chat: "CHAT", system: "SYSTEM", agents: "AGENTS", bots: "CLOUD BOTS",
         memory: "MEMORY", automations: "AUTOMATIONS", calendar: "CALENDAR",
-        projects: "PROJECTS", console: "OPENCODE"
+        projects: "PROJECTS", goal: "GOAL", console: "OPENCODE"
     })
     readonly property var icons: ({
         voice: "audio-input-microphone", chat: "dialog-messages",
         system: "preferences-system", agents: "system-users",
         bots: "network-workgroup", memory: "drive-harddisk",
         automations: "system-run", calendar: "x-office-calendar",
-        projects: "folder-documents", console: "utilities-terminal"
+        projects: "folder-documents", goal: "flag", console: "utilities-terminal"
     })
 
     property string panelId: "chat"
+    // A click wins over an in-flight poll — without this the 1.2s state poll
+    // can land with the old panel and snap the tab back, so the first click
+    // looks ignored and the next one finally sticks.
+    property double stickyUntil: 0
 
     preferredRepresentation: fullRepresentation
     Plasmoid.backgroundHints: PlasmaCore.Types.NoBackground
@@ -45,16 +49,20 @@ PlasmoidItem {
 
     function setPanel(id) {
         panelId = id;
+        stickyUntil = Date.now() + 2500;
         W.post(apiBase, "/api/desktop/panel", { screen: screenName, panel: id }, function () {});
     }
 
     Timer {
         interval: 1200; running: true; repeat: true; triggeredOnStart: true
-        onTriggered: W.get(apiBase, "/api/desktop/state", function (d) {
-            if (!d || !d.panels) return;
-            var p = d.panels[screenName];
-            if (p && order.indexOf(p) !== -1 && p !== panelId) panelId = p;
-        })
+        onTriggered: {
+            if (Date.now() < stickyUntil) return;
+            W.get(apiBase, "/api/desktop/state", function (d) {
+                if (!d || !d.panels) return;
+                var p = d.panels[screenName];
+                if (p && order.indexOf(p) !== -1 && p !== panelId) panelId = p;
+            });
+        }
     }
 
     fullRepresentation: RowLayout {
@@ -89,11 +97,9 @@ PlasmoidItem {
                 }
 
                 MouseArea { anchors.fill: parent; onClicked: root.setPanel(modelData) }
-                HoverHandler { id: tileHover }
-                C.ToolTip {
-                    visible: tileHover.hovered
-                    delay: 300
-                    text: root.labels[modelData] || modelData
+                PlasmaCore.ToolTipArea {
+                    anchors.fill: parent
+                    mainText: root.labels[modelData] || modelData
                 }
             }
         }

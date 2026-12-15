@@ -18,7 +18,8 @@ import {
   getChannelFactory,
   getRegisteredChannelNames,
 } from './channels/registry.js';
-import { runAgent, killCurrentAgent, cancelCurrentTurn, CallbackMap, runSubAgentBackground, setActivityPublisher, setStreamPublisher, isForegroundTurnActive, getLiveJobs } from './agent-spawn.js';
+import { runAgent, killCurrentAgent, cancelCurrentTurn, CallbackMap, runSubAgentBackground, runSubAgentSync, killSyncAgents, setActivityPublisher, setStreamPublisher, isForegroundTurnActive, getLiveJobs } from './agent-spawn.js';
+import { setTaskLoopDeps, handleTaskLoopUserReply, handleTaskLoopChatCommand } from './task-loop.js';
 import { maybeClassifyMemoryTree } from './memory-tree.js';
 import { addTrainingFlag } from './training-flags.js';
 import {
@@ -62,6 +63,7 @@ import {
   getProjectFinancials,
   updateProjectFinancials,
   getWorkTasks,
+  getWorkTask,
   createWorkTask,
   updateWorkTask,
   deleteWorkTask,
@@ -1342,6 +1344,13 @@ export function buildAgentCallbacks(): CallbackMap {
         // it kept re-creating projects when its task calls silently failed.
         const resolved = resolveProjectId(projectId) || projectId;
         if (!getProject(resolved)) return { ok: false, error: 'project not found' };
+        const parentRaw = typeof args?.parentId === 'string' ? args.parentId : (typeof args?.parent_id === 'string' ? args.parent_id : '');
+        const parentId = parentRaw.trim() || null;
+        if (parentId) {
+          const parent = getWorkTask(parentId);
+          if (!parent) return { ok: false, error: 'parent task not found' };
+          if ((parent.project_id || null) !== resolved) return { ok: false, error: 'parent task must be in the same project' };
+        }
         const task = createWorkTask({
           title,
           description: typeof args?.description === 'string' ? args.description : '',
@@ -1350,6 +1359,10 @@ export function buildAgentCallbacks(): CallbackMap {
           created_by: typeof args?.createdBy === 'string' && args.createdBy ? args.createdBy : OWNER_JID,
           due_date: typeof args?.dueDate === 'string' && args.dueDate ? args.dueDate : undefined,
           project_id: resolved,
+          parent_id: parentId,
+          test_command: typeof args?.testCommand === 'string'
+            ? args.testCommand
+            : (typeof args?.test_command === 'string' ? args.test_command : undefined),
         });
         return { ok: true, data: task };
       } catch (err: any) { return { ok: false, error: String(err?.message ?? err) }; }
@@ -1362,12 +1375,37 @@ export function buildAgentCallbacks(): CallbackMap {
         if (typeof args?.title === 'string') updates.title = args.title;
         if (typeof args?.description === 'string') updates.description = args.description;
         if (typeof args?.notes === 'string') updates.notes = args.notes;
-        if (typeof args?.status === 'string') updates.status = args.status;
+        if (typeof args?.status === 'string') {
+          // Canonical statuses: pending | in_progress | completed | failed.
+          // Accept the old aliases the model may still emit.
+          const raw = args.status.toLowerCase();
+          updates.status = raw === 'done' || raw === 'complete' ? 'completed'
+            : raw === 'todo' || raw === 'open' ? 'pending'
+            : raw;
+        }
+        if (typeof args?.testCommand === 'string') updates.test_command = args.testCommand;
+        else if (typeof args?.test_command === 'string') updates.test_command = args.test_command;
         if (typeof args?.priority === 'string') updates.priority = args.priority;
         if (typeof args?.dueDate === 'string') updates.due_date = args.dueDate;
         if (typeof args?.projectId === 'string') {
           const resolved = resolveProjectId(args.projectId) || args.projectId;
           updates.project_id = resolved;
+        }
+        // Parent can be set, changed, or cleared (empty string / null = top-level).
+        const parentArg = args?.parentId !== undefined ? args.parentId : args?.parent_id;
+        if (parentArg !== undefined) {
+          const pv = typeof parentArg === 'string' ? parentArg.trim() : '';
+          if (pv) {
+            if (pv === taskId) return { ok: false, error: 'task cannot be its own parent' };
+            const parent = getWorkTask(pv);
+            const current = getWorkTask(taskId);
+            const proj = updates.project_id !== undefined ? updates.project_id : current?.project_id;
+            if (!parent) return { ok: false, error: 'parent task not found' };
+            if ((parent.project_id || null) !== (proj || null)) return { ok: false, error: 'parent task must be in the same project' };
+            updates.parent_id = pv;
+          } else {
+            updates.parent_id = null;
+          }
         }
         const task = updateWorkTask(taskId, updates);
         if (!task) return { ok: false, error: 'task not found' };
@@ -3006,6 +3044,21 @@ async function processOwnerMessages(): Promise<void> {
   }
   if (pending.length === 0) return;
 
+  // Task loop awaiting answers: if the user replied in chat, hand their text
+  // to the loop (stores answers, un-defers tasks, re-arms the loop).
+  try {
+    const humanMsgs = pending.filter((m) => !m.is_bot_message && m.sender !== 'automation');
+    if (humanMsgs.length > 0) {
+      const humanText = humanMsgs.map((m) => m.content || '').join('\n');
+      // Chat command to disable loop mode even when away (deterministic — does
+      // not rely on the seat model remembering the API).
+      handleTaskLoopChatCommand(humanText);
+      handleTaskLoopUserReply(humanText);
+    }
+  } catch (err) {
+    logger.warn({ err }, 'task-loop user reply handling failed');
+  }
+
   // Heavy-job lock (bug-fix loop / Alpha Stack analysis): hold this turn
   // WITHOUT advancing the cursor, so the same messages stay pending and are
   // processed once the lock clears (hold & queue). Nothing is lost.
@@ -4520,6 +4573,41 @@ async function main(): Promise<void> {
   // The message loop polls the owner chat every POLL_INTERVAL, so the injected
   // prompt is picked up without an explicit poke; enqueueMessageCheck is a
   // no-op here (it exists for the GroupQueue architecture).
+  // Standalone task-loop worker: own process + context per task (agent
+  // 'task-loop' run-mode), its own model, and its own chat sender/colour.
+  setTaskLoopDeps({
+    runWorker: (prompt, model) => runSubAgentSync({
+      agent: 'task-loop',
+      prompt,
+      model,
+      sessionId: 'task-loop',
+      workspaceRoot: WORKSPACE_ROOT,
+      chatJid: OWNER_JID,
+      groupFolder: 'owner',
+      isMain: true,
+      timeoutMs: 45 * 60 * 1000,
+      callbacks: buildAgentCallbacks(),
+    } as any).then((r) => ({ content: r.content, exitCode: r.exitCode })),
+    killWorker: () => { killSyncAgents('task-loop'); },
+    notify: (text, senderName) => {
+      try {
+        const clean = String(text || '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '');
+        storeMessage({
+          id: `task-loop-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          chat_jid: OWNER_JID,
+          sender: 'task-loop',
+          sender_name: senderName || 'task-loop',
+          content: clean,
+          timestamp: new Date().toISOString(),
+          is_from_me: false,
+          is_bot_message: true,
+          idea: '',
+        });
+      } catch (err) {
+        logger.warn({ err }, 'task-loop notify failed');
+      }
+    },
+  });
   startSchedulerLoop(schedulerDeps);
 
   // ── Iris digest tasks (hourly / daily / weekly) ───────────────────────

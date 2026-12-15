@@ -42,8 +42,13 @@ Item {
         Rectangle {
             Layout.fillWidth: true
             height: 48
-            radius: 8
-            color: "#0d0809"
+            radius: 10
+            color: "#120a0b"
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: "#e6191718" }
+                GradientStop { position: 0.22; color: "#ed0f0d0e" }
+                GradientStop { position: 1.0; color: "#f5060506" }
+            }
             border.width: 1
             border.color: chat.border
             RowLayout {
@@ -119,22 +124,34 @@ Item {
             spacing: 4
             model: chat.messages
             delegate: Rectangle {
+                readonly property bool isLoop: String(modelData.sender_name || modelData.sender || "") === "task-loop"
                 width: ListView.view.width
-                height: bubble.implicitHeight + 14
-                radius: 8
-                color: (modelData.is_from_me || modelData.sender === "assistant") ? "#1a0a0d" : "#0d0809"
+                height: bubble.implicitHeight + 18
+                radius: 10
+                color: isLoop ? "#0b1207" : ((modelData.is_from_me || modelData.sender === "assistant") ? "#241216" : "#990d0809")
                 border.width: 1
-                border.color: (modelData.is_from_me || modelData.sender === "assistant") ? "#b3121a" : chat.border
+                border.color: isLoop ? "#597a2a" : ((modelData.is_from_me || modelData.sender === "assistant") ? "#b3121a" : chat.border)
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.leftMargin: 3
+                    anchors.top: parent.top
+                    anchors.topMargin: 10
+                    width: 2
+                    height: Math.min(28, Math.max(0, parent.height - 20))
+                    radius: 1
+                    color: "#d15a60"
+                    visible: (modelData.is_from_me || modelData.sender === "assistant")
+                }
                 ColumnLayout {
                     id: bubble
                     anchors.fill: parent
-                    anchors.margins: 6
-                    spacing: 2
+                    anchors.margins: 9
+                    spacing: 3
                     RowLayout {
                         Layout.fillWidth: true
                         Text {
                             text: W.text(modelData.sender_name || modelData.sender, "?")
-                            color: chat.ember
+                            color: isLoop ? "#b6ff4d" : chat.ember
                             font.family: "monospace"
                             font.pixelSize: 15
                             font.bold: true
@@ -153,6 +170,7 @@ Item {
                         color: chat.text
                         font.family: "monospace"
                         font.pixelSize: 17
+                        lineHeight: 1.12
                         wrapMode: Text.Wrap
                         // Own/pasted text is shown verbatim — MarkdownText would
                         // treat a pasted "<port>" or "a & b" as HTML and eat the

@@ -16,11 +16,11 @@ PlasmoidItem {
 
     readonly property var order: [
         "voice", "chat", "system", "agents", "bots", "memory",
-        "automations", "calendar", "projects", "console"
+        "automations", "calendar", "projects", "goal", "console"
     ]
     readonly property var labels: ({
         voice: "VOICE", chat: "CHAT", system: "SYSTEM", agents: "AGENTS", bots: "CLOUD BOTS", memory: "MEMORY",
-        automations: "AUTOMATIONS", calendar: "CALENDAR", projects: "PROJECTS", console: "OPENCODE"
+        automations: "AUTOMATIONS", calendar: "CALENDAR", projects: "PROJECTS", goal: "GOAL", console: "OPENCODE"
     })
 
     property string panelId: "chat"
@@ -49,6 +49,7 @@ PlasmoidItem {
         PlasmaCore.Action { text: "AUTOMATIONS"; onTriggered: root.setPanel("automations") },
         PlasmaCore.Action { text: "CALENDAR"; onTriggered: root.setPanel("calendar") },
         PlasmaCore.Action { text: "PROJECTS"; onTriggered: root.setPanel("projects") },
+        PlasmaCore.Action { text: "GOAL"; onTriggered: root.setPanel("goal") },
         PlasmaCore.Action { text: "OPENCODE"; onTriggered: root.setPanel("console") }
     ]
 
@@ -134,6 +135,13 @@ PlasmoidItem {
         if (!t) return;
         root.inputField.text = "";
         lastComposer = "";
+        if (root.panelId === "goal") {
+            W.post(apiBase, "/api/goal-heartbeat", { goal: t }, function (d, code) {
+                flash = (code >= 200 && code < 300) ? "GOAL SET" : ("ERR " + code);
+                flashTimer.restart();
+            });
+            return;
+        }
         var endpoint = (root.panelId === "console") ? "/api/opencode/prompt" : "/api/messages";
         W.post(apiBase, endpoint, { text: t }, function (d, code) {
             flash = (code >= 200 && code < 300) ? "SENT" : ("ERR " + code);
@@ -189,7 +197,7 @@ PlasmoidItem {
             system: "preferences-system", agents: "system-users",
             bots: "network-workgroup", memory: "drive-harddisk",
             automations: "system-run", calendar: "x-office-calendar",
-            projects: "folder-documents", console: "utilities-terminal"
+            projects: "folder-documents", goal: "flag", console: "utilities-terminal"
         })
 
         property date now: new Date()
@@ -455,14 +463,14 @@ PlasmoidItem {
                 Layout.maximumHeight: face.fieldH
                 Layout.alignment: Qt.AlignVCenter
                 radius: 5
-                color: "#0b1218"
+                color: "#0d0809"
                 border.width: 1
                 border.color: "#2a0f13"
                 C.TextField {
                     id: input
                     anchors.fill: parent
                     anchors.margins: 2
-                    placeholderText: root.panelId === "console" ? "message opencode…" : "message Warden…"
+                    placeholderText: root.panelId === "console" ? "message opencode…" : root.panelId === "goal" ? "set goal…" : "message Warden…"
                     color: "#f2e9ea"
                     placeholderTextColor: "#8a5a5f"
                     font.family: "monospace"

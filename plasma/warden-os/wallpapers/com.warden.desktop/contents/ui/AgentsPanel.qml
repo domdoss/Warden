@@ -53,12 +53,12 @@ Item {
                 color: ap.red
                 font.family: "monospace"
                 font.pixelSize: 14
-                font.letterSpacing: 3
+                font.letterSpacing: 2
                 font.bold: true
             }
             Item { Layout.fillWidth: true }
             Text {
-                text: "↑↓ select   ←→ model"
+                text: "↑↓ select   ←→ ×2 to change model"
                 color: ap.dim
                 font.family: "monospace"
                 font.pixelSize: 13
@@ -85,9 +85,22 @@ Item {
                     anchors.fill: parent
                     anchors.margins: 5
                     radius: 10
-                    color: index === ap.focusIndex ? "#180a0d" : "#0b0708"
-                    border.width: index === ap.focusIndex ? 2 : 1
+                    color: index === ap.focusIndex ? "#1c0a0e" : "#0b0708"
+                    border.width: 1
                     border.color: index === ap.focusIndex ? ap.red : ap.border
+                    Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                    Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                    Rectangle {
+                        anchors.left: parent.left
+                        anchors.leftMargin: 3
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 2
+                        height: Math.max(0, parent.height - 18)
+                        radius: 1
+                        color: ap.red
+                        opacity: index === ap.focusIndex ? 0.95 : 0
+                        Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                    }
 
                     RowLayout {
                         anchors.fill: parent
@@ -102,8 +115,8 @@ Item {
                             Layout.alignment: Qt.AlignTop
                             Rectangle {
                                 anchors.fill: parent
-                                radius: 8
-                                color: "#160b0d"
+                                radius: 10
+                                color: "#1d1519"
                                 border.width: 1
                                 border.color: index === ap.focusIndex ? ap.red : ap.border
                             }
@@ -137,7 +150,7 @@ Item {
                                     Layout.preferredWidth: roleText.implicitWidth + 12
                                     Layout.preferredHeight: 18
                                     radius: 4
-                                    color: "#1e0b0e"
+                                    color: "#2a1a20"
                                     border.width: 1
                                     border.color: ap.border
                                     Text {
@@ -163,7 +176,7 @@ Item {
                                 Layout.fillWidth: true
                                 Layout.fillHeight: true
                                 text: modelData.description || ""
-                                color: "#c8b3b5"
+                                color: "#d4c0c2"
                                 font.family: "monospace"
                                 font.pixelSize: 14
                                 wrapMode: Text.WordWrap

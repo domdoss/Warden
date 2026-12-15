@@ -13,11 +13,13 @@ Item {
     property var projects: []
     property var mem: ({})
     property var uplink: ({})
+    property var goalCfg: ({})
     property var opencodeStatus: ({})
     property var remote: ({})
     property var imagegen: ({})
     property var video: ({})
     property var rows: []
+    property var sections: []
     property bool voiceListening: false
 
     readonly property string red: "#ff2f3c"
@@ -134,6 +136,13 @@ Item {
             for (var ma = 0; ma < modes.length; ma++) {
                 r.push(row((ma === mi ? "▸ " : "  ") + String(modes[ma]), ma === mi ? "OK" : "", ma === mi));
             }
+            r.push(hdr("RECENT"));
+            var rf = (mem && Array.isArray(mem.facts)) ? mem.facts.slice(-8).reverse() : [];
+            if (!rf.length) r.push(row("no facts yet", ""));
+            for (var rm = 0; rm < rf.length; rm++) {
+                var ft = String(rf[rm].fact || "");
+                r.push(row(ft.length > 52 ? ft.slice(0, 51) + "…" : ft, String(rf[rm].ts || "").slice(5, 16)));
+            }
         } else if (panelKind === "automations") {
             r = r.concat(remoteRows());
             var on = 0;
@@ -199,6 +208,17 @@ Item {
             r.push(hdr(inTasks ? "TASKS" : "PROJECTS"));
             if (inTasks && remote.title) r.push(row("in", String(remote.title), false));
             r = r.concat(listRows(13));
+        } else if (panelKind === "goal") {
+            r = r.concat(remoteRows());
+            var gc = goalCfg || {};
+            r.push(hdr("HEARTBEAT"));
+            r.push(row("state", gc.enabled ? "on" : "off"));
+            r.push(row("interval", "every " + (Number(gc.intervalMinutes) || 5) + "m"));
+            r.push(row("last", gc.lastInjectedAt ? side.ago(gc.lastInjectedAt) : "never"));
+            r.push(hdr("GOAL"));
+            var gt = String(gc.goal || "").trim();
+            if (gt) r.push(note(gt.length > 160 ? gt.slice(0, 159) + "…" : gt));
+            else r.push(row("not set", "—"));
         } else if (panelKind === "console") {
             r = r.concat(remoteRows());
             r.push(hdr("SESSION"));
@@ -211,6 +231,19 @@ Item {
             r = r.concat(listRows(14));
         }
         rows = r;
+        var secs = [];
+        var curSec = null;
+        for (var si = 0; si < r.length; si++) {
+            var entry = r[si];
+            if (entry.k === "h") {
+                curSec = { title: String(entry.t || ""), items: [] };
+                secs.push(curSec);
+            } else {
+                if (!curSec) { curSec = { title: "", items: [] }; secs.push(curSec); }
+                curSec.items.push(entry);
+            }
+        }
+        sections = secs;
     }
 
     // heartbeat data (fetched once, cheap)
@@ -260,6 +293,7 @@ Item {
         W.get(apiBase, "/api/heartbeat", function (d) { if (d) { hb.data = d; rebuild(); } });
         if (panelKind === "calendar") W.get(apiBase, "/api/calendar/events", function (d) { if (d) { cal = d.events || []; rebuild(); } });
         if (panelKind === "memory") W.get(apiBase, "/api/memory-tree", function (d) { if (d) { mem = d; rebuild(); } });
+        if (panelKind === "goal") W.get(apiBase, "/api/goal-heartbeat", function (d) { if (d) { goalCfg = d; rebuild(); } });
         if (panelKind === "console") W.get(apiBase, "/api/opencode/status", function (d) { if (d) { opencodeStatus = d; rebuild(); } });
         if (panelKind === "agents" || panelKind === "console") W.get(apiBase, "/api/cloudbot/status", function (d) { if (d) { uplink = d; rebuild(); } });
         if (panelKind === "projects") W.get(apiBase, "/api/projects", function (d) { if (d) { projects = d.projects || []; rebuild(); } });
@@ -272,74 +306,88 @@ Item {
 
     ColumnLayout {
         anchors.fill: parent
-        spacing: 3
+        spacing: 8
         clip: true
 
-        Text {
-            text: side.panelKind.toUpperCase()
-            color: side.red
-            font.family: "monospace"
-            font.pixelSize: 14
-            font.letterSpacing: 3
-            font.bold: true
-        }
-
         Repeater {
-            model: side.rows
-            delegate: Item {
+            model: side.sections
+            Rectangle {
                 Layout.fillWidth: true
-                height: modelData.k === "h" ? 16 : (modelData.k === "n" ? 30 : 18)
-
-                Text {
-                    id: hdrText
-                    visible: modelData.k === "h"
-                    anchors.left: parent.left
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: modelData.k === "h" ? modelData.t : ""
-                    color: side.red
-                    font.family: "monospace"
-                    font.pixelSize: 13
-                    font.letterSpacing: 2
-                    font.bold: true
+                radius: 10
+                color: "#060506"
+                gradient: Gradient {
+                    GradientStop { position: 0.0; color: "#e6191718" }
+                    GradientStop { position: 0.22; color: "#ed0f0d0e" }
+                    GradientStop { position: 1.0; color: "#f5060506" }
                 }
+                border.width: 1
+                border.color: side.border
+                implicitHeight: secCol.implicitHeight + 16
 
-                RowLayout {
-                    visible: modelData.k === "r"
-                    anchors.fill: parent
-                    Text {
-                        text: modelData.k === "r" ? modelData.l : ""
-                        color: modelData.sel ? side.red : side.dim
-                        font.family: "monospace"
-                        font.pixelSize: 14
-                        font.bold: !!modelData.sel
-                        Layout.fillWidth: true
-                        elide: Text.ElideRight
-                    }
-                    Text {
-                        text: modelData.k === "r" ? modelData.v : ""
-                        color: modelData.sel ? side.ember : side.text
-                        font.family: "monospace"
-                        font.pixelSize: 14
-                        elide: Text.ElideRight
-                        Layout.maximumWidth: parent.width * 0.62
-                        horizontalAlignment: Text.AlignRight
-                    }
-                }
-
-                Text {
-                    id: noticeText
-                    visible: modelData.k === "n"
+                ColumnLayout {
+                    id: secCol
                     anchors.left: parent.left
                     anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: modelData.k === "n" ? modelData.t : ""
-                    color: side.ember
-                    font.family: "monospace"
-                    font.pixelSize: 13
-                    wrapMode: Text.Wrap
-                    maximumLineCount: 2
-                    elide: Text.ElideRight
-                    clip: true
+                    anchors.top: parent.top
+                    anchors.margins: 8
+                    spacing: 3
+
+                    Text {
+                        Layout.fillWidth: true
+                        visible: modelData.title.length > 0
+                        text: modelData.title
+                        color: side.red
+                        font.family: "monospace"
+                        font.pixelSize: 12
+                        font.bold: true
+                        font.letterSpacing: 2
+                        elide: Text.ElideRight
+                    }
+
+                    Repeater {
+                        model: modelData.items
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 2
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                visible: modelData.k === "r"
+                                spacing: 6
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: modelData.k === "r" ? modelData.l : ""
+                                    color: modelData.sel ? side.red : side.dim
+                                    font.family: "monospace"
+                                    font.pixelSize: 12
+                                    font.bold: !!modelData.sel
+                                    elide: Text.ElideRight
+                                }
+                                Text {
+                                    Layout.maximumWidth: 150
+                                    text: modelData.k === "r" ? modelData.v : ""
+                                    color: modelData.sel ? side.ember : side.text
+                                    font.bold: !!modelData.sel
+                                    font.family: "monospace"
+                                    font.pixelSize: 12
+                                    elide: Text.ElideRight
+                                    horizontalAlignment: Text.AlignRight
+                                }
+                            }
+
+                            Text {
+                                Layout.fillWidth: true
+                                visible: modelData.k === "n"
+                                text: modelData.k === "n" ? modelData.t : ""
+                                color: side.ember
+                                font.family: "monospace"
+                                font.pixelSize: 11
+                                wrapMode: Text.Wrap
+                                maximumLineCount: 2
+                                elide: Text.ElideRight
+                            }
+                        }
+                    }
                 }
             }
         }
