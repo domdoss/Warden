@@ -711,7 +711,7 @@ export function getTaskLoopStatus() {
     jobId: state.jobId,
     planPath: state.planPath,
     awaitingInput: state.awaitingInput,
-    deferredCount: Object.keys(state.deferred || {}).length,
+    deferredCount: Object.keys(state.deferred || {}).filter((id) => open.some((t) => t.id === id)).length,
     lastCompletedAt: state.lastCompletedAt,
     lastSummary: state.lastSummary,
     model: cfg.model || 'qwen4-35b-a3b-unlocked',
