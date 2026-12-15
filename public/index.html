@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>Warden — Dashboard</title>
-<link rel="stylesheet" href="/css/style.css?v=20261130e">
+<link rel="stylesheet" href="/css/style.css?v=20261213a">
 <!-- Prefetch all help pages in parallel in the background so they open
      instantly when the user clicks a help link. -->
 <link rel="prefetch" href="/help/not-a-chatbot.html">
@@ -1348,7 +1348,7 @@ Write what you want the AI to do periodically. For example:
             <button class="btn btn-sm" id="btn-mobile-stop">Stop loop</button>
           </div>
         </div>
-        <div class="view-body-padded" style="display:grid;grid-template-columns:340px 1fr;gap:20px;align-items:start">
+        <div class="view-body-padded" style="display:grid;grid-template-columns:340px 1fr 340px;gap:20px;align-items:start">
           <div>
             <div class="info-banner info-banner-subtle" id="mobile-device">Checking device…</div>
             <div style="margin-top:8px;display:flex;gap:6px;align-items:center">
@@ -1361,6 +1361,15 @@ Write what you want the AI to do periodically. For example:
             <div style="margin-top:8px;font-size:12px;color:#888" id="mobile-meta"></div>
             <h3 class="alarm-cal-heading" style="margin-top:16px">Objective</h3>
             <div id="mobile-objective" style="font-size:12px;color:#bbb;white-space:pre-wrap;max-height:240px;overflow:auto"></div>
+          </div>
+          <div style="display:flex;flex-direction:column;min-width:0">
+            <h3 class="alarm-cal-heading">Android Chat</h3>
+            <div id="android-chat" style="display:flex;flex-direction:column;gap:8px;height:480px;overflow:auto;border:1px solid #1c2026;border-radius:10px;padding:10px;background:#0d1015"></div>
+            <div style="margin-top:8px;display:flex;gap:6px">
+              <input id="android-chat-input" placeholder="Ask Warden to do something on the phone…" autocomplete="off" spellcheck="false"
+                style="flex:1;min-width:0;background:#0b0d10;border:1px solid #222;color:#ddd;padding:8px;border-radius:6px;font-size:13px">
+              <button class="btn btn-accent btn-sm" id="android-chat-send">Send</button>
+            </div>
           </div>
           <div>
             <h3 class="alarm-cal-heading">Talent</h3>
@@ -1885,7 +1894,7 @@ In parallel, delegate to Atlas: (1) screenshot example.com, AND
 </div>
 
 <script src="/js/pim.js"></script>
-<script src="/js/app.js?v=20261130f"></script>
+<script src="/js/app.js?v=20261213a"></script>
 <script src="/js/userdash-utils.js"></script>
 <script src="/js/userdash-extras.js?v=20261129a"></script>
 <script src="/js/mobile.js"></script>

@@ -185,7 +185,7 @@ export async function buildDigestContext(span = 'hourly'): Promise<string> {
 
   // Active work tasks
   try {
-    const tasks = getWorkTasks().filter(t => t.status !== 'done');
+    const tasks = getWorkTasks().filter(t => t.status !== 'completed');
     if (tasks.length) {
       const ts = tasks.slice(0, 25)
         .map(t => `- [${t.status || 'todo'}] ${t.title}${t.project_id ? ' (project ' + t.project_id + ')' : ''}`)
@@ -330,7 +330,7 @@ export async function buildDeterministicDigest(
   // ── Active work tasks ─────────────────────────────────────────────────────
   let taskItems: string[] = [];
   try {
-    taskItems = getWorkTasks().filter(t => t.status !== 'done').slice(0, 25)
+    taskItems = getWorkTasks().filter(t => t.status !== 'completed').slice(0, 25)
       .map(t => `[${t.status || 'todo'}] ${t.title}${t.project_id ? ' (project ' + t.project_id + ')' : ''}`);
   } catch { taskItems = []; }
   const nTasks = taskItems.length;

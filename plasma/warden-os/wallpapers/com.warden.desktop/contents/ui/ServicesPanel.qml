@@ -31,7 +31,12 @@ Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
             radius: 10
-            color: "#0d0809"
+            color: "#120a0b"
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: "#e6191718" }
+                GradientStop { position: 0.22; color: "#ed0f0d0e" }
+                GradientStop { position: 1.0; color: "#f5060506" }
+            }
             border.width: 1
             border.color: sp.border
             clip: true
@@ -39,7 +44,7 @@ Item {
                 anchors.fill: parent
                 anchors.margins: 8
                 spacing: 3
-                Text { text: "USER SERVICES"; color: sp.red; font.family: "monospace"; font.pixelSize: 13; font.letterSpacing: 3; font.bold: true }
+                Text { text: "USER SERVICES"; color: sp.red; font.family: "monospace"; font.pixelSize: 13; font.letterSpacing: 2; font.bold: true }
                 ListView {
                     id: userList
                     Layout.fillWidth: true
@@ -54,6 +59,7 @@ Item {
                         Rectangle {
                             width: 6; height: 6; radius: 3
                             color: modelData.active === "active" ? "#7dffa8" : (modelData.active === "failed" ? sp.red : "#3f2a2d")
+                            Behavior on color { ColorAnimation { duration: 160 } }
                         }
                         Text {
                             Layout.fillWidth: true
@@ -97,14 +103,19 @@ Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
             radius: 10
-            color: "#0d0809"
+            color: "#120a0b"
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: "#e6191718" }
+                GradientStop { position: 0.22; color: "#ed0f0d0e" }
+                GradientStop { position: 1.0; color: "#f5060506" }
+            }
             border.width: 1
             border.color: sp.border
             ColumnLayout {
                 anchors.fill: parent
                 anchors.margins: 8
                 spacing: 3
-                Text { text: "SYSTEM SERVICES"; color: sp.ember; font.family: "monospace"; font.pixelSize: 13; font.letterSpacing: 3; font.bold: true }
+                Text { text: "SYSTEM SERVICES"; color: sp.ember; font.family: "monospace"; font.pixelSize: 13; font.letterSpacing: 2; font.bold: true }
                 ListView {
                     id: systemList
                     Layout.fillWidth: true
@@ -119,6 +130,7 @@ Item {
                         Rectangle {
                             width: 6; height: 6; radius: 3
                             color: modelData.active === "active" ? "#7dffa8" : "#3f2a2d"
+                            Behavior on color { ColorAnimation { duration: 160 } }
                         }
                         Text {
                             Layout.fillWidth: true

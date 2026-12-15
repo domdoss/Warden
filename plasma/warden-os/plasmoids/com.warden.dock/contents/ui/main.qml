@@ -18,12 +18,12 @@ PlasmoidItem {
 
     readonly property var order: [
         "voice", "chat", "system", "agents", "bots", "memory",
-        "automations", "calendar", "projects", "console"
+        "automations", "calendar", "projects", "goal", "console"
     ]
     readonly property var shortLabels: ({
         voice: "Voice", chat: "Chat", system: "System", agents: "Agents", bots: "Bots",
         memory: "Memory", automations: "Automations", calendar: "Calendar",
-        projects: "Projects", console: "Code"
+        projects: "Projects", goal: "Goal", console: "Code"
     })
 
     readonly property color accent: "#ff3b45"
@@ -44,6 +44,7 @@ PlasmoidItem {
         automations: [{ t: "Run", v: "RUN" }, { t: "Toggle", v: "TOGGLE" }],
         calendar:    [{ t: "Postpone", v: "POSTPONE" }, { t: "Delete", v: "DELETE" }],
         projects:    [{ t: "Open", v: "OPEN" }, { t: "Done", v: "DONE" }],
+        goal:        [{ t: "Toggle", v: "TOGGLE" }, { t: "Interval", v: "INTERVAL" }, { t: "Clear", v: "CLEAR" }],
         console:     [{ t: "Apply", v: "APPLY" }]
     })
 
@@ -126,6 +127,13 @@ PlasmoidItem {
         var t = String(field.text || "").trim();
         if (!t) return;
         field.text = "";
+        if (root.panelId === "goal") {
+            W.post(apiBase, "/api/goal-heartbeat", { goal: t }, function (d, code) {
+                root.flash = (code >= 200 && code < 300) ? "GOAL SET" : "ERR " + code;
+                flashTimer.restart();
+            });
+            return;
+        }
         var endpoint = (root.panelId === "console") ? "/api/opencode/prompt" : "/api/messages";
         root.sentAt = Date.now() / 1000;
         root.reply = "";

@@ -184,6 +184,28 @@ export function runSubAgentBackground(input: AgentRunInput): void {
  * payload inside the first OUTPUT_START/OUTPUT_END block. Callbacks are still
  * handled live, but the agent's final textual output is returned to the host.
  */
+// Live synchronous sub-agent children (e.g. the standalone task-loop worker),
+// tracked so the host can kill them when the user hits STOP / disables loop mode.
+const activeSyncChildren = new Map<any, string>();
+
+export function killSyncAgents(agentName?: string): number {
+  let n = 0;
+  for (const [child, name] of activeSyncChildren) {
+    if (agentName && name !== agentName) continue;
+    try {
+      if (child.exitCode === null && !child.killed) {
+        child.kill('SIGTERM');
+        const t = setTimeout(() => {
+          try { if (child.exitCode === null) child.kill('SIGKILL'); } catch { /* gone */ }
+        }, 1500);
+        if (typeof (t as any).unref === 'function') (t as any).unref();
+        n++;
+      }
+    } catch { /* already gone */ }
+  }
+  return n;
+}
+
 export function runSubAgentSync(input: AgentRunInput): Promise<{ content: string; exitCode: number | null }> {
   return new Promise((resolve) => {
     const exe = input.executable ?? DEFAULT_EXECUTABLE;
@@ -200,6 +222,7 @@ export function runSubAgentSync(input: AgentRunInput): Promise<{ content: string
     const callbacks = input.callbacks ?? {};
     const agentName = input.agent;
     if (!agentName) throw new Error('runSubAgentSync: agent is required');
+    activeSyncChildren.set(child, agentName);
 
     let stdoutBuf = '';
     let insideCallback = false;
@@ -294,10 +317,12 @@ export function runSubAgentSync(input: AgentRunInput): Promise<{ content: string
       if (t) logger.info(`sync-agent[${agentName}]: ${t.slice(0, 300)}`);
     });
     child.on('exit', (code, signal) => {
+      activeSyncChildren.delete(child);
       logger.info({ agent: agentName, code, signal }, `sync-agent[${agentName}]: exited`);
       finish(capturedOutput ?? '', code);
     });
     child.on('error', (err) => {
+      activeSyncChildren.delete(child);
       logger.warn({ err, agent: agentName }, `sync-agent[${agentName}]: spawn error`);
       finish(`spawn error: ${err?.message ?? String(err)}`, null);
     });

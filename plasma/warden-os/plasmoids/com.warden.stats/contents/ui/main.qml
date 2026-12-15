@@ -93,11 +93,9 @@ PlasmoidItem {
                     }
                 }
 
-                HoverHandler { id: chipHover }
-                C.ToolTip {
-                    visible: chipHover.hovered
-                    delay: 350
-                    text: root.live ? modelData.tip : modelData.tip + " — feed stale"
+                PlasmaCore.ToolTipArea {
+                    anchors.fill: parent
+                    mainText: root.live ? modelData.tip : modelData.tip + " — feed stale"
                 }
             }
         }

@@ -299,4 +299,97 @@
   }
   setInterval(refreshSys, 2000);
   refreshSys();
+
+  // ── Android chat (streaming, tool-calling) ──
+  var chatEl = $('android-chat');
+  var chatInput = $('android-chat-input');
+  var chatSend = $('android-chat-send');
+
+  function chatMsg(role, text) {
+    var d = document.createElement('div');
+    var mine = role === 'user';
+    d.style.cssText = 'align-self:' + (mine ? 'flex-end' : 'flex-start') + ';max-width:92%;padding:7px 10px;border-radius:10px;font-size:13px;line-height:1.45;white-space:pre-wrap;word-break:break-word;' +
+      (mine ? 'background:#1f2a3a;color:#e6edf7' : 'background:#161a22;color:#dfe6f0');
+    d.textContent = text;
+    return d;
+  }
+
+  function chatTool(label) {
+    var d = document.createElement('div');
+    d.style.cssText = 'align-self:flex-start;font-size:11px;color:#8fb0ff;font-family:monospace;padding:2px 10px;word-break:break-word';
+    d.textContent = label;
+    return d;
+  }
+
+  function loadChat() {
+    fetch('/api/android/history', { cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (!chatEl) return;
+        chatEl.innerHTML = '';
+        (d.messages || []).forEach(function (m) { chatEl.appendChild(chatMsg(m.role, m.content)); });
+        chatEl.scrollTop = chatEl.scrollHeight;
+      })
+      .catch(function () {});
+  }
+
+  function sendChat() {
+    var text = chatInput ? chatInput.value.trim() : '';
+    if (!text || !chatEl) return;
+    chatInput.value = '';
+    chatEl.appendChild(chatMsg('user', text));
+    chatEl.scrollTop = chatEl.scrollHeight;
+
+    var bubble = chatMsg('assistant', '');
+    chatEl.appendChild(bubble);
+    var toolRow = null;
+
+    fetch('/api/android/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: text }),
+    }).then(function (resp) {
+      if (!resp.body) { bubble.textContent = 'error: no stream'; return; }
+      var reader = resp.body.getReader();
+      var dec = new TextDecoder();
+      var buf = '';
+      function pump() {
+        return reader.read().then(function (r) {
+          if (r.done) return;
+          buf += dec.decode(r.value, { stream: true });
+          var lines = buf.split('\n');
+          buf = lines.pop();
+          lines.forEach(function (line) {
+            if (line.indexOf('data:') !== 0) return;
+            var payload = line.slice(5).trim();
+            if (!payload) return;
+            try {
+              var ev = JSON.parse(payload);
+              if (ev.type === 'delta') {
+                bubble.textContent += ev.text;
+                chatEl.scrollTop = chatEl.scrollHeight;
+              } else if (ev.type === 'tool') {
+                toolRow = chatTool('▸ ' + ev.name + ' ' + (ev.args && ev.args.command ? ev.args.command : ''));
+                chatEl.appendChild(toolRow);
+                chatEl.scrollTop = chatEl.scrollHeight;
+              } else if (ev.type === 'tool_result') {
+                if (toolRow) toolRow.textContent += '  →  ' + (ev.text || '').slice(0, 140);
+                chatEl.scrollTop = chatEl.scrollHeight;
+              } else if (ev.type === 'error') {
+                bubble.textContent = 'error: ' + ev.text;
+              }
+            } catch (e) { /* bad frame */ }
+          });
+          return pump();
+        });
+      }
+      return pump();
+    }).catch(function (e) {
+      bubble.textContent = 'error: ' + (e && e.message ? e.message : e);
+    });
+  }
+
+  if (chatSend) chatSend.addEventListener('click', sendChat);
+  if (chatInput) chatInput.addEventListener('keydown', function (e) { if (e.key === 'Enter') sendChat(); });
+  loadChat();
 })();

@@ -104,10 +104,23 @@ Item {
             delegate: Rectangle {
                 width: list.width
                 height: 78
-                radius: 9
-                color: index === bp.focusIndex ? "#180a0d" : "#0d0809"
+                radius: 10
+                color: index === bp.focusIndex ? "#1c0a0e" : "#990d0809"
                 border.width: index === bp.focusIndex ? 2 : 1
                 border.color: index === bp.focusIndex ? bp.red : bp.border
+                Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.leftMargin: 3
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 2
+                    height: Math.max(0, parent.height - 18)
+                    radius: 1
+                    color: bp.red
+                    opacity: index === bp.focusIndex ? 0.95 : 0
+                    Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                }
 
                 RowLayout {
                     anchors.fill: parent
@@ -117,8 +130,8 @@ Item {
                     Rectangle {
                         Layout.preferredWidth: 40
                         Layout.preferredHeight: 40
-                        radius: 8
-                        color: "#160b0d"
+                        radius: 10
+                        color: "#1d1519"
                         border.width: 1
                         border.color: modelData.revoked ? "#3a1216" : bp.ember
                         Text {
@@ -126,7 +139,7 @@ Item {
                             text: ((modelData.profile && modelData.profile.name)
                                 ? modelData.profile.name
                                 : (modelData.label || "?")).slice(0, 2).toUpperCase()
-                            color: modelData.revoked ? "#5a1418" : bp.ember
+                            color: modelData.revoked ? "#99241015" : bp.ember
                             font.family: "monospace"
                             font.pixelSize: 16
                             font.bold: true
@@ -174,7 +187,7 @@ Item {
                             text: (modelData.profile && (modelData.profile.model || modelData.profile.role))
                                 ? ((modelData.profile.model || "model –") + "  ·  " + (modelData.profile.role || "role –"))
                                 : "connected · not registered yet"
-                            color: (modelData.profile && modelData.profile.model) ? "#c8b3b5" : bp.dim
+                            color: (modelData.profile && modelData.profile.model) ? "#d4c0c2" : bp.dim
                             font.family: "monospace"
                             font.pixelSize: 12
                             elide: Text.ElideRight
