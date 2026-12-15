@@ -608,7 +608,7 @@ h1, h2, h3, h4 { text-wrap: balance; }
 .dossier-full .portrait { height: auto; min-height: 260px; border-bottom: 0; border-right: 1px solid var(--line); }
 .dossier-full .portrait > img { width: 220px; }
 .dossier-full .dossier-body { padding: 26px 30px; }
-.steward-note { font-size: 12px; line-height: 1.55; color: var(--dim); margin-top: 8px; max-width: 62ch; }
+.iris-note { font-size: 12px; line-height: 1.55; color: var(--dim); margin-top: 8px; max-width: 62ch; }
 
 .marm {
   max-width: 1180px; margin: 34px auto 0; padding: 30px 6vw 0;
