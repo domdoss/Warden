@@ -1,6 +1,6 @@
-# Warden layout (updated 2026-08-24)
+# Warden layout (updated 2026-12-14)
 
-The Warden project lives at **/opt/Warden** (remote: `github.com/domdoss/Warden`). Commit and push from here. Single desktop only — `user` on archlinux. There is **no Pi / no remote backend**; the old two-box desktop+Pi setup was retired 2026-08-21. Any surviving `Pi` / `graice` / `192.168.0.171` references in code or docs are stale.
+The running Warden service lives at **/opt/Warden** (`node /opt/Warden/dist/index.js`, `warden.service`) and is the live copy the desktop and dashboard use. It is **not** a git checkout. The git repo for **github.com/domdoss/Warden** is **/home/dominic/warden-production** (branch `main`) — make working changes in `/opt/Warden`, verify them, then sync them into `/home/dominic/warden-production`, build, and commit + push from there. Single desktop only — `user` on archlinux. There is **no Pi / no remote backend**; the old two-box desktop+Pi setup was retired 2026-08-21. Any surviving `Pi` / `graice` / `192.168.0.171` references in code or docs are stale.
 
 - **Systemd user service** `warden.service` (enabled). `ExecStart=/usr/bin/node /opt/Warden/dist/index.js`, `WorkingDirectory=/opt/Warden`, `Environment=WORKSPACE_ROOT=/home/user/Warden`. Manage with `export XDG_RUNTIME_DIR=/run/user/$(id -u)` then `systemctl --user {is-active,status,restart} warden.service`.
 - **Logs are in journald**, NOT `logs/warden.log` (that file is stale; so is `logs/warden.error.log`). Use `journalctl --user -u warden.service`.
@@ -8,5 +8,6 @@ The Warden project lives at **/opt/Warden** (remote: `github.com/domdoss/Warden`
 - **DB**: `/opt/Warden/store/messages.db` (better-sqlite3, WAL). `WORKSPACE_ROOT=/home/user/Warden`; `GROUPS_DIR` = `WORKSPACE_ROOT/groups`, so uploads/heartbeat/attachments live under `~/Warden/groups`.
 - **Build**: host `src/*`→`dist/*` via `npx tsc`; agent-runner `container/agent-runner/src/*`→`dist/agent-runner/*` via `npm run build:agent-runner`. `dist/` is built output, gitignored, never edited by hand. Deploy: `export XDG_RUNTIME_DIR=/run/user/$(id -u) && systemctl --user restart warden.service`. Verify the build exits 0 before restarting.
 - Edit `.ts` **source** only (`src/` for the host, `container/agent-runner/src/` for the agent). Never edit `dist/` by hand.
+- Warden OS desktop files live under `~/.local/share/plasma/{plasmoids,wallpapers}/com.warden.*`; their source copy in git is `plasma/warden-os/`. Deploy loop: `npm run build` in `/opt/Warden`, restart `warden.service`, `qmllint` any changed QML, then `systemctl --user reset-failed plasma-plasmashell.service && systemctl --user restart plasma-plasmashell.service`.
 
-History: the repo was previously at `/home/user/Projects/Warden` (and before that a `dockbox` rename that was reverted); it now lives at `/opt/Warden`.
+History: the repo was previously at `/home/user/Projects/Warden` (and before that a `dockbox` rename that was reverted); it later lived at `/opt/Warden` and now the live copy is `/opt/Warden` while the git worktree is `/home/dominic/warden-production`.
