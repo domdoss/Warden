@@ -101,7 +101,7 @@
     const lines = [
       '<span class="cm"># ask Warden anything, from anywhere</span>',
       '<span class="ck">$</span> curl -s https://warden.ts.net/api/status',
-      '{ "status": "ok", "seat": "atlas", "tunnel": "tailscale" }',
+      '{ "status": "ok", "assistant": "Warden", "engine": "strata", "tunnel": "tailscale" }',
       '<span class="cm"># hand a cloud bot the keys</span>',
       '<span class="ck">$</span> curl -s https://warden.ts.net/api/messages \\',
       '    -d \'{"text": "Muse: read my email and draft a reply"}\'',
@@ -118,6 +118,6 @@
     }, { threshold: .4 });
     obs.observe(typed.closest('.terminal'));
   } else if (typed) {
-    typed.textContent = '$ curl -s https://warden.ts.net/api/status\n{ "status": "ok", "tunnel": "tailscale" }';
+    typed.textContent = '$ curl -s https://warden.ts.net/api/status\n{ "status": "ok", "engine": "strata", "tunnel": "tailscale" }';
   }
 })();
