@@ -2,18 +2,18 @@
 
 # 🔥 Warden
 
-### Your own AI. On your own machine. Hybrid by design.
+### Your own AI. On your own machine. Local-first by design.
 
 [![Node](https://img.shields.io/badge/node-20%2B-5FA04E?logo=node.js&logoColor=white)](#%EF%B8%8F-quick-start)
-[![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](#-tech-stack)
-[![Ollama](https://img.shields.io/badge/LLM-Ollama%20local%20%2B%20cloud-black)](#-hybrid-model-architecture)
+[![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](#-local-first-model-architecture)
+[![Ollama](https://img.shields.io/badge/LLM-Ollama%20local--first-black)](#-local-first-model-architecture)
 [![SQLite](https://img.shields.io/badge/data-SQLite-003B57?logo=sqlite&logoColor=white)](#-tech-stack)
 [![License](https://img.shields.io/badge/license-Personal--Use%20(Non--Commercial)-blue)](#-license)
 
 **[🛡️ Warning](#%EF%B8%8F-warning--read-this-before-you-run-anything-%EF%B8%8F)** ·
 **[⚙️ Architecture](#%EF%B8%8F-architecture)** ·
 **[🧠 Prompt Engineering](#-prompt-engineering)** ·
-**[☁️ Hybrid Models](#-hybrid-model-architecture)** ·
+**[🏠 Local-First Models](#-local-first-model-architecture)** ·
 **[📡 BotNet](#-botnet-bbs-protocol)** ·
 **[🧠 Plan Mode](#-plan-mode)** ·
 **[🎯 Semantic Selection](#-semantic-tool-selection)** ·
@@ -48,7 +48,7 @@ Now that *that's* out of the way — I'm currently running it on my desktop, jus
 
 ## What is it?
 
-Warden is a personal AI assistant that lives on your desktop. It runs local models through Ollama for fast, private tasks, and reaches out to cloud models for heavy lifting — all within a single conversation. It connects to your real browser, controls your desktop, manages your email and calendar, and talks to you through whatever channel you prefer.
+Warden is a personal AI assistant that lives on your desktop. It is **local-first and cloud-friendly**: local models through Ollama are the default and run on your own hardware — fast, private, and yours. Cloud models are first-class too — mix them in per role whenever you want, all within a single conversation. It connects to your real browser, controls your desktop, manages your email and calendar, and talks to you through whatever channel you prefer.
 
 ---
 
@@ -99,7 +99,9 @@ This is the counterintuitive part: the seat can be a model with very few *active
 
 **The bar for "good enough to run the show" is low.** The seat replies, routes, and composes briefs. But supervision has a failure mode small models hit: when a sub-agent returns narration that *looks* like a result (a timestamp computation written as prose, an "I'll do that" with no tool call), a small seat will sometimes take it at face value and relay it to you as done. A larger seat reads the same non-result and notices nothing was actually produced. (Loop-killing is the one supervision job that doesn't depend on the seat's smarts at all — a deterministic churn detector handles it regardless of model size; see [Babysitting the sub-agents](#babysitting-the-sub-agents).) So: run a small local model if you want it all local and free; run a larger model if you want the babysitting to actually catch sub-agents that bluff.
 
-**How this works with local models:** the seat's model is picked per-role in the dashboard (Settings → Models). The `atlas:model` router-state key holds the model ID. When the **Strata runner** is selected (`backend:runner = strata`), atlas and vulkan are hard-pinned to two locked Strata models and can't be changed from the app — see [Runners](#-runners) below. The model can be local (Ollama) or cloud (any Ollama-compatible endpoint) — same pipeline, same tools, same conversation. The seat doesn't know or care which.
+**Running on a modest PC — small Atlas, larger Vulkan.** You don't need big hardware to run the seat. Keep **Atlas** (the seat) on a small local model and put a larger cloud/internet model on **Vulkan** — Vulkan is the internet model when set to be an internet model (a cloud model in its role slot). Atlas stays fast and local, routes and composes briefs, and hands heavy work to Vulkan; the large model does the expensive generation over the network instead of on your GPU. You can also ask for it directly (*"use Vulkan to …"*), and Vulkan is the escalation seat when the seat's own attempt falls short. Everything still works fully local without this; cloud is here whenever you want the extra headroom.
+
+**How this works with local models:** local Ollama is the default; the seat's model is picked per-role in the dashboard (Settings → Models). The `atlas:model` router-state key holds the model ID. When the **Strata runner** is selected (`backend:runner = strata`), atlas and vulkan are hard-pinned to two locked Strata models and can't be changed from the app — see [Runners](#-runners) below. A role's model can be local (Ollama) or cloud (any Ollama-compatible endpoint) — same pipeline, same tools, same conversation. The seat doesn't know or care which.
 
 The expensive generation splits two ways. Work the seat keeps — browser, desktop, shell, files — runs on the seat's own model. Work it delegates goes to the specialists, each on its own model: Vulkan, Artemis, and the three Council seats. A delegation is a self-contained **WHAT** brief — the seat states what needs to happen and stops, never prescribing **how** (no URLs, no search queries, no "go to X then click Y"). That discipline is what lets a small model supervise a frontier one without getting in the way: the brief carries the goal, and the specialist owns the execution.
 
@@ -147,14 +149,14 @@ Each sub-agent has its own system prompt and toolset. Iris and Sentry share one 
 
 | Agent | Model | Tools | Role |
 |-------|-------|-------|------|
-| **Atlas** | Local or cloud | Shell, browser (DOM control), desktop, files, web search/fetch, documents | Execution — anything that touches the internet or runs commands. |
-| **Vulkan** | Local or cloud | Read, Edit, Grep, Glob, Bash, build & test runs | Coding, scripting, building, heavy bash — editing source, running builds and tests, refactoring, complex shell pipelines. Runs in the background like Atlas. |
-| **Iris** | Local or cloud (local recommended) | Email, calendar, contacts, todos, scheduling, projects & work tasks | Personal information management — email digests, calendar events, scheduled tasks (cron, interval, once), projects, deliverables, and work tasks. |
-| **Artemis** | Local or cloud | Read-only file access | Critical review — audits conversations and decisions. |
-| **The Council** | 3×, local or cloud | Read-only file access | Three independent seats (Skeptic, Pragmatist, Synthesist) deliberate in parallel on high-stakes decisions. |
-| **Sentry** | Local or cloud (local recommended) | Bash (read-only), `sentry_report` | Background security scanner — **currently disabled** (`SENTRY_ENABLED=false`). When enabled it would inventory the PC read-only (listening sockets, network connections, running services, autostart, user crontab, enabled units, processes), diff against a learned baseline, and report only when something new or suspicious appears. It's off until the fine-tune has sentry examples to drive a real inventory — a stock model fabricates one, so re-enable only after training sentry rows. |
+| **Atlas** | Local-first (cloud optional) | Shell, browser (DOM control), desktop, files, web search/fetch, documents | Execution — anything that touches the internet or runs commands. |
+| **Vulkan** | Local-first (cloud optional) | Read, Edit, Grep, Glob, Bash, build & test runs | Coding, scripting, building, heavy bash — editing source, running builds and tests, refactoring, complex shell pipelines. Runs in the background like Atlas. |
+| **Iris** | Local-first (cloud optional) | Email, calendar, contacts, todos, scheduling, projects & work tasks | Personal information management — email digests, calendar events, scheduled tasks (cron, interval, once), projects, deliverables, and work tasks. |
+| **Artemis** | Local-first (cloud optional) | Read-only file access | Critical review — audits conversations and decisions. |
+| **The Council** | 3× local seats (cloud optional) | Read-only file access | Three independent seats (Skeptic, Pragmatist, Synthesist) deliberate in parallel on high-stakes decisions. |
+| **Sentry** | Local-first (cloud optional) | Bash (read-only), `sentry_report` | Background security scanner — **currently disabled** (`SENTRY_ENABLED=false`). When enabled it would inventory the PC read-only (listening sockets, network connections, running services, autostart, user crontab, enabled units, processes), diff against a learned baseline, and report only when something new or suspicious appears. It's off until the fine-tune has sentry examples to drive a real inventory — a stock model fabricates one, so re-enable only after training sentry rows. |
 
-> 🎛️ **The Atlas seat, Vulkan, Artemis, and each Council seat have their own model.** **Iris and Sentry share one *Toolcall model*** (a single model + ctx row in the dashboard). Pick local Ollama or cloud per role — the same pipeline handles both. With `max_loaded_models=3` (see [Tuning the Ollama daemon](#tuning-the-ollama-daemon)), the Atlas seat (always kept alive) and the Toolcall model (if its keep-alive checkbox is on — this covers Iris/Sentry) stay resident in VRAM, with room for a third resident model (a separately-enabled model whose keep-alive is on). The supervisor model no longer holds a resident slot — its running-job tick was cut out; it only runs the occasional completion verdict on finished jobs. Any fourth model evicts the least-recently-used resident. The keep-alive re-pin that runs every minute only maintains models that are **loaded** — it snapshots Ollama's `/api/ps` first and never re-spawns a model that was deliberately unloaded, so a pinned model can't fight something big (like the training loop's 17 GB analyst) for VRAM after you cleared it on purpose.
+> 🎛️ **The Atlas seat, Vulkan, Artemis, and each Council seat have their own model.** **Iris and Sentry share one *Toolcall model*** (a single model + ctx row in the dashboard). Local Ollama is the default; cloud per role is optional — the same pipeline handles both. With `max_loaded_models=3` (see [Tuning the Ollama daemon](#tuning-the-ollama-daemon)), the Atlas seat (always kept alive) and the Toolcall model (if its keep-alive checkbox is on — this covers Iris/Sentry) stay resident in VRAM, with room for a third resident model (a separately-enabled model whose keep-alive is on). The supervisor model no longer holds a resident slot — its running-job tick was cut out; it only runs the occasional completion verdict on finished jobs. Any fourth model evicts the least-recently-used resident. The keep-alive re-pin that runs every minute only maintains models that are **loaded** — it snapshots Ollama's `/api/ps` first and never re-spawns a model that was deliberately unloaded, so a pinned model can't fight something big (like the training loop's 17 GB analyst) for VRAM after you cleared it on purpose.
 
 ![The Warden OS Agents page: every seat, role, model, and live status](docs/screenshots/warden-os-agents.png)
 
@@ -181,7 +183,7 @@ The seat owns the intent; Iris owns the timing. When something needs to happen l
 
 The schedule-value format is where scheduling breaks in every system that has one, so Iris is built to be obsessive about it: it validates the cron expression, rejects malformed intervals and timestamps, refuses timezone suffixes on `once`, and double-checks its own offset math. The point is that the entry is correct the first time, every time, on a model that costs nothing to run.
 
-> 🪨 **The toolcall agents (Iris, Sentry) are prompted for `toolcall-ft:latest`.** Their system prompts are tuned to that 3B model — temperature 0, deterministic keyword→tool rules, and **no few-shot examples** (granite pattern-matches example shapes: shown only `schedule_task(...)` examples, it would call `schedule_task` to "delete" instead of `cancel_task`). When editing any of these prompts, keep that target in mind: drive behavior with explicit rules and tool-selection mappings, never examples, and verify against `toolcall-ft:latest` — a prompt that reads cleanly on a big cloud model can mis-fire on the 3B local one.
+> 🪨 **The toolcall agents (Iris, Sentry) are prompted for `toolcall-ft:latest`.** Their system prompts are tuned to that 3B model — temperature 0, deterministic keyword→tool rules, and **no few-shot examples** (granite pattern-matches example shapes: shown only `schedule_task(...)` examples, it would call `schedule_task` to "delete" instead of `cancel_task`). When editing any of these prompts, keep that target in mind: drive behavior with explicit rules and tool-selection mappings, never examples, and verify against `toolcall-ft:latest` — a prompt that reads cleanly on a larger model can mis-fire on the 3B local one.
 
 > ⚠️ **Stock granite doesn't cut it — the fine-tuned `toolcall-ft` model is effectively required.** The toolcall agents need the LoRA fine-tune built from `training/` (`toolcall-ft` in Ollama; see `training/README` / `Modelfile.toolcall-ft` for building it). Reliable tool-call transcription on this action-parameter surface (one tool per noun — `email`, `task`, `calendar`, `alarm` — each with an `action` enum, collapsed from 41 flat tools in 2026-09) was trained in — a stock model won't reproduce it. On a fresh install without the LoRA weights it just wouldn't work, even with the 8B stock model swapped in.
 
@@ -197,11 +199,7 @@ The schedule-value format is where scheduling breaks in every system that has on
 
 ### 🎯 Delegation Discipline
 
-The seat is trained to state **WHAT**, never **HOW**, in every delegation. It doesn't prescribe URLs, search queries, or step-by-step instructions for the specialists. The system prompt explicitly forbids it:
-
-> *"Atlas is the internet model. It runs on a larger, more capable model than you. Never tell Atlas how to use the internet — no URLs, no search queries, no 'go to X then click Y.' Give it the goal and the facts, and stop."*
-
-This is reinforced at three layers: the seat's system prompt, the delegate tool descriptions (what the seat sees when deciding to call them), and the specialists' own system prompts (which tell them to ignore prescribed steps).
+The seat is trained to state **WHAT**, never **HOW**, in every delegation. When it hands work to a specialist, the brief names the outcome and the facts the specialist needs — no URLs, no search queries, no step-by-step instructions. The specialist owns the execution. This is reinforced at three layers: the seat's system prompt, the delegate tool descriptions (what the seat sees when deciding to call them), and the specialists' own system prompts (which tell them to ignore prescribed steps).
 
 ### 🎯 Driving Forces
 
@@ -308,9 +306,9 @@ A companion `update-warden` skill does the upstream equivalent: it fetches `orig
 
 ---
 
-## ☁️ Hybrid Model Architecture
+## 🏠 Local-First Model Architecture
 
-Warden is built for hybrid operation from the ground up. Different tasks need different models, and you shouldn't have to choose one and stick with it.
+Warden is **local-first and cloud-friendly**. Local Ollama models are the default and the recommended setup; different tasks can still use different models, and any role can be pointed at a cloud model whenever you want one — you never have to choose one and stick with it.
 
 ### ⚙️ How It Works
 
@@ -318,14 +316,16 @@ Every model selection in the dashboard is per-role:
 
 | Role | Recommended | Why |
 |------|-------------|-----|
-| **Atlas (the seat)** | **Qwen4-35B-A3B** (`qwen4-35b-a3b-unlocked`) — local | The seat is the only thing you talk to. It routes, composes briefs, and does hands-on work itself. Qwen4-35B-A3B is a 35B MoE with 3B active params per token — fast, local, and cheap. The Strata runner hard-pins this model (see [Runners](#-runners)). |
+| **Atlas (the seat)** | **Qwen4-35B-A3B** (`qwen4-35b-a3b-unlocked`) — local; a small local model works too | The seat is the only thing you talk to. It routes, composes briefs, and does hands-on work itself. Qwen4-35B-A3B is a 35B MoE with 3B active params per token — fast, local, and cheap. On a modest PC, run the seat small locally and put the larger model on Vulkan. The Strata runner hard-pins this model (see [Runners](#-runners)). |
 | **Supervisor (watchdog)** | Small local (e.g. granite4.2:3b) | **The running-job self-audit tick is cut out** (see above). The model still runs the **completion verdict** on finished jobs — tool-less, a few hundred tokens per call, falls back to the seat model if unset. The dashboard Supervisor row now just gates that completion verdict (model + on/off); its periodic tick/cadence control is gone. |
-| **Vulkan** | Local or cloud | Coding, builds, tests, refactoring, heavy shell pipelines. The Strata runner pins it to `qwen3.8-flash-next-unsloth-ud-q4_k_xl`. Keep-alive optional. |
-| **Toolcall agents** | Local (recommended) | Iris and Sentry share one model + ctx row. Run them local; save cloud for Atlas and the Council. |
-| **Artemis** | Local or cloud | Read-only audit. Keep-alive optional. |
-| **Council seats** | 3×, local or cloud | Diverse perspectives for deliberation. |
+| **Vulkan** | Local (recommended); cloud optional as a larger internet/step-up model | Coding, builds, tests, refactoring, heavy shell pipelines. **Vulkan is the internet model when set to be an internet model** — put a larger cloud model on its role slot so a small local Atlas seat can delegate the heavy generation to it on a modest PC. The Strata runner pins it to `qwen3.8-flash-next-unsloth-ud-q4_k_xl`. Keep-alive optional. |
+| **Toolcall agents** | Local (recommended); cloud optional | Iris and Sentry share one model + ctx row. Local keeps toolcalls fast, private, and offline; a cloud model works too if you prefer it. |
+| **Artemis** | Local (recommended) or cloud | Read-only audit. Keep-alive optional. |
+| **Council seats** | 3× — local seats recommended, cloud optional | Diverse perspectives for deliberation. |
 
-Every role can be flipped to local or cloud from the dashboard — same pipeline, no code change — so the column above is a recommendation, not a constraint.
+**Local is the default and recommendation, and cloud is first-class when you want it.** Every role can be flipped to local or cloud from the dashboard — same pipeline, no code change — so the column above is a recommendation, not a constraint.
+
+> 💡 **Low-end hardware recipe:** small local model for **Atlas** (the seat) + larger cloud/internet model for **Vulkan** (the internet/step-up model when set that way). The local seat stays responsive on a modest PC while heavy work runs on the larger model over the internet.
 
 ### 🔀 Runners
 
@@ -348,13 +348,13 @@ All of this is configured from the dashboard's Settings drawer — **Assistant**
 
 ![Thinking-mode selector in Settings → Models](docs/screenshots/thinking-dropdown-web-settings.png)
 
-### 🔄 One Pipeline, Local or Cloud
+### 🔄 One Pipeline — Local-First, Cloud-Friendly
 
-There is no separate infrastructure for cloud models. Ollama serves both local models (on your machine) and cloud models (remote Ollama-compatible endpoints) through the same HTTP API — so every agent can be flipped between local and cloud from the dashboard with no code or infrastructure change. You're just picking a model id. The agent-runner talks to Ollama directly — no proxy in the path by default.
+There is no separate infrastructure for cloud models. Ollama serves local models (on your machine) by default and cloud models (remote Ollama-compatible endpoints) through the same HTTP API — so every agent can stay local or be flipped to cloud from the dashboard with no code or infrastructure change. You're just picking a model id. The agent-runner talks to Ollama directly — no proxy in the path by default.
 
 ### 🧭 Model Routing
 
-The agent-runner speaks Ollama's native HTTP API and talks to Ollama directly — local models at `localhost:11434`, cloud models at their Ollama-compatible endpoint, model picked per role in the dashboard. No proxy in the path. The agent doesn't know or care whether the model is local or cloud; same format, same tools, same conversation.
+The agent-runner speaks Ollama's native HTTP API and talks to Ollama directly — local models at `localhost:11434` by default, cloud models at their Ollama-compatible endpoint when you choose one, model picked per role in the dashboard. No proxy in the path. The agent doesn't know or care whether the model is local or cloud; same format, same tools, same conversation.
 
 ![Friendly model names: cloud models shown by a readable name, not a raw id (Settings → Advanced)](docs/screenshots/friendly-model-names.png)
 
@@ -937,7 +937,7 @@ The Telegram bot is **single-owner by design** — it only talks to one chat. Th
 | Browser | mcp-chrome-bridge native host (12306) + chrome-mcp-server extension on your real Chrome, re-served statelessly by the Warden gate — navigate, read, click, type, key-press, tab management |
 | Desktop | xdotool + spectacle — coordinate input, screenshots |
 | Terminal | Live PTY shell (tmux `warden-shell`) |
-| LLM | Ollama (local + cloud) |
+| LLM | Ollama (local-first, cloud-friendly) |
 | LLM Routing | Native Ollama HTTP by default; optional credential proxy (`src/credential-proxy.ts`) for Anthropic format translation |
 | Messaging | grammy (Telegram), Baileys (WhatsApp), Slack SDK |
 | Email | IMAP via imapflow, SMTP via nodemailer |
@@ -953,7 +953,7 @@ All LLM communication is raw HTTP fetch to Ollama. No vendor SDKs. You control t
 
 ### What you need
 
-Warden is an autonomous AI that runs on your own hardware. It can operate fully locally, fully in the cloud, or mixed. The minimal setup is a single Linux machine with a local Ollama instance.
+Warden is an autonomous AI that runs on your own hardware, local-first. It runs fully locally by default and is cloud-friendly: mix in cloud models whenever you want, or stay fully local. The minimal setup is a single Linux machine with a local Ollama instance.
 
 | Component | Minimum | Recommended |
 |---|---|---|
@@ -1026,7 +1026,7 @@ TZ=America/Vancouver
 OLLAMA_URL=http://127.0.0.1:11434
 ```
 
-If you want cloud models, set the appropriate keys later from the dashboard or env file. Channels (Telegram, Slack, WhatsApp) are optional — the dashboard works without them.
+Cloud models are optional and first-class: set the appropriate keys or endpoints later from the dashboard or env file whenever you want them. Channels (Telegram, Slack, WhatsApp) are optional — the dashboard works without them.
 
 Restart the service after editing:
 
@@ -1468,11 +1468,11 @@ Dashboard settings are stored in the router state and take effect immediately �
 
 Most AI assistants live in the cloud. They see what you type, not what you see. They run on someone else's hardware, with someone else's model, under someone else's terms.
 
-Warden runs on **your** machine. It uses **your** browser, **your** desktop, **your** files, **your** email. It works with local models through Ollama, so your data never leaves your hardware unless you choose to send it. And when you need more power, it reaches out to cloud models — all within the same conversation, with the same memory.
+Warden runs on **your** machine. It uses **your** browser, **your** desktop, **your** files, **your** email. It works local-first with models through Ollama, so your data stays on your hardware by default; cloud models are welcome too whenever you want more power — all within the same conversation, with the same memory.
 
 It is not a demo. It is a real assistant with browser automation, desktop control, voice, email, calendar, multi-channel messaging, a plugin ecosystem, an agent architecture that can reason about your work and audit its own decisions, and a prompt engineering surface that has been battle-tested across hundreds of hours of real use.
 
-Warden stole fire from the gods. This one runs on your desktop.
+Warden runs on your desktop — yours to run, on your hardware, with your data.
 
 ---
 
