@@ -6,7 +6,7 @@
 
 [![Node](https://img.shields.io/badge/node-20%2B-5FA04E?logo=node.js&logoColor=white)](#%EF%B8%8F-quick-start)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](#-local-first-model-architecture)
-[![Ollama](https://img.shields.io/badge/LLM-Ollama%20local--first-black)](#-local-first-model-architecture)
+[![Strata](https://img.shields.io/badge/LLM-Strata%20local--first-black)](#-local-first-model-architecture)
 [![SQLite](https://img.shields.io/badge/data-SQLite-003B57?logo=sqlite&logoColor=white)](#-tech-stack)
 [![License](https://img.shields.io/badge/license-Personal--Use%20(Non--Commercial)-blue)](#-license)
 
@@ -48,7 +48,7 @@ Now that *that's* out of the way — I'm currently running it on my desktop, jus
 
 ## What is it?
 
-Warden is a personal AI assistant that lives on your desktop. It is **local-first and cloud-friendly**: local models through Ollama are the default and run on your own hardware — fast, private, and yours. Cloud models are first-class too — mix them in per role whenever you want, all within a single conversation. It connects to your real browser, controls your desktop, manages your email and calendar, and talks to you through whatever channel you prefer.
+Warden is a personal AI assistant that lives on your desktop. It is **local-first and cloud-friendly**: local models run on your own hardware by default — the local **Strata** engine serves the seat and Vulkan, with Ollama for the toolcall and embedding models — fast, private, and yours. Cloud models are first-class too — mix them in per role whenever you want, all within a single conversation. It connects to your real browser, controls your desktop, manages your email and calendar, and talks to you through whatever channel you prefer.
 
 ---
 
@@ -101,7 +101,7 @@ This is the counterintuitive part: the seat can be a model with very few *active
 
 **Running on a modest PC — small Atlas, larger Vulkan.** You don't need big hardware to run the seat. Keep **Atlas** (the seat) on a small local model and put a larger cloud/internet model on **Vulkan** — Vulkan is the internet model when set to be an internet model (a cloud model in its role slot). Atlas stays fast and local, routes and composes briefs, and hands heavy work to Vulkan; the large model does the expensive generation over the network instead of on your GPU. You can also ask for it directly (*"use Vulkan to …"*), and Vulkan is the escalation seat when the seat's own attempt falls short. Everything still works fully local without this; cloud is here whenever you want the extra headroom.
 
-**How this works with local models:** local Ollama is the default; the seat's model is picked per-role in the dashboard (Settings → Models). The `atlas:model` router-state key holds the model ID. When the **Strata runner** is selected (`backend:runner = strata`), atlas and vulkan are hard-pinned to two locked Strata models and can't be changed from the app — see [Runners](#-runners) below. A role's model can be local (Ollama) or cloud (any Ollama-compatible endpoint) — same pipeline, same tools, same conversation. The seat doesn't know or care which.
+**How this works with local models:** local inference is the default and runs on the local **Strata** engine (`backend:runner = strata`) for the seat and Vulkan, with Ollama serving the toolcall and embedding models; the seat's model is picked per-role in the dashboard (Settings → Models). The `atlas:model` router-state key holds the model ID. The Strata runner hard-pins atlas and vulkan to two locked local Strata models that can't be changed from the app — see [Runners](#-runners) below. A role's model can also be pointed at a cloud endpoint (any Ollama-compatible API) — same pipeline, same tools, same conversation. The seat doesn't know or care which.
 
 The expensive generation splits two ways. Work the seat keeps — browser, desktop, shell, files — runs on the seat's own model. Work it delegates goes to the specialists, each on its own model: Vulkan, Artemis, and the three Council seats. A delegation is a self-contained **WHAT** brief — the seat states what needs to happen and stops, never prescribing **how** (no URLs, no search queries, no "go to X then click Y"). That discipline is what lets a small model supervise a frontier one without getting in the way: the brief carries the goal, and the specialist owns the execution.
 
@@ -156,7 +156,7 @@ Each sub-agent has its own system prompt and toolset. Iris and Sentry share one 
 | **The Council** | 3× local seats (cloud optional) | Read-only file access | Three independent seats (Skeptic, Pragmatist, Synthesist) deliberate in parallel on high-stakes decisions. |
 | **Sentry** | Local-first (cloud optional) | Bash (read-only), `sentry_report` | Background security scanner — **currently disabled** (`SENTRY_ENABLED=false`). When enabled it would inventory the PC read-only (listening sockets, network connections, running services, autostart, user crontab, enabled units, processes), diff against a learned baseline, and report only when something new or suspicious appears. It's off until the fine-tune has sentry examples to drive a real inventory — a stock model fabricates one, so re-enable only after training sentry rows. |
 
-> 🎛️ **The Atlas seat, Vulkan, Artemis, and each Council seat have their own model.** **Iris and Sentry share one *Toolcall model*** (a single model + ctx row in the dashboard). Local Ollama is the default; cloud per role is optional — the same pipeline handles both. With `max_loaded_models=3` (see [Tuning the Ollama daemon](#tuning-the-ollama-daemon)), the Atlas seat (always kept alive) and the Toolcall model (if its keep-alive checkbox is on — this covers Iris/Sentry) stay resident in VRAM, with room for a third resident model (a separately-enabled model whose keep-alive is on). The supervisor model no longer holds a resident slot — its running-job tick was cut out; it only runs the occasional completion verdict on finished jobs. Any fourth model evicts the least-recently-used resident. The keep-alive re-pin that runs every minute only maintains models that are **loaded** — it snapshots Ollama's `/api/ps` first and never re-spawns a model that was deliberately unloaded, so a pinned model can't fight something big (like the training loop's 17 GB analyst) for VRAM after you cleared it on purpose.
+> 🎛️ **The Atlas seat, Vulkan, Artemis, and each Council seat have their own model.** **Iris and Sentry share one *Toolcall model*** (a single model + ctx row in the dashboard). Local models are the default — Strata for the seat and Vulkan, Ollama for toolcall/embedding/aux roles; cloud per role is optional — the same pipeline handles both. With `max_loaded_models=3` (see [Tuning the Ollama daemon](#tuning-the-ollama-daemon)), the Atlas seat (always kept alive) and the Toolcall model (if its keep-alive checkbox is on — this covers Iris/Sentry) stay resident in VRAM, with room for a third resident model (a separately-enabled model whose keep-alive is on). The supervisor model no longer holds a resident slot — its running-job tick was cut out; it only runs the occasional completion verdict on finished jobs. Any fourth model evicts the least-recently-used resident. The keep-alive re-pin that runs every minute only maintains models that are **loaded** — it snapshots Ollama's `/api/ps` first and never re-spawns a model that was deliberately unloaded, so a pinned model can't fight something big (like the training loop's 17 GB analyst) for VRAM after you cleared it on purpose.
 
 ![The Warden OS Agents page: every seat, role, model, and live status](docs/screenshots/warden-os-agents.png)
 
@@ -308,7 +308,7 @@ A companion `update-warden` skill does the upstream equivalent: it fetches `orig
 
 ## 🏠 Local-First Model Architecture
 
-Warden is **local-first and cloud-friendly**. Local Ollama models are the default and the recommended setup; different tasks can still use different models, and any role can be pointed at a cloud model whenever you want one — you never have to choose one and stick with it.
+Warden is **local-first and cloud-friendly**. Local models are the default and the recommended setup: the local **Strata** engine runs the seat and Vulkan, and Ollama serves the toolcall and embedding models. Different tasks can still use different models, and any role can be pointed at a cloud model whenever you want one — you never have to choose one and stick with it.
 
 ### ⚙️ How It Works
 
@@ -333,10 +333,10 @@ Warden's seat can be driven by different backends, selected by the `backend:runn
 
 | Runner | What it is | How to select |
 |--------|-----------|---------------|
-| **Ollama** (default) | The built-in agent-runner loop. Warden's own model loop, tool calling, and supervision. Every role's model is picked per-role in the dashboard. | Default, or `WARDEN_RUNNER=ollama` |
-| **Strata** | A hosted model backend. When selected, atlas and vulkan are **hard-pinned** to two locked Strata models (`qwen4-35b-a3b-ud-q4_k_xl` for the seat, `qwen3.8-flash-next-unsloth-ud-q4_k_xl` for Vulkan) and can't be changed from the app. The toolcall agent (Iris/Sentry) is also pointed at the seat model. | `WARDEN_RUNNER=strata` or `backend:runner = strata` in the dashboard |
+| **Strata** (local Warden OS default) | Local seat-model engine on `:8080` (OpenAI-compatible). Runs the agent-runner loop, tool calling, and supervision; atlas and vulkan are **hard-pinned** to two locked local Strata models (`qwen4-35b-a3b-ud-q4_k_xl` / `qwen4-35b-a3b-unlocked` for the seat, `qwen3.8-flash-next-unsloth-ud-q4_k_xl` for Vulkan) and can't be changed from the app. Iris/Sentry are pointed at the seat model. | `WARDEN_RUNNER=strata` or `backend:runner = strata` in the dashboard |
+| **Ollama** (local; general runtime) | Local Ollama runtime for the toolcall, embedding, Mercury and auxiliary models; also the default runner when no `backend:runner` is configured. | `WARDEN_RUNNER=ollama` or unset |
 
-The Strata runner is the "night and day" path: the seat model is a Qwen4 MoE served through a llama.cpp router (`llm/bin/shim.py`) that speaks Ollama's API, so the agent-runner doesn't know or care whether it's talking to a local Ollama instance or a hosted Strata endpoint. Same tools, same conversation, same supervision.
+The Strata runner is the local seat-model path: the seat model is a Qwen4 MoE served by the local **Strata engine** (`:8080`) with the llama.cpp shim (`llm/bin/shim.py`) speaking Ollama's API, so the agent-runner doesn't know or care whether it's talking to Strata or Ollama. Same tools, same conversation, same supervision.
 
 > ⚠️ **Kimi is not recommended right now.** Kimi loops on read-heavy / long-running subagent tasks (atlas, vulkan, artemis) — it re-issues the same read-only call repeatedly instead of converging, and it leaks its chain-of-thought as untagged text when thinking is disabled. (Thinking is decided per model by its advertised Ollama capability, not by name — a model that advertises `thinking` gets `think:true`, anything else runs `think:false` and falls back cleanly if the server rejects it.) The deterministic churn detector still catches read-only-call loops on kimi, but **artemis is churn-exempt**, so a looping kimi-artemis runs to the iteration cap unchecked. The default fleet is **all-local** (atlas = `qwen4-35b-a3b-unlocked`, the toolcall sub-agents = local Granite, Vulkan = `qwen3.8-flash-next-unsloth-ud-q4_k_xl`); cloud kimi/glm remain available per-role if you want them.
 
@@ -350,11 +350,11 @@ All of this is configured from the dashboard's Settings drawer — **Assistant**
 
 ### 🔄 One Pipeline — Local-First, Cloud-Friendly
 
-There is no separate infrastructure for cloud models. Ollama serves local models (on your machine) by default and cloud models (remote Ollama-compatible endpoints) through the same HTTP API — so every agent can stay local or be flipped to cloud from the dashboard with no code or infrastructure change. You're just picking a model id. The agent-runner talks to Ollama directly — no proxy in the path by default.
+There is no separate infrastructure for cloud models. Local inference is the default: the local **Strata** engine (`:8080`) serves the seat and Vulkan, and Ollama (`:11434`) serves the toolcall, embedding and auxiliary models. Cloud models (remote Ollama-compatible endpoints) use the same API — so every agent can stay local or be flipped to cloud from the dashboard with no code or infrastructure change. You're just picking a model id. The agent-runner talks to the local endpoints directly — no proxy in the path by default.
 
 ### 🧭 Model Routing
 
-The agent-runner speaks Ollama's native HTTP API and talks to Ollama directly — local models at `localhost:11434` by default, cloud models at their Ollama-compatible endpoint when you choose one, model picked per role in the dashboard. No proxy in the path. The agent doesn't know or care whether the model is local or cloud; same format, same tools, same conversation.
+The agent-runner speaks Ollama-compatible HTTP directly — local Strata engine at `localhost:8080` for the seat/Vulkan models, local Ollama at `localhost:11434` for toolcall/embedding/aux models, and cloud models at their Ollama-compatible endpoint when you choose one; the model is picked per role in the dashboard. No proxy in the path. The agent doesn't know or care whether the model is local or cloud; same format, same tools, same conversation.
 
 ![Friendly model names: cloud models shown by a readable name, not a raw id (Settings → Advanced)](docs/screenshots/friendly-model-names.png)
 
@@ -937,15 +937,15 @@ The Telegram bot is **single-owner by design** — it only talks to one chat. Th
 | Browser | mcp-chrome-bridge native host (12306) + chrome-mcp-server extension on your real Chrome, re-served statelessly by the Warden gate — navigate, read, click, type, key-press, tab management |
 | Desktop | xdotool + spectacle — coordinate input, screenshots |
 | Terminal | Live PTY shell (tmux `warden-shell`) |
-| LLM | Ollama (local-first, cloud-friendly) |
-| LLM Routing | Native Ollama HTTP by default; optional credential proxy (`src/credential-proxy.ts`) for Anthropic format translation |
+| LLM | Strata (local seat/Vulkan) + Ollama (local toolcall/embeddings), cloud-friendly |
+| LLM Routing | Local Strata engine (`:8080`) and Ollama (`:11434`), both Ollama-compatible HTTP; optional credential proxy (`src/credential-proxy.ts`) for Anthropic format translation |
 | Messaging | grammy (Telegram), Baileys (WhatsApp), Slack SDK |
 | Email | IMAP via imapflow, SMTP via nodemailer |
 | Voice | Whisper (STT), Kokoro or Orpheus (TTS) |
 | Logging | Pino |
 | Process | Single Node.js process, agent-runner as persistent child |
 
-All LLM communication is raw HTTP fetch to Ollama. No vendor SDKs. You control the model.
+All LLM communication is raw HTTP fetch to the local model endpoints (the Strata engine / Ollama-compatible APIs). No vendor SDKs. You control the model.
 
 ---
 
@@ -953,7 +953,7 @@ All LLM communication is raw HTTP fetch to Ollama. No vendor SDKs. You control t
 
 ### What you need
 
-Warden is an autonomous AI that runs on your own hardware, local-first. It runs fully locally by default and is cloud-friendly: mix in cloud models whenever you want, or stay fully local. The minimal setup is a single Linux machine with a local Ollama instance.
+Warden is an autonomous AI that runs on your own hardware, local-first. It runs fully locally by default on the local Strata engine + Ollama and is cloud-friendly: mix in cloud models whenever you want, or stay fully local. The minimal setup is a single Linux machine with a local model runtime (Strata engine or Ollama).
 
 | Component | Minimum | Recommended |
 |---|---|---|
@@ -1064,7 +1064,7 @@ tail -f logs/warden.log
 
 ### Tuning the Ollama daemon
 
-Warden drives Ollama as its local model runtime — the Atlas seat, the shared Toolcall model (Iris/Sentry), and any resident cloud models all live there. The daemon's defaults are tuned for a generic single-user chat client, not an agent loop that fires many short requests across several models, so it's worth overriding them. Create a systemd drop-in for the `ollama` system service:
+Warden uses Ollama for the local toolcall, embedding, Mercury and auxiliary models (the seat and Vulkan run on the local Strata engine, and cloud models are opt-in per role). The Ollama daemon's defaults are tuned for a generic single-user chat client, not an agent loop that fires many short requests across several models, so it's worth overriding them. Create a systemd drop-in for the `ollama` system service:
 
 ```bash
 sudo systemctl edit ollama
@@ -1098,7 +1098,7 @@ What each line does and why it's here:
 | Setting | What it controls | Why this value |
 |---|---|---|
 | `OLLAMA_NUM_PARALLEL=1` | How many inference requests Ollama will run **concurrently**. The default scales with your CPU count, inviting parallelism. | Warden serves **one conversation at a time**, and background jobs are capped at **3 running jobs per delegate** (with a same-file queue behind any writer). Those jobs still fire many short requests across several models, and there is no benefit to running them concurrently — only downside: two models racing for VRAM, evicting each other, or OOMing. Pinning this to `1` serializes requests so a model finishes and frees memory before the next one loads. |
-| `OLLAMA_MAX_LOADED_MODELS=3` | The max number of models Ollama will keep **resident in VRAM at once**. Beyond this, the least-recently-used resident model is evicted. | Room for the three things that matter to Warden: the **Atlas seat** (kept alive always), the shared **Toolcall model** (Iris/Sentry), and a third resident model whose keep-alive you've enabled. (The supervisor no longer holds a slot — its running-job tick was cut out; it only runs the occasional completion verdict on finished jobs.) A fourth request simply evicts the LRU rather than OOMing. (Raise or lower this to match your VRAM; the dashboard's keep-alive checkboxes decide *which* models are candidates for these slots.) |
+| `OLLAMA_MAX_LOADED_MODELS=3` | The max number of models Ollama will keep **resident in VRAM at once**. Beyond this, the least-recently-used resident model is evicted. | Room for the Ollama-served roles: the shared **Toolcall model** (Iris/Sentry), embeddings, and Mercury/auxiliary models. (The seat and Vulkan run on the local Strata engine, not Ollama.) A fourth request simply evicts the LRU rather than OOMing. (Raise or lower this to match your VRAM; the dashboard's keep-alive checkboxes decide *which* models are candidates for these slots.) |
 | `OLLAMA_KEEP_ALIVE=30m` | How long a model stays loaded in VRAM **after its last request** before Ollama unloads it. Default is `5m`. | The agent loop issues many short, bursty requests separated by seconds-to-minutes of thinking. At `5m` a model often unloads between turns and you pay the multi-second reload latency on the next call. `30m` keeps models hot across a typical work session so repeated calls hit resident weights. Lower it if you're tight on VRAM and want idle models to release memory sooner. |
 | `OLLAMA_KV_CACHE_TYPE=q8_0` | Quantizes the **KV cache** (the per-token attention state that grows with context length) to 8-bit instead of fp16. | Long agent contexts eat VRAM fast, and the KV cache is where it goes. `q8_0` roughly halves that cache footprint at a negligible quality cost, which is what lets you run longer contexts and keep more models resident (see `OLLAMA_MAX_LOADED_MODELS`) on the same GPU. Leave it fp16 only if you have VRAM to spare and want the last bit of fidelity. |
 
@@ -1468,7 +1468,7 @@ Dashboard settings are stored in the router state and take effect immediately �
 
 Most AI assistants live in the cloud. They see what you type, not what you see. They run on someone else's hardware, with someone else's model, under someone else's terms.
 
-Warden runs on **your** machine. It uses **your** browser, **your** desktop, **your** files, **your** email. It works local-first with models through Ollama, so your data stays on your hardware by default; cloud models are welcome too whenever you want more power — all within the same conversation, with the same memory.
+Warden runs on **your** machine. It uses **your** browser, **your** desktop, **your** files, **your** email. It works local-first with local models through the Strata engine and Ollama, so your data stays on your hardware by default; cloud models are welcome too whenever you want more power — all within the same conversation, with the same memory.
 
 It is not a demo. It is a real assistant with browser automation, desktop control, voice, email, calendar, multi-channel messaging, a plugin ecosystem, an agent architecture that can reason about your work and audit its own decisions, and a prompt engineering surface that has been battle-tested across hundreds of hours of real use.
 

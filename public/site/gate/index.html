@@ -4,9 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Warden — The layer between the datacenter and your personal information</title>
-<meta name="description" content="Warden is the AI that lives on your PC. Six seats, every one a model you choose. The layer between the large datacenter and your personal information — fighting fire with fire.">
+<meta name="description" content="Warden is the AI that lives on your PC. Local-first by default — the Strata engine serves the seat and heavy roles, Ollama holds the small embedding and memory models; cloud models are optional per role.">
 <meta property="og:title" content="Warden — The layer between the datacenter and your personal information">
-<meta property="og:description" content="Six seats. Every one a model you choose. Fighting fire with fire.">
+<meta property="og:description" content="Six seats. Every one has a model slot. Local-first by default, cloud-friendly when you want it. Fighting fire with fire.">
 <meta property="og:image" content="../assets/warden_og.png">
 <meta property="og:type" content="website">
 <meta name="theme-color" content="#0b0809">
@@ -119,7 +119,7 @@
       <div class="scene-copy">
         <p class="scene-label">Floor II · The Gate</p>
         <h3>The layer<br>in between.</h3>
-        <p>Warden lives on your machine. It does the work with its own hands — browser, shell, files — and spends the cloud's heavy thinking only through the gate.</p>
+        <p>Warden lives on your machine and runs local models there by default. The <b>Strata</b> engine serves the seat and heavy roles locally; Ollama holds the small embedding and memory models. Cloud models are a deliberate option, through the gate.</p>
         <p class="pull">It never hands the cloud your house.</p>
       </div>
 
@@ -132,23 +132,23 @@
           <div class="col">
             <h4><span class="dia" aria-hidden="true"></span>What passes the gate</h4>
             <ul>
-              <li><b>A scrubbed brief.</b> The task in Warden's words, personal detail stripped — to <b>Vulkan</b>, the step-up that solves the hard problem; to <b>Artemis</b> for audit; to the <b>Council</b>, three cloud agents arguing it over.</li>
-              <li><b>Heavy reasoning.</b> The thinking the cloud is good at, aimed only at the brief — never at your conversation, never at your files.</li>
+              <li><b>A scrubbed brief.</b> The task in Warden's words, personal detail stripped — to <b>Vulkan</b>, the step-up that solves the hard problem; to <b>Artemis</b> for audit; to the <b>Council</b>, three independent seats arguing it over. Local on Strata by default; cloud optional per role.</li>
+              <li><b>Optional cloud reasoning.</b> When you point a role at a cloud model, only the brief goes out — never your conversation, never your files.</li>
               <li><b>A cloud bot you trust.</b> Muse, Grokbot — over the built-in Tailscale tunnel, driving the included API. The cloud does the thinking you asked for.</li>
             </ul>
           </div>
           <div class="col">
             <h4><span class="dia" aria-hidden="true"></span>What stays home</h4>
             <ul>
-              <li><b>Your email, your calendar.</b> Read, drafted, sent from your machine — by <b>Steward</b>, the local toolcall model, even when Atlas is in the cloud.</li>
+              <li><b>Your email, your calendar.</b> Read, drafted, sent from your machine — by <b>Iris</b>, the local toolcall seat, even when another seat is pointed at the cloud.</li>
               <li><b>Your files, your browser, your sessions.</b> Same access as your user account, held inside your house.</li>
-              <li><b>Your conversation.</b> Heard by Atlas. Run the seat local and it never leaves the room.</li>
+              <li><b>Your conversation.</b> Heard by Warden. The default seat runs locally on Strata, so it never leaves the room.</li>
               <li><b>Your memory.</b> Mercury keeps what you tell it, on your disk.</li>
               <li><b>The gate itself.</b> The tunnel, the credentials, the off switch. Yours.</li>
             </ul>
           </div>
         </div>
-        <p class="ledger-foot">Advanced enough you can't just run it offline on anything. Safe enough to hand it your personal information. <b>Both are true at once.</b></p>
+        <p class="ledger-foot">Local-first on a real machine. Safe enough to hand it your personal information. And on a modest PC, run a small local seat and put the heavy lifting on a larger Vulkan model — local or cloud. <b>Both are true at once.</b></p>
       </div>
     </div>
   </article>
@@ -161,7 +161,7 @@
       <div class="scene-copy">
         <p class="scene-label">Floor III · Home</p>
         <h3>Your data,<br>at rest.</h3>
-        <p>Below the gate, the machine is yours. <b>Atlas</b> is the seat — a real model with eyes on your own GPU, not a router in a datacenter. <b>Steward</b> answers the mail and runs the task list, on your machine. <b>Mercury</b> keeps what you tell it, on your disk.</p>
+        <p>Below the gate, the machine is yours. <b>Warden</b> is the seat — local on the Strata engine, with its own hands on your machine, not a router in a datacenter. <b>Iris</b> answers the mail and runs the task list, on your machine. <b>Mercury</b> keeps what you tell it, on your disk.</p>
         <p>What goes out is a brief. What comes back is a result. The rest never left the room.</p>
         <p><b>Your advocate.</b> Warden reads your machine's own posture — open ports, stale services, permissions — and makes security recommendations you can act on. It works for you, not a vendor.</p>
         <p class="home-link"><a href="#warning">There is a warning below. Read it. <span aria-hidden="true">↓</span></a></p>
@@ -185,7 +185,7 @@
     <span class="chapter-ghost" aria-hidden="true">II</span>
     <p class="chapter-kicker">Chapter II — The Court</p>
     <h2>Build your party.</h2>
-    <p class="chapter-lede">Six seats. Every one takes a different model. Equip what fits your machine and your budget — nothing is permanent, and nothing is locked to one vendor. Change a core and the seat changes with it.</p>
+    <p class="chapter-lede">Six seats. Every one has its own model slot. Local is the default — the Strata engine serves the seat and heavy roles, Ollama handles the small embedding and memory models — and any seat can be pointed at a cloud model when you choose it. Change a core and the seat changes with it.</p>
   </header>
 
   <div class="party">
@@ -207,8 +207,8 @@
         </div>
         <button class="core" data-open="atlas" aria-haspopup="dialog">
           <span class="core-label">Equipped core</span>
-          <span class="core-name" data-core>Qwen 3.8 · 27B</span>
-          <span class="core-meta" data-core-meta>vision · 262K · 17 GB · local</span>
+          <span class="core-name" data-core>Qwen4 · 35B-A3B</span>
+          <span class="core-meta" data-core-meta>Strata local · 131K</span>
           <span class="core-change">Change <span aria-hidden="true">⌄</span></span>
         </button>
       </div>
@@ -231,8 +231,8 @@
         </div>
         <button class="core" data-open="vulkan" aria-haspopup="dialog">
           <span class="core-label">Equipped core</span>
-          <span class="core-name" data-core>Qwen 3.8 Flash · 125B</span>
-          <span class="core-meta" data-core-meta>120 GB · local</span>
+          <span class="core-name" data-core>Qwen 3.8 Flash Next</span>
+          <span class="core-meta" data-core-meta>Strata local · step-up</span>
           <span class="core-change">Change <span aria-hidden="true">⌄</span></span>
         </button>
       </div>
@@ -255,8 +255,8 @@
         </div>
         <button class="core" data-open="artemis" aria-haspopup="dialog">
           <span class="core-label">Equipped core</span>
-          <span class="core-name" data-core>DeepSeek V4 Pro</span>
-          <span class="core-meta" data-core-meta>1M ctx · cloud</span>
+          <span class="core-name" data-core>Qwen 3.8 Flash Next</span>
+          <span class="core-meta" data-core-meta>Strata local · audit</span>
           <span class="core-change">Change <span aria-hidden="true">⌄</span></span>
         </button>
       </div>
@@ -273,7 +273,7 @@
       </div>
       <div class="dossier-body">
         <h3>The Council</h3>
-        <p class="epithet">Three voices, three models, one verdict.</p>
+        <p class="epithet">Three independent seats, one verdict.</p>
         <div class="stats" aria-hidden="true">
           <div class="stat"><span>Power</span><i><b data-stat="council-power" style="width:90%"></b></i></div>
           <div class="stat"><span>Diversity</span><i><b data-stat="council-div" style="width:100%"></b></i></div>
@@ -281,13 +281,13 @@
         </div>
         <div class="council-slots">
           <button class="slot" data-open="council" data-slot="0" aria-haspopup="dialog">
-            <span>Voice I</span><b data-council="0">Kimi K3</b>
+            <span>Voice I</span><b data-council="0">Qwen 3.8 Flash Next</b>
           </button>
           <button class="slot" data-open="council" data-slot="1" aria-haspopup="dialog">
-            <span>Voice II</span><b data-council="1">GLM-5.3</b>
+            <span>Voice II</span><b data-council="1">Qwen 3.8 Flash Next</b>
           </button>
           <button class="slot" data-open="council" data-slot="2" aria-haspopup="dialog">
-            <span>Voice III</span><b data-council="2">Nemotron 3 Super</b>
+            <span>Voice III</span><b data-council="2">Qwen 3.8 Flash Next</b>
           </button>
         </div>
       </div>
@@ -310,35 +310,35 @@
         </div>
         <button class="core" data-open="mercury" aria-haspopup="dialog">
           <span class="core-label">Equipped core</span>
-          <span class="core-name" data-core>Granite 4.2 · 3B</span>
-          <span class="core-meta" data-core-meta>3B · memory · local</span>
+          <span class="core-name" data-core>Qwen 3.5 · 0.8B</span>
+          <span class="core-meta" data-core-meta>0.8B · memory · local</span>
           <span class="core-change">Change <span aria-hidden="true">⌄</span></span>
         </button>
       </div>
     </article>
 
-    <!-- STEWARD -->
-    <article class="dossier dossier-full" data-seat="steward">
+    <!-- IRIS -->
+    <article class="dossier dossier-full" data-seat="iris">
       <div class="portrait portrait-wide">
-        <img src="../assets/pose_06.png" alt="Steward — Warden searching the mail and the task list">
+        <img src="../assets/pose_06.png" alt="Iris — Warden searching the mail and the task list">
         <span class="role-tag">The Local Hand</span>
         <span class="d-num" aria-hidden="true">06</span>
       </div>
       <div class="dossier-body">
-        <h3>Steward</h3>
-        <p class="epithet">Email and tasks. The nitty-gritty stays home.</p>
+        <h3>Iris</h3>
+        <p class="epithet">Email, calendar, reminders and tasks. The nitty-gritty stays home.</p>
         <div class="stats" aria-hidden="true">
-          <div class="stat"><span>Precision</span><i><b data-stat="steward-rigor" style="width:96%"></b></i></div>
-          <div class="stat"><span>Speed</span><i><b data-stat="steward-speed" style="width:90%"></b></i></div>
-          <div class="stat"><span>Locality</span><i><b data-stat="steward-local" style="width:100%"></b></i></div>
+          <div class="stat"><span>Precision</span><i><b data-stat="iris-rigor" style="width:96%"></b></i></div>
+          <div class="stat"><span>Speed</span><i><b data-stat="iris-speed" style="width:90%"></b></i></div>
+          <div class="stat"><span>Locality</span><i><b data-stat="iris-local" style="width:100%"></b></i></div>
         </div>
-        <button class="core" data-open="steward" aria-haspopup="dialog">
+        <button class="core" data-open="iris" aria-haspopup="dialog">
           <span class="core-label">Equipped core</span>
-          <span class="core-name" data-core>Steward FT</span>
-          <span class="core-meta" data-core-meta>3B fine-tune · local</span>
+          <span class="core-name" data-core>Qwen4 · 35B-A3B</span>
+          <span class="core-meta" data-core-meta>Strata local · toolcall</span>
           <span class="core-change">Change <span aria-hidden="true">⌄</span></span>
         </button>
-        <p class="steward-note">Runs on your machine even when Atlas is in the cloud. The cloud seat never gets your mail.</p>
+        <p class="iris-note">Runs locally even when another seat is pointed at the cloud. The cloud never gets your mail.</p>
       </div>
     </article>
 
@@ -504,16 +504,16 @@
   </div>
 
   <dl class="specs">
-    <div><dt>Atlas, offline</dt><dd>32 GB VRAM / unified — seat, toolcall, embeddings</dd></div>
-    <div><dt>Vulkan, offline</dt><dd>128 GB+ VRAM / unified — or cloud</dd></div>
-    <div><dt>Full court, offline</dt><dd>160 GB+ — Atlas + Vulkan</dd></div>
+    <div><dt>Seat + Vulkan, offline</dt><dd>32 GB VRAM — Qwen4 seat on Strata (2× V100)</dd></div>
+    <div><dt>Vulkan, offline</dt><dd>heavy local Strata model — or point Vulkan at a cloud model</dd></div>
+    <div><dt>Full local court</dt><dd>The seat and heavy roles all local on Strata</dd></div>
     <div><dt>Memory</dt><dd>Mercury + MARM, on the same disk</dd></div>
     <div><dt>OS</dt><dd>Linux 6.x · Android 12+ · macOS soon</dd></div>
     <div><dt>Account</dt><dd>None</dd></div>
     <div><dt>Telemetry</dt><dd>None</dd></div>
     <div><dt>License</dt><dd>Open source</dd></div>
   </dl>
-  <p class="spec-note">Everything is swappable. The requirements are for the court above — run it smaller, run it in the cloud, run it the way your machine allows.</p>
+  <p class="spec-note">Everything is swappable. Local is the default and the recommendation — on a modest PC run a small local seat and point Vulkan at a larger model, local or cloud, the way your machine allows.</p>
   <p class="source-note">The AppImage is a packaged build. For the Warden that can edit and restart its own source, <a href="https://github.com/domdoss/Warden" target="_blank" rel="noopener">clone the source <span aria-hidden="true">↗</span></a> and run it from there.</p>
 </section>
 
@@ -526,7 +526,7 @@
     <img src="../assets/warden_sigil.svg" alt="">
     <div>
       <p class="foot-name">WARDEN</p>
-      <p class="foot-ver">v1.2.14 · self-hosted · local-first · fighting fire with fire</p>
+      <p class="foot-ver">v1.2.14 · self-hosted · local-first · cloud-friendly · fighting fire with fire</p>
     </div>
   </div>
   <div class="foot-links">

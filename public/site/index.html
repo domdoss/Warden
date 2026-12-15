@@ -4,9 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Warden — The layer between the datacenter and your personal information</title>
-<meta name="description" content="Warden is the AI that lives on your PC and stands between the datacenter and your personal information. Local-first, hybrid by design — and fighting fire with fire.">
+<meta name="description" content="Warden is the AI that lives on your PC and stands between the datacenter and your personal information. Local-first, cloud-friendly — Strata on your hardware, Ollama for the small models, cloud only when you choose it.">
 <meta property="og:title" content="Warden — The layer between the datacenter and your personal information">
-<meta property="og:description" content="Your own AI. On your own machine. Hybrid by design. Fighting fire with fire.">
+<meta property="og:description" content="Your own AI. On your own machine. Local-first, cloud-friendly. Fighting fire with fire.">
 <meta property="og:image" content="assets/warden-og.png">
 <meta property="og:type" content="website">
 <meta name="theme-color" content="#07080c">
@@ -26,7 +26,7 @@
     </a>
     <div class="links">
       <a href="#hands">How it works</a>
-      <a href="#hybrid">Hybrid</a>
+      <a href="#hybrid">Local-first</a>
       <a href="#private">Private</a>
       <a href="#loop">The loop</a>
       <a href="#api">API</a>
@@ -41,14 +41,14 @@
   <div class="moon" aria-hidden="true"></div>
   <div class="wrap">
     <div class="hero-copy">
-      <div class="eyebrow reveal">Your own AI · On your own machine · Hybrid by design</div>
+      <div class="eyebrow reveal">Your own AI · On your own machine · Local-first by design</div>
       <h1 class="reveal">
         <span class="line">The layer between</span>
         <span class="line">the datacenter</span>
         <span class="line">and <span class="accent">your personal</span></span>
         <span class="line">information.</span>
       </h1>
-      <p class="sub reveal">Warden lives on your PC and stands guard between you and the big models. Cloud AI does the heavy thinking — but only ever through Warden, never your raw data. <strong class="fire">Fighting fire with fire.</strong></p>
+      <p class="sub reveal">Warden lives on your PC and runs on your own hardware first — the local <strong>Strata</strong> engine serves the seat and heavy roles, with Ollama holding the small embedding and memory models. Cloud models are welcome when you want them, and only ever through Warden, never your raw data. <strong class="fire">Fighting fire with fire.</strong></p>
       <div class="cta reveal">
         <a class="btn magnetic" href="#download">Get Warden</a>
         <a class="btn ghost magnetic" href="#hands">See how it works</a>
@@ -73,7 +73,7 @@
   <div class="wrap">
     <p class="eyebrow reveal">Why it exists</p>
     <h2 class="reveal">There is a fire, and it wants your data.</h2>
-    <p class="big reveal">Every model in the cloud is one copy-paste away from your email, your calendar, your bank, your files. Warden is the thing you put between them — an AI that works <strong>for</strong> you, on hardware you own, so you can use the cloud's power without handing it the keys.</p>
+    <p class="big reveal">Every model in the cloud is one copy-paste away from your email, your calendar, your bank, your files. Warden is the thing you put between them — a local-first AI that works <strong>for</strong> you, on hardware you own, and reaches for a cloud model only when you choose to.</p>
   </div>
 </section>
 
@@ -91,11 +91,11 @@
         <h3>Warden</h3>
         <p>The seat. Browser, desktop, shell, files, web — its own hands. The only voice in the chat.</p>
       </div>
-      <div class="crew-card reveal"><img src="assets/pose_05.png" alt=""><h3>Iris</h3><p>Email, calendar, reminders, alarms — the scheduler.</p></div>
-      <div class="crew-card reveal"><img src="assets/pose_03.png" alt=""><h3>Vulkan</h3><p>Code, builds, tests, heavy shell — the background coder.</p></div>
-      <div class="crew-card reveal"><img src="assets/pose_06.png" alt=""><h3>Artemis</h3><p>Read-only audit — checks the work against the logs.</p></div>
-      <div class="crew-card reveal"><img src="assets/pose_11.png" alt=""><h3>Council</h3><p>Three seats, three models — deliberation before a decision.</p></div>
-      <div class="crew-card reveal"><img src="assets/pose_09.png" alt=""><h3>Sentry</h3><p>Security scans — ports, services, persistence.</p></div>
+      <div class="crew-card reveal"><img src="assets/pose_05.png" alt=""><h3>Iris</h3><p>Email, calendar, reminders, alarms, and work tasks — the scheduler.</p></div>
+      <div class="crew-card reveal"><img src="assets/pose_03.png" alt=""><h3>Vulkan</h3><p>Code, builds, tests, heavy shell — the builder and step-up seat.</p></div>
+      <div class="crew-card reveal"><img src="assets/pose_06.png" alt=""><h3>Artemis</h3><p>Read-only audit — checks the work against the logs, and seats the Council.</p></div>
+      <div class="crew-card reveal"><img src="assets/pose_11.png" alt=""><h3>Council</h3><p>Three independent seats deliberate in parallel before a decision.</p></div>
+      <div class="crew-card reveal"><img src="assets/pose_09.png" alt=""><h3>Mercury</h3><p>Memory — distils conversation into the compact context the seat carries, on your disk.</p></div>
     </div>
     <p class="flow-note reveal">A delegation is a <strong>WHAT brief</strong> — the goal in Warden's words, typos and slang resolved. The specialist owns the <em>how</em>. Your raw message never reaches a specialist.</p>
   </div>
@@ -105,19 +105,20 @@
 <section class="block hybrid" id="hybrid">
   <div class="wrap">
     <div class="head reveal">
-      <p class="eyebrow">Hybrid by design</p>
-      <h2>Local where it's yours.<br>Cloud where it's worth it.</h2>
-      <p class="lede">Every role in the stack is its own model, and every model flips between local and cloud with a dropdown — same pipeline, no code change.</p>
+      <p class="eyebrow">Local-first, cloud-friendly</p>
+      <h2>Local by default.<br>Cloud when you choose it.</h2>
+      <p class="lede">Every role in the stack has its own model slot. Local inference is the default — the Strata engine serves the seat and heavy roles, with Ollama holding the small embedding and memory models. Any role can be pointed at a cloud model with a dropdown; same pipeline, no code change.</p>
     </div>
     <div class="roster" id="roster">
-      <div class="row reveal" data-local="Seat — fast, cheap, on your hardware"><span class="role">Atlas <em>the seat</em></span><span class="rec">local e4b · 31B cloud recommended</span></div>
-      <div class="row reveal" data-local="Read-only audit"><span class="role">Artemis</span><span class="rec">cloud</span></div>
-      <div class="row reveal" data-local="Code, builds, refactors"><span class="role">Vulkan</span><span class="rec">cloud</span></div>
-      <div class="row reveal" data-local="Three models, three views"><span class="role">Council <em>×3</em></span><span class="rec">cloud</span></div>
-      <div class="row reveal" data-local="Email, scheduling"><span class="role">Iris</span><span class="rec">local</span></div>
-      <div class="row reveal" data-local="Completion verdict"><span class="role">Supervisor</span><span class="rec">small local</span></div>
+      <div class="row reveal" data-local="Seat — runs local on Strata; cloud optional"><span class="role">Atlas <em>the seat</em></span><span class="rec">local Strata · Qwen4-35B-A3B</span></div>
+      <div class="row reveal" data-local="Code, builds, refactors — step-up; cloud optional"><span class="role">Vulkan</span><span class="rec">local Strata · Qwen 3.8 Flash Next</span></div>
+      <div class="row reveal" data-local="Read-only audit — local recommended; cloud optional"><span class="role">Artemis</span><span class="rec">local Strata · audit</span></div>
+      <div class="row reveal" data-local="Three independent seats — local recommended; cloud optional"><span class="role">Council <em>×3</em></span><span class="rec">local seats · cloud optional</span></div>
+      <div class="row reveal" data-local="Email, scheduling, work tasks — local"><span class="role">Iris</span><span class="rec">local · toolcall</span></div>
+      <div class="row reveal" data-local="Memory — tiny local model on your disk"><span class="role">Mercury</span><span class="rec">local · Qwen 3.5 0.8B</span></div>
+      <div class="row reveal" data-local="Completion verdict — small local"><span class="role">Supervisor</span><span class="rec">small local</span></div>
     </div>
-    <p class="flow-note reveal">The cloud's expensive generation is <strong>deliberate</strong>: heavy reasoning and deliberation go out, your conversation and your files stay home.</p>
+    <p class="flow-note reveal"><strong>Local is the default and the recommendation.</strong> Cloud models are first-class when you want them: heavy reasoning and deliberation can go out deliberately, while your conversation and your files stay home.</p>
   </div>
 </section>
 
@@ -129,8 +130,8 @@
       <p class="eyebrow">Private by design</p>
       <h2>Safe enough for your personal information.</h2>
       <ul>
-        <li><b>Local-first.</b> Models and data on your machine, not a vendor's datacenter.</li>
-        <li><b>Scrubbed at the edge.</b> Personal details are stripped before anything goes out.</li>
+        <li><b>Local-first.</b> Strata and Ollama run models on your machine by default — the seat and heavy roles on Strata, small embedding and memory models on Ollama.</li>
+        <li><b>Scrubbed at the edge.</b> Personal details are stripped before anything goes out to a cloud model you chose.</li>
         <li><b>You hold the keys.</b> Credentials, tunnel access, and gatekeeping are yours.</li>
       </ul>
       <div class="warn reveal">
@@ -217,11 +218,11 @@
     <div class="pose reveal"><img src="assets/pose_09.png" alt="Warden keeping watch"></div>
     <div class="body reveal">
       <p class="eyebrow">Honest about hardware</p>
-      <h2>Advanced enough you can't just run it anywhere.</h2>
-      <p class="lede">Warden is a serious local model stack. It needs a real machine to hold the weight — and it's not pretending otherwise.</p>
+      <h2>Built for a real machine.<br>Honest about the weight.</h2>
+      <p class="lede">Warden is a serious local model stack. The full local court — a Qwen4 seat on Strata plus a heavy local Vulkan — wants a capable GPU box. On a modest PC you can run a small local seat and point Vulkan at a larger cloud/internet model instead.</p>
       <ul>
-        <li><b>Real local models.</b> A capable seat, vision, and the memory layer on your GPU.</li>
-        <li><b>Not a cloud replacement on modest hardware.</b> It's honest about what it needs.</li>
+        <li><b>Real local models.</b> The Strata engine serves the seat and Vulkan locally; Ollama handles the small embedding and memory models.</li>
+        <li><b>Scales down.</b> Run the seat on a small local model and put the heavy lifting on a larger Vulkan model — local or cloud — when your machine needs the help.</li>
         <li><b>With the right rig,</b> it runs entirely off-grid — no subscription, no dependency.</li>
       </ul>
     </div>
@@ -238,7 +239,7 @@
       <a class="btn magnetic" href="#" data-artifact="AppImage">Linux AppImage</a>
       <a class="btn ghost magnetic" href="#" data-artifact="APK">Android APK</a>
     </div>
-    <p class="ver reveal">Warden <span id="ver">1.2.14</span> · self-hosted · local-first</p>
+    <p class="ver reveal">Warden <span id="ver">1.2.14</span> · self-hosted · local-first · cloud-friendly</p>
   </div>
 </section>
 

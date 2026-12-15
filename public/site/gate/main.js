@@ -13,6 +13,16 @@
      THE SHELF — every core actually on this machine
      ============================================================ */
   const MODELS = {
+    'qwen4-35b-a3b-unlocked': {
+      name: 'Qwen4 · 35B-A3B', sub: 'MoE · 3B active · Strata',
+      tags: ['Strata', '131K', 'local'], where: 'local',
+      power: 88, speed: 82, vision: 90, local: 100, thrift: 80, reach: 84, recall: 0
+    },
+    'qwen3.8-flash-next-unsloth-ud-q4_k_xl': {
+      name: 'Qwen 3.8 Flash Next', sub: 'Strata · step-up / audit',
+      tags: ['Strata', 'local'], where: 'local',
+      power: 97, speed: 55, vision: 50, local: 100, thrift: 50, reach: 88, recall: 0
+    },
     'qwen3.8:27b': {
       name: 'Qwen 3.8 · 27B', sub: 'dense · vision',
       tags: ['vision', '262K', '17 GB'], where: 'local',
@@ -79,7 +89,7 @@
       power: 87, speed: 76, vision: 40, local: 24, thrift: 60, reach: 85, recall: 0
     },
     'toolcall-ft': {
-      name: 'Steward FT', sub: 'fine-tuned · tool calls',
+      name: 'Toolcall FT', sub: 'fine-tuned · tool calls (Iris)',
       tags: ['3B FT', '2 GB'], where: 'local',
       power: 70, speed: 90, vision: 0, local: 100, thrift: 95, reach: 50, recall: 0
     },
@@ -104,30 +114,30 @@
     atlas: {
       label: 'Atlas',
       kicker: 'Equip a core',
-      note: 'Atlas is the seat — the voice you talk to. It wants eyes: pick a vision model, or run it in the cloud if you would rather.',
-      options: ['qwen3.8:27b', 'qwen3.6:35b', 'gemma4:31b-cloud'],
+      note: 'Atlas is the seat — the voice you talk to. It runs locally on Strata by default; pick a smaller local model on a modest PC, or point it at a cloud model when you want.',
+      options: ['qwen4-35b-a3b-unlocked', 'qwen3.8:27b', 'qwen3.6:35b', 'qwen3.8-flash:125b', 'gemma4:31b-cloud'],
       stats: [['vision', 'Vision', 95], ['speed', 'Speed', 92], ['local', 'Locality', 100]]
     },
     vulkan: {
       label: 'Vulkan',
       kicker: 'Equip a core',
-      note: 'Vulkan is called only when the problem is real. Bigger is slower; bigger is also the point.',
-      options: ['qwen3.8-flash:125b', 'qwen3.6:35b', 'granite4.2:30b', 'deepseek-v4-pro:cloud', 'kimi-k3:cloud', 'glm-5.3:cloud', 'nemotron-3-super:cloud'],
+      note: 'Vulkan is the escalation seat — coding, builds, tests, heavy shell. Runs locally on Strata by default; Vulkan is the internet model when set to be an internet model — a larger cloud model in its slot on a modest PC.',
+      options: ['qwen3.8-flash-next-unsloth-ud-q4_k_xl', 'qwen3.8-flash:125b', 'granite4.2:30b', 'deepseek-v4-pro:cloud', 'kimi-k3:cloud', 'glm-5.3:cloud', 'nemotron-3-super:cloud'],
       stats: [['power', 'Power', 97], ['speed', 'Speed', 28], ['local', 'Locality', 100]]
     },
     artemis: {
       label: 'Artemis',
       kicker: 'Equip a core',
-      note: 'Artemis is the big guns — it reads the finished work and tells the others what they did wrong. Slow, thorough, and not inclined to be polite.',
-      options: ['deepseek-v4-pro:cloud', 'kimi-k3:cloud', 'glm-5.3:cloud', 'nemotron-3-super:cloud', 'kimi-k2.7-code:cloud'],
+      note: 'Artemis is the read-only auditor — it reads the finished work and tells the others what they did wrong, and seats all three Council positions. Local on Strata by default; cloud optional per role.',
+      options: ['qwen3.8-flash-next-unsloth-ud-q4_k_xl', 'qwen3.8:27b', 'deepseek-v4-pro:cloud', 'kimi-k3:cloud', 'glm-5.3:cloud', 'nemotron-3-super:cloud', 'kimi-k2.7-code:cloud'],
       stats: [['rigor', 'Rigor', 98], ['power', 'Power', 96], ['speed', 'Speed', 10]]
     },
     council: {
       label: 'The Council',
       kicker: 'Equip a voice',
-      note: 'Three voices, three different models. The Council will not seat the same core twice.',
+      note: 'Three independent seats (Skeptic, Pragmatist, Synthesist) deliberate in parallel. Each has its own model slot — local recommended, cloud optional.',
       slots: 3,
-      options: ['kimi-k3:cloud', 'kimi-k2.7-code:cloud', 'glm-5.3:cloud', 'glm-5.2:cloud', 'glm-5.1:cloud', 'deepseek-v4.1-flash:cloud', 'deepseek-v4-pro:cloud', 'nemotron-3-super:cloud', 'gemma4:31b-cloud'],
+      options: ['qwen3.8-flash-next-unsloth-ud-q4_k_xl', 'qwen3.8:27b', 'qwen3.6:35b', 'deepseek-v4-pro:cloud', 'kimi-k3:cloud', 'glm-5.3:cloud', 'deepseek-v4.1-flash:cloud', 'nemotron-3-super:cloud', 'gemma4:31b-cloud'],
       stats: [['power', 'Power', 90], ['div', 'Diversity', 100], ['reach', 'Reach', 88]]
     },
     mercury: {
@@ -137,25 +147,25 @@
       options: ['qwen3.5:0.8b', 'qwen3.5:2b', 'granite4.2:3b'],
       stats: [['recall', 'Recall', 90], ['speed', 'Speed', 82], ['local', 'Locality', 100]]
     },
-    steward: {
-      label: 'Steward',
+    iris: {
+      label: 'Iris',
       kicker: 'Equip a core',
-      note: 'Steward is the local toolcall model — email, tasks, calendar, alarms. It stays on your machine even when Atlas is in the cloud, so the cloud seat never gets your mail.',
-      options: ['toolcall-ft', 'granite4.2:3b'],
+      note: 'Iris is the local toolcall seat — email, calendar, reminders, alarms and work tasks. It stays local even when another seat is pointed at the cloud, so the cloud never gets your mail.',
+      options: ['qwen4-35b-a3b-unlocked', 'toolcall-ft', 'granite4.2:3b', 'qwen3.8-flash-next-unsloth-ud-q4_k_xl'],
       stats: [['rigor', 'Precision', 96], ['speed', 'Speed', 90], ['local', 'Locality', 100]]
     }
   };
 
   const DEFAULTS = {
-    atlas: 'qwen3.8:27b',
-    vulkan: 'qwen3.8-flash:125b',
-    artemis: 'deepseek-v4-pro:cloud',
-    council: ['kimi-k3:cloud', 'glm-5.3:cloud', 'nemotron-3-super:cloud'],
-    mercury: 'granite4.2:3b',
-    steward: 'toolcall-ft'
+    atlas: 'qwen4-35b-a3b-unlocked',
+    vulkan: 'qwen3.8-flash-next-unsloth-ud-q4_k_xl',
+    artemis: 'qwen3.8-flash-next-unsloth-ud-q4_k_xl',
+    council: ['qwen3.8-flash-next-unsloth-ud-q4_k_xl', 'qwen3.8-flash-next-unsloth-ud-q4_k_xl', 'qwen3.8-flash-next-unsloth-ud-q4_k_xl'],
+    mercury: 'qwen3.5:0.8b',
+    iris: 'qwen4-35b-a3b-unlocked'
   };
 
-  const STORE = 'warden.court.v1';
+  const STORE = 'warden.court.v2';
 
   function loadState() {
     try {
@@ -163,9 +173,8 @@
       if (!raw) return structuredClone(DEFAULTS);
       const s = JSON.parse(raw);
       const ok = (id) => typeof id === 'string' && MODELS[id];
-      if (!ok(s.atlas) || !ok(s.vulkan) || !ok(s.artemis) || !ok(s.mercury) || !ok(s.steward)) return structuredClone(DEFAULTS);
+      if (!ok(s.atlas) || !ok(s.vulkan) || !ok(s.artemis) || !ok(s.mercury) || !ok(s.iris)) return structuredClone(DEFAULTS);
       if (!Array.isArray(s.council) || s.council.length !== 3 || !s.council.every(ok)) return structuredClone(DEFAULTS);
-      if (new Set(s.council).size !== 3) return structuredClone(DEFAULTS);
       return s;
     } catch (e) {
       return structuredClone(DEFAULTS);
@@ -189,7 +198,7 @@
   }
 
   function render() {
-    ['atlas', 'vulkan', 'artemis', 'mercury', 'steward'].forEach((seat) => {
+    ['atlas', 'vulkan', 'artemis', 'mercury', 'iris'].forEach((seat) => {
       const card = document.querySelector(`.dossier[data-seat="${seat}"]`);
       if (!card) return;
       const id = state[seat];
@@ -239,10 +248,7 @@
     $('#loadout-note').textContent = s.note;
 
     let ids = s.options;
-    if (seat === 'council') {
-      const current = state.council[slot];
-      ids = s.options.filter((id) => id === current || !state.council.includes(id));
-    }
+    if (seat === 'council') ids = s.options;
     list.innerHTML = ids.map(optionModel).join('');
     document.documentElement.style.overflow = 'hidden';
     dialog.showModal();
