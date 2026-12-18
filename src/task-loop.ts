@@ -691,6 +691,23 @@ function researchDoneContent(t: WorkTask, reportPath: string): string {
   return `Deep research complete — report written to ${reportPath}.\nDONE_EVIDENCE: ${JSON.stringify(ev)}`;
 }
 
+/** End task mode (the planning session): called when the loop completes,
+ *  fails, or is stopped by the owner. */
+function endTaskMode(): void {
+  try {
+    setRouterState('task:mode', '0');
+    setRouterState('task:phase', '');
+    setRouterState('task:start_pending', '0');
+    setRouterState('task:last_plan_sig', '');
+    setRouterState('task:project_id', '');
+    setRouterState('task:briefing_pending', '0');
+    setRouterState('task:proposed_project_id', '');
+    setRouterState('task:proposed_project_name', '');
+    setRouterState('task:briefing', '');
+    setRouterState('task:briefing_start', '');
+  } catch { /* best effort */ }
+}
+
 export async function runTaskLoopStep(): Promise<void> {
   if (!deps) return;
   const state0 = readTaskLoopState();
@@ -728,6 +745,7 @@ export async function runTaskLoopStep(): Promise<void> {
         if (pv.fatal.length) {
           if (deps) deps.notify(`TASK LOOP ⚠ plan invalid — not starting:\n- ${pv.fatal.join('\n- ')}`, 'task-loop');
           writeLoopConfig({ ...cfg, enabled: false, armedAt: null });
+  endTaskMode();
           state.busy = false;
           writeTaskLoopState(state);
           return;
@@ -791,6 +809,7 @@ export async function runTaskLoopStep(): Promise<void> {
           );
         }
         writeLoopConfig({ ...cfg, enabled: false, armedAt: null });
+  endTaskMode();
         // Unload the finished plan from the chamber so a later bare start cannot
         // re-fire the completed plan; it must be explicitly loaded again.
         if (projectId) updateProject(projectId, { active: 0, loop_enabled: 0, loop_armed_at: null });
@@ -842,6 +861,7 @@ export async function runTaskLoopStep(): Promise<void> {
           );
         }
         writeLoopConfig({ ...cfg, enabled: false, armedAt: null });
+  endTaskMode();
         state.phase = 'idle';
         state.currentTaskId = null;
         state.jobId = null;
@@ -893,6 +913,7 @@ export async function runTaskLoopStep(): Promise<void> {
           );
         }
         writeLoopConfig({ ...cfg, enabled: false, armedAt: null });
+  endTaskMode();
         state.phase = 'idle';
         state.currentTaskId = null;
         state.jobId = null;
@@ -1134,147 +1155,6 @@ export async function runTaskLoopStep(): Promise<void> {
   }
 }
 
-const LOOP_DISABLE_RE =
-  /\b(?:stop|disable|end|turn\s+off|pause|kill|exit|cancel)\b[^.\n]{0,40}\b(?:task\s+|nudge\s+)?loop(?:\s+mode)?\b/i;
-const LOOP_OFF_RE = /\bloop(?:\s+mode)?\s*(?:off|stop|disabled?|paused?)\b/i;
-const LOOP_START_RE =
-  /\b(?:run|start|enable|begin|resume|turn\s+on|kick\s+off|fire\s+up)\b[^.\n]{0,40}\b(?:task\s+|nudge\s+)?loop(?:\s+mode)?\b/i;
-const LOOP_GO_RE = /\b(?:task\s+|nudge\s+)?loop(?:\s+mode)?\s*(?:on|go|start|run)\b/i;
-const FINISH_TASKS_RE =
-  /\b(?:finish|do|work|clear|complete|knock\s+out|burn\s+down)\b[^.\n]{0,30}\b(?:the\s+|my\s+|open\s+|all\s+)?(?:tasks?|task\s+list|backlog)\b/i;
-const FINISH_THEM_RE = /\bfinish\s+(?:them|these|those)\b/i;
-
-/** Parse a simple arm time from chat ("at 9pm", "tonight", "in 30 minutes"). */
-function parseArmTime(text: string): { iso: string | null; note: string } {
-  const t = text.toLowerCase();
-  const inM = t.match(/\bin\s+(\d+)\s*(?:min|mins|minutes?)\b/);
-  if (inM) {
-    return { iso: new Date(Date.now() + Number(inM[1]) * 60000).toISOString(), note: `in ${inM[1]}m` };
-  }
-  const atM = t.match(/\b(?:at|@)\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b/);
-  let hh: number | null = null;
-  let mm = 0;
-  if (atM) {
-    hh = parseInt(atM[1], 10);
-    mm = atM[2] ? parseInt(atM[2], 10) : 0;
-    const ap = atM[3];
-    if (hh >= 1 && hh <= 12 && ap) {
-      if (ap === 'pm' && hh < 12) hh += 12;
-      if (ap === 'am' && hh === 12) hh = 0;
-    }
-  }
-  if (hh === null && /\btonight\b/.test(t)) { hh = 23; mm = 0; }
-  if (hh === null || hh < 0 || hh > 23 || mm < 0 || mm > 59) return { iso: null, note: '' };
-  const now = new Date();
-  const d = new Date(now);
-  d.setHours(hh, mm, 0, 0);
-  if (d.getTime() <= now.getTime() + 500) d.setDate(d.getDate() + 1);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return { iso: d.toISOString(), note: `${pad(hh)}:${pad(mm)}` };
-}
-
-/** Chat commands while away: enable/arm the loop ("run the task loop",
- *  "finish my tasks", "finish them tonight", "at 9pm") and disable it
- *  ("stop the loop mode"). Deterministic — does not rely on the seat model. */
-// ── Task mode (planning phase) chat commands ────────────────────────────────
-// Task mode = the planning phase: the seat runs on Vulkan to author the goal
-// + tasks; it flips off automatically once the plan exists. Execution is a
-// separate, explicit action (handleTaskLoopChatCommand / START button).
-const TASK_MODE_ON_RE = /\b(?:enter|start|turn\s+on|enable|switch\s+(?:in)?to|go\s+(?:in)?to|begin)\s+(?:the\s+)?(?:task|plan)\s+mode\b|\b(?:the\s+)?(?:task|plan)\s+mode\s*(?:on|go|start|begin)\b/i;
-const TASK_MODE_OFF_RE = /\b(?:exit|leave|stop|end|turn\s+off|disable|cancel)\s+(?:the\s+)?(?:task|plan)\s+mode\b|\b(?:the\s+)?(?:task|plan)\s+mode\s*(?:off|stop|end)\b/i;
-
-/** Deterministic chat hook for task mode (planning phase). Returns true when
- *  the text was a task-mode command. */
-export function handleTaskModeChatCommand(text: string): boolean {
-  const t = cleanText(text).trim();
-  if (!t) return false;
-  const cur = getRouterState('task:mode') === '1';
-  if (TASK_MODE_OFF_RE.test(t)) {
-    if (cur) {
-      setRouterState('task:mode', '0');
-      if (deps) deps.notify('TASK MODE off — back to Atlas.', 'task-loop');
-    }
-    return true;
-  }
-  if (TASK_MODE_ON_RE.test(t)) {
-    if (!cur) {
-      setRouterState('task:mode', '1');
-      if (deps) deps.notify('TASK MODE on — Vulkan is planning.', 'task-loop');
-    }
-    return true;
-  }
-  return false;
-}
-
-let confirmStartFired = false;
-
-/** True when the last handleTaskLoopChatCommand call started the loop from a
- *  bare yes/go/start confirmation — the caller should skip the seat turn so
- *  the result is identical to hitting START (no chat reply). */
-export function consumeTaskLoopAutoStart(): boolean {
-  const v = confirmStartFired;
-  confirmStartFired = false;
-  return v;
-}
-
-export function handleTaskLoopChatCommand(text: string): boolean {
-  const t = cleanText(text).trim();
-  if (!t) return false;
-  confirmStartFired = false;
-  const cfg = readLoopConfig();
-  const st = readTaskLoopState();
-
-  // Pending "start it?" confirmation after task mode completes: a bare
-  // yes/go/start starts the loop (the owner was just asked). Anything else
-  // clears the pending flag and falls through to the normal commands.
-  if (getRouterState('task:start_pending') === '1') {
-    const confirm = /^\s*(?:yes+|yeah+|yep|yup|sure|ok(?:ay)?|start|go|run|do\s+it|go\s+ahead|please\s+start|start\s+it)\b/i.test(t);
-    setRouterState('task:start_pending', '0');
-    if (confirm) {
-      const nextCfg: GoalHeartbeatConfig = { ...cfg, enabled: true, armedAt: null };
-      writeLoopConfig(nextCfg);
-      syncTaskLoopTask(nextCfg);
-      confirmStartFired = true;
-      if (deps) deps.notify('TASK LOOP ▶ enabled — starting now.', 'task-loop');
-      return true;
-    }
-  }
-
-  const isStop = LOOP_DISABLE_RE.test(t) || LOOP_OFF_RE.test(t);
-  if (isStop) {
-    if (!cfg.enabled && !st.awaitingInput && !st.busy) return false;
-    stopTaskLoop('user requested via chat');
-    st.awaitingInput = false;
-    st.phase = 'idle';
-    st.busy = false;
-    st.currentTaskId = null;
-    st.jobId = null;
-    st.planPath = null;
-    writeTaskLoopState(st);
-    if (deps) deps.notify('TASK LOOP ⏹ disabled by user (chat request).', 'task-loop');
-    return true;
-  }
-
-  // While the loop is waiting for answers, any non-stop reply is the answer —
-  // don't mistake it for a start/arm command.
-  if (st.awaitingInput) return false;
-
-  const isStart = LOOP_START_RE.test(t) || LOOP_GO_RE.test(t) || FINISH_TASKS_RE.test(t) || FINISH_THEM_RE.test(t);
-  if (!isStart) return false;
-
-  setRouterState('task:start_pending', '0');
-  const nextCfg: GoalHeartbeatConfig = { ...cfg, enabled: true, armedAt: null };
-  writeLoopConfig(nextCfg);
-  syncTaskLoopTask(nextCfg);
-  if (st.awaitingInput) {
-    st.awaitingInput = false;
-    st.phase = 'idle';
-    writeTaskLoopState(st);
-  }
-  if (deps) deps.notify('TASK LOOP ▶ enabled — starting now.', 'task-loop');
-  return true;
-}
-
 /** User replied in chat while the loop is awaiting answers: store the answers,
  *  un-defer the tasks, and re-arm the loop so it finishes them off. */
 export function handleTaskLoopUserReply(text: string): boolean {
@@ -1314,6 +1194,7 @@ export function syncTaskLoopTask(cfgIn?: GoalHeartbeatConfig): void {
 export function stopTaskLoop(reason: string): void {
   const cfg = readLoopConfig();
   writeLoopConfig({ ...cfg, enabled: false, armedAt: null });
+  endTaskMode();
   cancelLoopTick();
   // Kill the in-flight worker child so STOP actually stops immediately.
   try { deps?.killWorker?.(); } catch { /* best effort */ }
