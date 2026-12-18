@@ -1180,8 +1180,8 @@ function parseArmTime(text: string): { iso: string | null; note: string } {
 // Task mode = the planning phase: the seat runs on Vulkan to author the goal
 // + tasks; it flips off automatically once the plan exists. Execution is a
 // separate, explicit action (handleTaskLoopChatCommand / START button).
-const TASK_MODE_ON_RE = /\b(?:enter|start|turn\s+on|enable|switch\s+(?:in)?to|go\s+(?:in)?to|begin)\s+(?:task|plan)\s+mode\b|\b(?:task|plan)\s+mode\s*(?:on|go|start|begin)\b/i;
-const TASK_MODE_OFF_RE = /\b(?:exit|leave|stop|end|turn\s+off|disable|cancel)\s+(?:task|plan)\s+mode\b|\b(?:task|plan)\s+mode\s*(?:off|stop|end)\b/i;
+const TASK_MODE_ON_RE = /\b(?:enter|start|turn\s+on|enable|switch\s+(?:in)?to|go\s+(?:in)?to|begin)\s+(?:the\s+)?(?:task|plan)\s+mode\b|\b(?:the\s+)?(?:task|plan)\s+mode\s*(?:on|go|start|begin)\b/i;
+const TASK_MODE_OFF_RE = /\b(?:exit|leave|stop|end|turn\s+off|disable|cancel)\s+(?:the\s+)?(?:task|plan)\s+mode\b|\b(?:the\s+)?(?:task|plan)\s+mode\s*(?:off|stop|end)\b/i;
 
 /** Deterministic chat hook for task mode (planning phase). Returns true when
  *  the text was a task-mode command. */
