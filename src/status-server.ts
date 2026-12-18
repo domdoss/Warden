@@ -5773,6 +5773,15 @@ export function startStatusServer(d: StatusDeps): void {
         setRouterState('task:phase', '');
         setRouterState('task:start_pending', '0');
       };
+      // Discuss -> planning: the seat calls this when the owner has confirmed
+      // what task to create/modify (or proposed and they confirmed).
+      if ((pathname === '/api/task-mode/plan' || pathname === '/api/plan-mode/plan') && (req.method === 'POST' || req.method === 'PUT')) {
+        if (getRouterState('task:mode') !== '1') return error(res, 'task mode is not on', 400);
+        setRouterState('task:phase', 'planning');
+        setRouterState('task:start_pending', '0');
+        setRouterState('task:last_plan_sig', '');
+        return json(res, { ok: true, phase: 'planning', taskMode: true });
+      }
       if ((pathname === '/api/task-mode' || pathname === '/api/plan-mode') && req.method === 'GET') {
         return json(res, { ok: true, enabled: taskModeNow(), taskMode: taskModeNow(), phase: taskPhaseNow(), model: planModelNow(), execModel: planExecModelNow(), automated: true });
       }

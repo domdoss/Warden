@@ -3322,18 +3322,11 @@ async function processOwnerMessages(): Promise<void> {
         logger.warn({ err }, 'deep-research chat hook failed');
       }
       // Task mode chat hook: "task mode on" / "enter task mode" (and off).
-      // Entering task mode only starts the DISCUSSION phase (Atlas talks about
-      // what task to create/modify); the owner's next message moves it into
-      // planning (Taskmaster loads and authors). "off" ends it.
-      let taskModeCmd = false;
-      try { taskModeCmd = handleTaskModeChatCommand(humanText); } catch (err) {
+      // Entering task mode starts the DISCUSSION phase (Atlas works out the
+      // details with the owner); the seat switches to planning via
+      // POST /api/task-mode/plan when the scope is settled.
+      try { handleTaskModeChatCommand(humanText); } catch (err) {
         logger.warn({ err }, 'task mode chat hook failed');
-      }
-      if (!taskModeCmd && getRouterState('task:mode') === '1'
-          && (getRouterState('task:phase') || '') === 'discuss') {
-        setRouterState('task:phase', 'planning');
-        setRouterState('task:last_plan_sig', '');
-        logger.info('task mode: discuss -> planning (Taskmaster)');
       }
       // A bare confirmation ("yes"/"start") after the task-mode prompt starts
       // the loop exactly like the START button: no seat turn, no chat reply.
@@ -3558,6 +3551,7 @@ async function processOwnerMessages(): Promise<void> {
       || getRouterState('local:thinking')
       || 'true',
     planMode: taskPhase === 'planning',
+    taskPhase,
     verbose: true,
   };
 
@@ -3576,6 +3570,29 @@ async function processOwnerMessages(): Promise<void> {
   }
   agentProcessing = false;
   setRouterState('agent:processing', 'false');
+  // Task mode: the seat flipped discuss -> planning during this turn (it
+  // called POST /api/task-mode/plan). Queue a hidden prompt so the next tick
+  // runs the planning turn on Taskmaster with the discussion in context.
+  if (taskPhase === 'discuss' && getRouterState('task:mode') === '1'
+      && getRouterState('task:phase') === 'planning') {
+    try {
+      storeMessage({
+        id: `taskmode-plan-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        chat_jid: OWNER_JID,
+        sender: 'automation',
+        sender_name: 'Taskmaster',
+        content: 'Task mode: plan now — update the project goal and task list from the discussion above.',
+        timestamp: new Date().toISOString(),
+        is_from_me: true,
+        is_bot_message: false,
+        idea: 'scheduled',
+      });
+      logger.info('task mode: discuss -> planning; queued the Taskmaster planning turn');
+    } catch (err) {
+      logger.warn({ err }, 'task mode: failed to queue the planning turn');
+    }
+  }
+
   // Task mode stays ON through planning until the loop completes/fails/stops.
   // Once the plan exists (active project with a goal + tasks) — and the plan
   // actually changed since the last ask — ask whether to start. The planning

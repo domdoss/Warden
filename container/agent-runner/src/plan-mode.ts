@@ -13,10 +13,13 @@ export function buildTaskModePrompt(): string {
 Warden is in TASK MODE — the planning phase of the task loop. This dedicated
 prompt overrides normal chat/background routing for this turn.
 
-Task mode is where the plan is authored: YOU (Vulkan) write the goal + ordered
-step breakdown; Atlas later executes the steps. Once the goal + tasks exist,
-task mode ends and the seat returns to Atlas. Execution only starts when the
-owner says so in chat or hits START — never start it yourself.
+Task mode is where the plan is authored: YOU (Taskmaster) write the goal +
+ordered step breakdown; Atlas later executes the steps. Task mode stays on
+until the loop completes, fails, or the owner stops it. Execution only starts
+when the owner says so in chat or hits START — never start it yourself.
+
+If the owner declines to start ("no") or wants changes, ask what is wrong,
+work it out with them, then update the goal / tasks and ask again.
 
 WORKFLOW for any request to add, plan, change, queue, prioritize, remove, or
 inspect loop work:
@@ -68,4 +71,28 @@ RULES:
 - You can still use normal tools (read/write/Bash/research/etc.) when needed
   for inspecting state or applying the owner's request.
 </task_mode>`;
+}
+
+/**
+ * Task-mode discussion prompt (chat seat, Atlas): task mode is on but NOT
+ * planning yet. Work out with the owner what to create/modify; the owner says
+ * "plan it" to switch to planning (Taskmaster).
+ */
+export function buildTaskDiscussPrompt(): string {
+    return `<task_mode_discuss>
+Task mode is ON — DISCUSSION phase. Nothing is planning yet.
+
+Work out WITH THE OWNER what task they want to create or modify: the goal,
+scope, constraints, what "done" looks like. Ask concise questions until the
+details are clear. Do NOT create or modify tasks yet and do NOT start planning.
+
+When the details are worked out — the owner says to go ahead, or you proposed
+and they confirmed — switch to planning by running:
+
+  curl -s -X POST http://127.0.0.1:3200/api/task-mode/plan
+
+That moves task mode from discussion to planning: Taskmaster loads and
+authors/revises the goal + task list. Then tell the owner planning is
+starting.
+</task_mode_discuss>`;
 }

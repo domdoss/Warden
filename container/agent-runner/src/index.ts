@@ -43,7 +43,7 @@ import {
   type Tool,
 } from './skills.js';
 import { ExternalMcpClient } from './mcp-client.js';
-import { buildTaskModePrompt } from './plan-mode.js';
+import { buildTaskModePrompt, buildTaskDiscussPrompt } from './plan-mode.js';
 // Spawn guard: only the Warden host may start an agent-runner. The host
 // injects a one-shot WARDEN_SPAWN_TOKEN env var per spawn; consume and remove
 // it immediately so no tool child inherits it. Direct invocations (benchmark
@@ -68,6 +68,7 @@ let interruptRequested = false;
 // mode-scoped so the guard never leaks into chat-seat turns.
 let taskLoopWorkerMode = false;
 let TASK_MODE = false;
+let TASK_PHASE = '';
 let lastTaskLoopGuardAt = 0;
 const TASK_LOOP_GUARD_TEXT =
     '[AUTO NUDGE] Are you on track? Finish this task to its fullest and move on. If you have a question that requires human intervention, move on and mention it at the end. Do not ask whether to proceed — do it. Do not edit tests, evals, or tasks.json to make a check pass — fix the deliverable.';
@@ -874,6 +875,9 @@ function applySettingsSync(data: any) {
     }
     if (data.planMode !== undefined) {
         TASK_MODE = data.planMode === true || data.planMode === '1' || data.planMode === 1;
+    }
+    if (data.taskPhase !== undefined) {
+        TASK_PHASE = String(data.taskPhase || '');
     }
     if (data.supervisorModel !== undefined) SUPERVISOR_MODEL = (data.supervisorModel || '').replace(/^local:/, '');
     if (data.supervisorEnabled !== undefined) SUPERVISOR_ENABLED = data.supervisorEnabled !== false;
@@ -4185,6 +4189,7 @@ interface RunnerInput {
     sideTurn?: boolean;
     /** Task mode (planning phase) — mirrors the `task:mode` router state. */
     planMode?: boolean;
+    taskPhase?: string;
     showThinking?: boolean | string;
     memoryContext?: string;
     /** Base64 chat attachments resolved by the host from "[Image: …]" refs.
@@ -4890,6 +4895,7 @@ const marmRecallSection = marmEnabled
     // turn one; the per-turn syncs still keep it fresh.
     if (input.defaultApps) applySettingsSync({ defaultApps: input.defaultApps });
     if (input.planMode !== undefined) applySettingsSync({ planMode: input.planMode === true });
+    if (input.taskPhase !== undefined) applySettingsSync({ taskPhase: input.taskPhase });
     if (input.pinnedTools) applySettingsSync({ pinnedTools: input.pinnedTools });
     const toolContext = { chatJid: input.chatJid, groupFolder: input.groupFolder, isMain: input.isMain, userId: process.env.WARDEN_USER_ID || '' };
     messages.push({ role: 'system', content: buildSystemPrompt() });
@@ -5047,7 +5053,9 @@ const marmRecallSection = marmEnabled
         const BG_RULE = '\n\n[bg-rule: work that outlasts this turn — minutes of browsing, a multi-step build, any batch — call atlas_background({task:"<what the user wants done>"}) FIRST, then reply with the job id it returns. That call is how background work starts.]';
         const turnPrompt = TASK_MODE
             ? buildTaskModePrompt() + '\n\n' + cleanedPrompt.trim()
-            : cleanedPrompt.trim() + BG_RULE;
+            : (TASK_PHASE === 'discuss'
+                ? buildTaskDiscussPrompt() + '\n\n' + cleanedPrompt.trim()
+                : cleanedPrompt.trim() + BG_RULE);
         const userMsg: any = { role: 'user', content: (recallSection ? recallSection + '\n\n' : '') + turnPrompt };
         // Chat attachments: the host resolved the "[Image: attachments/…]" refs
         // to bytes and sent them here. Attach to this turn only — Atlas is a
