@@ -643,7 +643,7 @@ async function mercuryValidate(
     const resp = await fetch(`${OLLAMA_URL}/api/chat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      signal: AbortSignal.timeout(120_000),
+      signal: AbortSignal.timeout(8_000),
       body: JSON.stringify({
         model,
         stream: false,
