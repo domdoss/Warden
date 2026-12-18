@@ -3300,8 +3300,8 @@ async function runTaskmasterPlanning(): Promise<void> {
 
     const briefing = (getRouterState('task:briefing') || '').trim();
     const prompt = [
-      briefing ? '# Briefing from Atlas (the agreed plan)' : '# Discussion (owner ↔ Atlas)',
-      briefing || transcript || '(no discussion captured)',
+      briefing ? '# Briefing from Atlas (the agreed plan)' : '# Briefing (owner ↔ Atlas)',
+      briefing || transcript || '(no briefing captured)',
       '',
       '# Current project',
       active ? `Name: ${active.name}\nGoal (loop_prompt): ${goal}` : '(no active project)',
@@ -3309,7 +3309,7 @@ async function runTaskmasterPlanning(): Promise<void> {
       `# Current tasks (${tasks.length})`,
       taskLines || '(none)',
       '',
-      'Update the project goal and task list to reflect exactly what was agreed in the discussion above.',
+      'Update the project goal and task list to reflect exactly what was agreed in the briefing above.',
     ].join('\n');
 
     const model = (getRouterState('taskmaster:model') || '').replace(/^local:/, '').trim();
@@ -3554,7 +3554,7 @@ async function processOwnerMessages(): Promise<void> {
   const planModeOn = getRouterState('task:mode') === '1';
   const taskPhase = getRouterState('task:phase') || '';
   // The seat is always Atlas. Taskmaster is the ISOLATED planning worker (fresh
-  // context: the discussion transcript + goal + task list), never the seat.
+  // context: the briefing (or discussion transcript) + goal + task list).
   const seatModelRaw = getRouterState('atlas:model') || '';
 
   const input: AgentInput = {
@@ -3664,7 +3664,7 @@ async function processOwnerMessages(): Promise<void> {
   }
   agentProcessing = false;
   setRouterState('agent:processing', 'false');
-  // Task mode: the seat flipped discuss -> planning during this turn (it
+  // Task mode: the seat flipped briefing -> planning during this turn (it
   // called POST /api/task-mode/plan). Run the ISOLATED Taskmaster planning
   // worker: fresh context = the discussion transcript (owner/assistant turns
   // since task mode was entered) + the current goal + task list.
