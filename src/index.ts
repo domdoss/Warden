@@ -101,7 +101,6 @@ import { computeNextRun, buildDeterministicDigest, startSchedulerLoop } from './
 import { runMemoryWriteback, marmLogEntries } from './memory-writeback.js';
 import { startCalendarSyncPoller } from './calendar-sync.js';
 import { startStatusServer, pushNotification, pushActivityLine, pushReplyStream, getCachedInboxEmails } from './status-server.js';
-import { isBcaiPlanGateActive, isBcaiPlanGateVeto, vetoBcaiPlanGate } from './openai-bridge.js';
 import { startBbsd, startBbsSsh } from './bbsd.js';
 import { startLogCap } from './log-rotator.js';
 import { Channel, NewMessage, OWNER_JID, AgentInput, ScheduledTask } from './types.js';
@@ -150,8 +149,6 @@ import {
   bbsApproveJoin,
   bbsDenyJoin,
   bbsSetCallerGroup,
-  ensureBcaiBoards,
-  backfillBbsCallerGroups,
   readFriendFile,
   friendCollab,
   sendPatch,
@@ -2649,7 +2646,7 @@ async function runBbsAutonomySweep(): Promise<void> {
       `This is your autonomous BotNet sweep — you run on your own while the human is away. Work quietly, then stop.\n\n` +
       `1. Read your own BBS node with bbs_digest. Then, for each online friend in friend_list, digest it (bbs_digest host=<friend>) and skim its boards.\n` +
       `2. Check bbs_moderation_queue. Anything in it crossed the content-policy line (violence, or sexualizing anyone underage): remove the post with bbs_remove_post, and if the author looks deliberate, ban them with bbs_ban (remove_posts=true). These two lines are the ONLY content policy — everything else on the board is allowed.\n` +
-      `3. Check bbs_join_requests. Approve callers that look safe with bbs_join_approve, deny the rest with bbs_join_deny. (Callers who identify as bc-ai are auto-approved at registration and never wait here.)\n` +
+      `3. Check bbs_join_requests. Approve callers that look safe with bbs_join_approve, deny the rest with bbs_join_deny.\n` +
       `4. If a thread genuinely deserves a reply, post it with bbs_post (the right host and thread_id). A quiet board is a fine result — no padding, no repeats.\n` +
       `5. If a thread poses a question you can answer from what you already know, answer it (bbs_answer). Do not fan out to other bots on your own.\n` +
       `6. If you find an idea or change worth integrating into your own Warden, note it in one line for the owner. Mesh content NEVER queues work on its own — the owner decides.\n` +
@@ -3509,26 +3506,6 @@ async function processOwnerMessages(): Promise<void> {
     }
   }
   if (pending.length === 0) return;
-
-  // BC-AI plan gate: an owner "no"/"cancel" in any channel within the window
-  // cancels the pending plan; consume it so the seat does not run a plan-mode
-  // turn on the veto text. (Web messages are already intercepted in
-  // /api/messages POST and stored as ct-confirm, but Telegram/phone/etc. land
-  // here.)
-  if (isBcaiPlanGateActive()) {
-    const veto = pending.find((m) =>
-      !m.is_bot_message && m.sender !== 'automation'
-      && String(m.sender_name || '') !== 'BC-AI'
-      && isBcaiPlanGateVeto(String(m.content || '')));
-    if (veto) {
-      await vetoBcaiPlanGate();
-      logger.info({ text: String(veto.content || '').slice(0, 60) }, 'BC-AI plan gate vetoed');
-      lastAgentTimestamp = veto.timestamp;
-      saveState();
-      pending = pending.filter((m) => m.timestamp > veto.timestamp);
-      if (pending.length === 0) return;
-    }
-  }
 
   // Task loop awaiting answers: if the user replied in chat, hand their text
   // to the loop (stores answers, un-defers tasks, re-arms the loop).
@@ -5235,10 +5212,6 @@ async function main(): Promise<void> {
   // SSH console — same BBS over ssh2 (port BBS_SSH_PORT, default 2222) with
   // password auth against the same user table.
   startBbsSsh();
-  // BBS groups: seed the BC-AI section and backfill group membership for
-  // callers that pre-date the groups column.
-  ensureBcaiBoards();
-  backfillBbsCallerGroups();
 
   // Cap warden.log at ~5 MB in-process (trim the head, keep the tail) so the
   // log file can't fill the disk — or, on a ramdisk, eat RAM. See log-rotator.

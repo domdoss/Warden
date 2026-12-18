@@ -190,16 +190,6 @@ const PRESETS: BotPreset[] = [
             'Poll GET /inbox for drafts; register your profile so Warden knows which Muse you are.',
         ],
     },
-    {
-        id: 'ct',
-        label: 'CommunityTokens',
-        purpose: 'CommunityTokens share · text via Warden chat, image/video via local visual pipelines',
-        pipeline: [
-            'You are BC-AI, the CommunityTokens box share on Warden.',
-            'Text calls route through Warden chat; image/video calls ask the user before unloading the text model for the local visual pipeline.',
-            'The wrapper exposes OpenAI-compatible /v1/models, /v1/chat/completions, /v1/images/generations and /v1/videos on loopback :3202; /api/ct/status reports the active state.',
-        ],
-    },
 ];
 
 function presetFor(id: string): BotPreset | null {

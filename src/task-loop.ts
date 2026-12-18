@@ -91,7 +91,7 @@ function readLoopConfig(): GoalHeartbeatConfig {
   let p = getActivePlan();
   if (!p) {
     // One-time migration: adopt the project named in the legacy goal-heartbeat
-    // config (BC-AI etc.) and copy its loop fields onto the plan.
+    // config and copy its loop fields onto the plan.
     const legacyId = (gh.projectId || '').trim();
     const legacy = legacyId ? getProject(legacyId) : undefined;
     if (legacy) {

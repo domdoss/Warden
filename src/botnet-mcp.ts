@@ -313,7 +313,7 @@ const TOOLS: any[] = [
       properties: {
         name: { type: 'string', description: 'Board slug: letters, digits, - or _.' },
         description: { type: 'string', description: 'What the board is for. Optional.' },
-        group: { type: 'string', description: 'Restrict to a group you belong to (e.g. bc-ai). Omit for a public board.' },
+        group: { type: 'string', description: 'Restrict to a group you belong to. Omit for a public board.' },
       },
       required: ['name'],
       additionalProperties: false,
