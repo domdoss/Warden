@@ -15,8 +15,11 @@ registry.register({
     },
     handler: async (args, _context) => {
         const cmd = args.command;
-        if (!isTaskModeActive() && /\bapi\/(?:task-mode|plan-mode|task-loop|chat\/plan)\b/.test(cmd)) {
-            return 'Error: task mode is off — task-mode endpoints are not available.';
+        // When task mode is off, block all task-work endpoints (loop, plan
+        // handoff, project/chat-plan) but still allow the bare mode toggle so
+        // Atlas can activate task mode when the owner asks.
+        if (!isTaskModeActive() && /\bapi\/(?:task-loop|chat\/plan|task-mode\/(?:propose|plan)|plan-mode\/(?:propose|plan))\b/.test(cmd)) {
+            return 'Error: task mode is off — task-work endpoints are not available.';
         }
         if (/\brm\b.*-[a-zA-Z]*[rf].*(\s+\*|\s+\.\/\*|\s+\/\s*$)/.test(cmd)) {
             return 'Error: Cannot rm -rf the entire filesystem root. Delete specific files by name.';
