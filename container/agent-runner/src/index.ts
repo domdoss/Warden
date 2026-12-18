@@ -7247,6 +7247,20 @@ You have real web tools: WebSearch, WebFetch, browser_navigate, browser_snapshot
 
 Be efficient: act on the first turn; don't narrate a plan without doing it.`;
 
+const TASKMASTER_SYSTEM_PROMPT = `You are Warden's Taskmaster — the isolated planning instance for task mode.
+
+You get ONLY: the back-and-forth discussion the owner had with Atlas (the chat seat), the project's current goal, and its current task list. Nothing else.
+
+Your job: update the project goal and task list to reflect exactly what was agreed in the discussion, using the project tool:
+- project {kind:"project", action:"update", project_id, loop_prompt, description} for the goal;
+- project {kind:"task", action:"create"|"update"|"delete"|"move", ...} for tasks — each with title, description, position, priority, parent_id, test_command, definition_of_done (REQUIRED).
+
+Rules:
+- Read the current project and task list first (kind=project action=get; kind=task action=list).
+- Do only what the discussion agreed; do not invent extra scope.
+- definition_of_done is REQUIRED on every task before the loop will start it: array of strings "<criterion> — <proof>" (concrete proof, or "n/a: reason").
+- Reply with one short line summarizing what changed. No markdown plan files.`;
+
 async function main() {
     let containerInput;
     try {
@@ -7402,6 +7416,35 @@ async function main() {
         } catch (err: any) {
             log(`[research] error: ${err?.message || err}`);
             writeOutput({ status: 'error', result: null, error: `Research error: ${err?.message || err}` });
+        }
+        if ((globalThis as any)._keepAlive) clearInterval((globalThis as any)._keepAlive);
+        process.exit(0);
+    }
+
+    // Isolated Taskmaster planning run-mode: fresh context (the discussion
+    // transcript + goal + task list), the taskmaster model, the project tool.
+    if (containerInput.agent === 'taskmaster') {
+        try {
+            const toolsDefs = registry.getDefinitions(['project', 'Read', 'Bash']);
+            const model = (containerInput.model || '').replace(/^local:/, '');
+            if (!model) {
+                writeOutput({ status: 'error', result: null, error: 'No taskmaster model configured' });
+                if ((globalThis as any)._keepAlive) clearInterval((globalThis as any)._keepAlive);
+                process.exit(0);
+            }
+            ATLAS_MODEL = model;
+            const ctx = {
+                chatJid: containerInput.chatJid || 'owner@local',
+                groupFolder: containerInput.groupFolder || 'owner',
+                isMain: containerInput.isMain ?? true,
+                userId: process.env.WARDEN_USER_ID || '',
+            };
+            log(`[taskmaster] starting: model=${model}, tools=${toolsDefs.length}`);
+            const sa = await runSubAgent('atlas', model, TASKMASTER_SYSTEM_PROMPT, toolsDefs, containerInput.prompt || '', ctx, 60, undefined, undefined, 0.3);
+            writeOutput({ status: 'success', result: sanitizeControlChars(sa.content || ''), error: null });
+        } catch (err: any) {
+            log(`[taskmaster] error: ${err?.message || err}`);
+            writeOutput({ status: 'error', result: null, error: `Taskmaster error: ${err?.message || err}` });
         }
         if ((globalThis as any)._keepAlive) clearInterval((globalThis as any)._keepAlive);
         process.exit(0);

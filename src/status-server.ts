@@ -5767,6 +5767,7 @@ export function startStatusServer(d: StatusDeps): void {
         setRouterState('task:phase', 'discuss');
         setRouterState('task:start_pending', '0');
         setRouterState('task:last_plan_sig', '');
+        setRouterState('task:discuss_start', new Date().toISOString());
       };
       const disableTaskMode = () => {
         setRouterState('task:mode', '0');

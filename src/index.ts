@@ -3265,6 +3265,81 @@ async function updateMercurySummary(): Promise<void> {
  * Poll the single owner chat for new messages since the last agent run.
  * If any are present, build an AgentInput and call runAgent().
  */
+/**
+ * Isolated Taskmaster planning: fresh context = the discussion transcript (all
+ * owner/assistant turns since task mode was entered) + the current goal + task
+ * list. Runs as its own agent run-mode, never the seat's history. Afterwards,
+ * back to Atlas + ask whether to start.
+ */
+async function runTaskmasterPlanning(): Promise<void> {
+  try {
+    const since = getRouterState('task:discuss_start') || '';
+    const rows = getChatHistory(OWNER_JID, 200).filter((m) => {
+      if (since && String(m.timestamp || '') < since) return false;
+      const t = String(m.content || '').trim();
+      if (!t) return false;
+      if (/^TASK MODE\b/.test(t)) return false;
+      if (/^Task mode:/.test(t)) return false;
+      return true;
+    });
+    const transcript = rows
+      .map((m) => `${Number(m.is_bot_message) ? 'Atlas' : 'Owner'}: ${String(m.content || '').trim()}`)
+      .join('\n\n');
+
+    const active = getActivePlan();
+    const goal = (active?.loop_prompt || active?.description || '').trim();
+    const tasks = active ? getWorkTasks().filter((t) => t.project_id === active.id) : [];
+    const taskLines = tasks
+      .sort((a, b) => (Number(a.position) || 0) - (Number(b.position) || 0))
+      .map((t) => `- [${t.id}] (${t.status}) ${t.title}${t.test_command ? ` | test: ${t.test_command}` : ''}`)
+      .join('\n');
+
+    const prompt = [
+      '# Discussion (owner ↔ Atlas)',
+      transcript || '(no discussion captured)',
+      '',
+      '# Current project',
+      active ? `Name: ${active.name}\nGoal (loop_prompt): ${goal}` : '(no active project)',
+      '',
+      `# Current tasks (${tasks.length})`,
+      taskLines || '(none)',
+      '',
+      'Update the project goal and task list to reflect what was agreed in the discussion above.',
+    ].join('\n');
+
+    const model = (getRouterState('taskmaster:model') || '').replace(/^local:/, '').trim();
+    logger.info({ model, transcriptChars: transcript.length, tasks: tasks.length }, 'task mode: running isolated Taskmaster planning');
+    const r = await runSubAgentSync({
+      agent: 'taskmaster',
+      prompt,
+      model,
+      sessionId: 'taskmaster',
+      workspaceRoot: WORKSPACE_ROOT,
+      chatJid: OWNER_JID,
+      groupFolder: 'owner',
+      isMain: true,
+      timeoutMs: 20 * 60 * 1000,
+      callbacks: buildAgentCallbacks(),
+    } as any);
+    logger.info({ exitCode: r.exitCode }, 'task mode: Taskmaster planning finished');
+  } catch (err) {
+    logger.warn({ err }, 'task mode: Taskmaster planning failed');
+  }
+
+  // Planning done: back to Atlas for the follow-up, ask whether to start.
+  try {
+    const active = getActivePlan();
+    const goal = (active?.loop_prompt || active?.description || '').trim();
+    const tasks = active ? getWorkTasks().filter((t) => t.project_id === active.id) : [];
+    if (active && goal && tasks.length > 0) {
+      setRouterState('task:last_plan_sig', `${active.id}|${goal}|${tasks.map((t) => `${t.id}:${t.status}:${t.title}`).join('|')}`);
+    }
+  } catch { /* best effort */ }
+  setRouterState('task:phase', 'discuss');
+  setRouterState('task:start_pending', '1');
+  try { await deliverReply('Plan authored. Want me to start it? (yes / hit START)'); } catch { /* best effort */ }
+}
+
 async function processOwnerMessages(): Promise<void> {
   // Re-sync cursor with router state in case an external stop/advance changed it.
   lastAgentTimestamp = getRouterState('last_agent_timestamp') || lastAgentTimestamp;
@@ -3459,9 +3534,9 @@ async function processOwnerMessages(): Promise<void> {
   // on an explicit owner command (chat or START) — never on its own.
   const planModeOn = getRouterState('task:mode') === '1';
   const taskPhase = getRouterState('task:phase') || '';
-  const seatModelRaw = taskPhase === 'planning'
-    ? (getRouterState('taskmaster:model') || getRouterState('vulkan:model') || getRouterState('atlas:model') || '')
-    : (getRouterState('atlas:model') || '');
+  // The seat is always Atlas. Taskmaster is the ISOLATED planning worker (fresh
+  // context: the discussion transcript + goal + task list), never the seat.
+  const seatModelRaw = getRouterState('atlas:model') || '';
 
   const input: AgentInput = {
     prompt,
@@ -3571,48 +3646,14 @@ async function processOwnerMessages(): Promise<void> {
   agentProcessing = false;
   setRouterState('agent:processing', 'false');
   // Task mode: the seat flipped discuss -> planning during this turn (it
-  // called POST /api/task-mode/plan). Queue a hidden prompt so the next tick
-  // runs the planning turn on Taskmaster with the discussion in context.
+  // called POST /api/task-mode/plan). Run the ISOLATED Taskmaster planning
+  // worker: fresh context = the discussion transcript (owner/assistant turns
+  // since task mode was entered) + the current goal + task list.
   if (taskPhase === 'discuss' && getRouterState('task:mode') === '1'
       && getRouterState('task:phase') === 'planning') {
-    try {
-      storeMessage({
-        id: `taskmode-plan-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-        chat_jid: OWNER_JID,
-        sender: 'automation',
-        sender_name: 'Taskmaster',
-        content: 'Task mode: plan now — update the project goal and task list from the discussion above.',
-        timestamp: new Date().toISOString(),
-        is_from_me: true,
-        is_bot_message: false,
-        idea: 'scheduled',
-      });
-      logger.info('task mode: discuss -> planning; queued the Taskmaster planning turn');
-    } catch (err) {
-      logger.warn({ err }, 'task mode: failed to queue the planning turn');
-    }
+    await runTaskmasterPlanning();
   }
 
-  // Task mode stays ON through planning until the loop completes/fails/stops.
-  // Once the plan exists (active project with a goal + tasks) — and the plan
-  // actually changed since the last ask — ask whether to start. The planning
-  // seat stays loaded until the owner answers; "no" just continues the chat.
-  if (taskPhase === 'planning') {
-    try {
-      const active = getActivePlan();
-      const goal = (active?.loop_prompt || active?.description || '').trim();
-      const tasks = active ? getWorkTasks().filter((t) => t.project_id === active.id) : [];
-      const sig = active && goal && tasks.length > 0
-        ? `${active.id}|${goal}|${tasks.map((t) => `${t.id}:${t.status}:${t.title}`).join('|')}`
-        : '';
-      if (sig && sig !== (getRouterState('task:last_plan_sig') || '')) {
-        setRouterState('task:last_plan_sig', sig);
-        setRouterState('task:start_pending', '1');
-        logger.info({ projectId: active!.id, tasks: tasks.length }, 'task mode: plan authored — asking to start');
-        await deliverReply('Plan authored. Want me to start it? (yes / hit START)');
-      }
-    } catch { /* non-fatal */ }
-  }
   if (output.userStopped) {
     if (!lastCancelWasUserStop) {
       // A programmatic cancel (lock / harness) must not requeue its prompt into
