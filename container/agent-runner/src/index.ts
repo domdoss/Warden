@@ -3006,7 +3006,7 @@ const AGENT_SILENCE_OVERRIDE: Record<string, () => string> = {
 
 function subAgentSilenceMs(agentName: string): number {
     const raw = Number(AGENT_SILENCE_OVERRIDE[agentName]?.() || '');
-    return Number.isFinite(raw) && raw > 0 ? raw : 120_000;
+    return Number.isFinite(raw) && raw > 0 ? raw : 0;
 }
 
 // The seat loop serves both the seat and Mercury (same loop,
@@ -3695,6 +3695,7 @@ async function runSubAgentInner(
             const preFirstChunk = !gotFirstChunk;
             const armedAt = Date.now();
             const budgetMs = preFirstChunk ? FIRST_TOKEN_MS : SILENCE_MS;
+            if (budgetMs <= 0) return; // post-first-chunk silence abort disabled by default
             silenceTimer = setTimeout(() => {
                 log(`[${agentName}] Stream silent for ${Math.round((Date.now() - armedAt) / 1000)}s (${preFirstChunk ? 'pre' : 'post'} first chunk, budget ${budgetMs / 1000}s) — aborting fetch`);
                 try { silenceController.abort(); } catch { /* already aborted */ }
