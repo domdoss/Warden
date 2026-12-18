@@ -5848,6 +5848,11 @@ export function startStatusServer(d: StatusDeps): void {
           projectId?: string | null; armedAt?: string | null;
           armAt?: string | null; inMinutes?: number; model?: string;
         };
+        // Task loop = the EXECUTING phase of task mode. When task mode is off,
+        // the seat/API may only stop the loop — never arm, start or rewrite it.
+        if (getRouterState('task:mode') !== '1' && body.enabled !== false) {
+          return error(res, 'task mode is off — enter task mode first', 403);
+        }
         if (body.projectId !== undefined) {
           const rawPid = typeof body.projectId === 'string' ? body.projectId.trim() : '';
           if (rawPid) {

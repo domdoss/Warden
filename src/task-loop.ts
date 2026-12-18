@@ -1154,7 +1154,7 @@ const LOOP_DISABLE_RE =
 const LOOP_OFF_RE = /\bloop(?:\s+mode)?\s*(?:off|stop|disabled?|paused?)\b/i;
 const LOOP_START_RE =
   /\b(?:run|start|enable|begin|resume|turn\s+on|kick\s+off|fire\s+up)\b[^.\n]{0,40}\b(?:task\s+|nudge\s+)?loop(?:\s+mode)?\b/i;
-const LOOP_GO_RE = /\b(?:task\s+|nudge\s+)?loop(?:\s+mode)?\s*(?:on|go|start|run)\b/i;
+const LOOP_GO_RE = /\b(?:task\s+|nudge\s+)?loop(?:\s+mode)?\s*(?:on|go|start|run)\b(?!\s+(?:your|its|their|our)\b)/i;
 const FINISH_TASKS_RE =
   /\b(?:finish|do|work|clear|complete|knock\s+out|burn\s+down)\b[^.\n]{0,30}\b(?:the\s+|my\s+|open\s+|all\s+)?(?:tasks?|task\s+list|backlog)\b/i;
 const FINISH_THEM_RE = /\bfinish\s+(?:them|these|those)\b/i;

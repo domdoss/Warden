@@ -1169,7 +1169,7 @@ export function buildAgentCallbacks(): CallbackMap {
         });
         // Chat-first plan loading: a plan created in plan mode is loaded into
         // the chamber immediately (disarmed until approval/task-loop start).
-        if (getRouterState('plan') === '1') {
+        if (getRouterState('plan') === '1' || getRouterState('task:mode') === '1') {
           setActivePlan(project.id);
           const desc = (project.description || '').trim();
           if (desc) updateProject(project.id, { loop_prompt: desc, loop_enabled: 0, loop_armed_at: null });
@@ -1447,6 +1447,7 @@ export function buildAgentCallbacks(): CallbackMap {
     // ready to run (started explicitly via start / the desktop START button).
     task_loop_load: async (args: any) => {
       try {
+        if (getRouterState('task:mode') !== '1') return { ok: false, error: 'task mode is off — enter task mode first' };
         const rawPid = typeof args?.projectId === 'string' ? args.projectId.trim() : '';
         if (!rawPid) return { ok: false, error: 'missing project_id' };
         const pid = resolveProjectId(rawPid) || rawPid;
@@ -1463,6 +1464,7 @@ export function buildAgentCallbacks(): CallbackMap {
     },
     task_loop_start: async (args: any) => {
       try {
+        if (getRouterState('task:mode') !== '1') return { ok: false, error: 'task mode is off — enter task mode first' };
         let active = getActivePlan();
         if (typeof args?.projectId === 'string' && args.projectId.trim()) {
           const resolved = resolveProjectId(args.projectId.trim()) || args.projectId.trim();
@@ -1502,6 +1504,7 @@ export function buildAgentCallbacks(): CallbackMap {
     },
     task_loop_goal: async (args: any) => {
       try {
+        if (getRouterState('task:mode') !== '1') return { ok: false, error: 'task mode is off — enter task mode first' };
         const goal = typeof args?.goal === 'string' ? args.goal.trim() : '';
         if (!goal) return { ok: false, error: 'missing goal' };
         const active = getActivePlan();
@@ -3274,6 +3277,7 @@ async function updateMercurySummary(): Promise<void> {
  */
 async function runTaskmasterPlanning(): Promise<void> {
   let workerSummary = '';
+  let beforePlanSnap = '';
   try {
     const since = getRouterState('task:briefing_start') || '';
     const rows = getChatHistory(OWNER_JID, 200).filter((m) => {
@@ -3297,21 +3301,34 @@ async function runTaskmasterPlanning(): Promise<void> {
       .sort((a, b) => (Number(a.position) || 0) - (Number(b.position) || 0))
       .map((t) => `- [${t.id}] (${t.status}) ${t.title}${t.test_command ? ` | test: ${t.test_command}` : ''}`)
       .join('\n');
+    const projectLines = getProjectsByGroup(OWNER_JID)
+      .map((p) => `- [${p.id}]${p.active ? ' (ACTIVE)' : ''} ${p.name}`)
+      .join('\n');
 
     const briefing = (getRouterState('task:briefing') || '').trim();
     const prompt = [
       briefing ? '# Briefing from Atlas (the agreed plan)' : '# Briefing (owner ↔ Atlas)',
       briefing || transcript || '(no briefing captured)',
       '',
-      '# Current project',
-      active ? `Name: ${active.name}\nGoal (loop_prompt): ${goal}` : '(no active project)',
+      '# Active project (only target it if the briefing says so)',
+      active ? `ID: ${active.id}\nName: ${active.name}\nGoal (loop_prompt): ${goal}` : '(no active project)',
       '',
-      `# Current tasks (${tasks.length})`,
+      '# All projects',
+      projectLines || '(none)',
+      '',
+      `# Active project tasks (${tasks.length})`,
       taskLines || '(none)',
       '',
-      'Update the project goal and task list to reflect exactly what was agreed in the briefing above.',
+      'Apply the briefing: create a new project when the briefing targets one that does not exist (or asks for new work), set the loop goal, and create/update every agreed task. Report what changed.',
     ].join('\n');
 
+    beforePlanSnap = (() => {
+      try {
+        const ps = getProjectsByGroup(OWNER_JID).map((p) => `${p.id}:${p.active ? 1 : 0}:${p.name}:${p.loop_prompt || ''}:${p.description || ''}`).sort().join('||');
+        const ts = getWorkTasks().map((t) => `${t.id}:${t.project_id}:${t.status}:${t.title}:${t.definition_of_done || ''}:${Number(t.position) || 0}`).sort().join('||');
+        return ps + '###' + ts;
+      } catch { return ''; }
+    })();
     const model = (getRouterState('taskmaster:model') || '').replace(/^local:/, '').trim();
     logger.info({ model, briefingChars: briefing.length, transcriptChars: transcript.length, tasks: tasks.length }, 'task mode: running isolated Taskmaster planning');
     const r = await runSubAgentSync({
@@ -3332,25 +3349,42 @@ async function runTaskmasterPlanning(): Promise<void> {
     logger.warn({ err }, 'task mode: Taskmaster planning failed');
   }
 
-  // Planning done: back to Atlas for the follow-up, ask whether to start.
+  // CHANGE CHECK: never claim "Plan authored" unless Taskmaster actually
+  // changed a project/task row. (A briefing pointing at a missing project once
+  // made Taskmaster write nothing while Atlas reported success.)
+  let planChanged = false;
   try {
-    const active = getActivePlan();
-    const goal = (active?.loop_prompt || active?.description || '').trim();
-    const tasks = active ? getWorkTasks().filter((t) => t.project_id === active.id) : [];
-    if (active && goal && tasks.length > 0) {
-      setRouterState('task:last_plan_sig', `${active.id}|${goal}|${tasks.map((t) => `${t.id}:${t.status}:${t.title}`).join('|')}`);
-    }
+    const ps = getProjectsByGroup(OWNER_JID).map((p) => `${p.id}:${p.active ? 1 : 0}:${p.name}:${p.loop_prompt || ''}:${p.description || ''}`).sort().join('||');
+    const ts = getWorkTasks().map((t) => `${t.id}:${t.project_id}:${t.status}:${t.title}:${t.definition_of_done || ''}:${Number(t.position) || 0}`).sort().join('||');
+    const afterPlanSnap = ps + '###' + ts;
+    planChanged = afterPlanSnap !== beforePlanSnap;
   } catch { /* best effort */ }
-  setRouterState('task:phase', 'briefing');
-  setRouterState('task:start_pending', '1');
+  if (planChanged) {
+    try {
+      const active = getActivePlan();
+      const goal = (active?.loop_prompt || active?.description || '').trim();
+      const tasks = active ? getWorkTasks().filter((t) => t.project_id === active.id) : [];
+      if (active && goal && tasks.length > 0) {
+        setRouterState('task:last_plan_sig', `${active.id}|${goal}|${tasks.map((t) => `${t.id}:${t.status}:${t.title}`).join('|')}`);
+      }
+    } catch { /* best effort */ }
+    setRouterState('task:phase', 'planning');
+    setRouterState('task:start_pending', '1');
+  } else {
+    setRouterState('task:phase', 'briefing');
+    setRouterState('task:start_pending', '0');
+  }
   // Hand the result back to Atlas (the seat) — Atlas tells the owner.
   try {
+    const content = planChanged
+      ? `Taskmaster finished the plan update.${workerSummary ? ` Summary: ${workerSummary}` : ''} Report to the owner what changed and ask whether to start it (yes / hit START).`
+      : `Taskmaster finished but made NO changes to any project/task (plan unchanged).${workerSummary ? ` It said: ${workerSummary}` : ''} Do NOT say the plan was authored and do NOT ask to start the loop. Tell the owner planning FAILED and nothing was written.`;
     storeMessage({
       id: `taskmaster-result-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       chat_jid: OWNER_JID,
       sender: 'automation',
       sender_name: 'Taskmaster',
-      content: `Taskmaster finished the plan update.${workerSummary ? ` Summary: ${workerSummary}` : ''} Report to the owner what changed and ask whether to start it (yes / hit START).`,
+      content,
       timestamp: new Date().toISOString(),
       is_from_me: true,
       is_bot_message: false,
@@ -3552,7 +3586,7 @@ async function processOwnerMessages(): Promise<void> {
   // tasks) it flips off and the seat is back on Atlas. Execution only starts
   // on an explicit owner command (chat or START) — never on its own.
   const planModeOn = getRouterState('task:mode') === '1';
-  const taskPhase = getRouterState('task:phase') || '';
+  const taskPhase = getRouterState('task:mode') === '1' ? (getRouterState('task:phase') || '') : '';
   // The seat is always Atlas. Taskmaster is the ISOLATED planning worker (fresh
   // context: the briefing (or discussion transcript) + goal + task list).
   const seatModelRaw = getRouterState('atlas:model') || '';

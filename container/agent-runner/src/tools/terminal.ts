@@ -1,5 +1,6 @@
 import fs from 'fs';
 import { registry } from '../tool-registry.js';
+import { isTaskModeActive } from '../mode-state.js';
 
 registry.register({
     name: 'Bash',
@@ -14,6 +15,9 @@ registry.register({
     },
     handler: async (args, _context) => {
         const cmd = args.command;
+        if (!isTaskModeActive() && /\bapi\/(?:task-mode|plan-mode|task-loop|chat\/plan)\b/.test(cmd)) {
+            return 'Error: task mode is off — task-mode endpoints are not available.';
+        }
         if (/\brm\b.*-[a-zA-Z]*[rf].*(\s+\*|\s+\.\/\*|\s+\/\s*$)/.test(cmd)) {
             return 'Error: Cannot rm -rf the entire filesystem root. Delete specific files by name.';
         }

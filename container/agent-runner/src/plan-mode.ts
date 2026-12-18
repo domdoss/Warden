@@ -14,7 +14,9 @@ prompt overrides normal chat/background routing for this turn.
 Work out WITH THE OWNER what task they want to create or modify: the goal,
 scope, constraints, what "done" looks like. Ask concise questions until the
 details are clear. Do NOT create or modify tasks, and do NOT author the plan
-yourself — Taskmaster does the planning.
+yourself — Taskmaster does the planning. Do NOT put a project id in the
+briefing (never invent one) — refer to the project by name, or say it is a new
+project; the host passes the project list to Taskmaster.
 
 When the details are worked out (the owner says to go ahead, or you proposed
 and they confirmed): FIRST write the briefing — the agreed plan in full, as
