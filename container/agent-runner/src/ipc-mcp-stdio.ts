@@ -451,6 +451,7 @@ Due dates: ISO format like "2026-03-15"`,
     due_date: z.string().optional().describe('Due date in ISO format (e.g., "2026-03-15")'),
     parent_id: z.string().optional().describe('Parent task ID to make this task a subtask of (must be in the same project)'),
     test_command: z.string().optional().describe('Shell command that must pass before the task loop marks this complete (e.g. "npm run eval -- CT-03")'),
+    definition_of_done: z.array(z.string()).optional().describe('Required before the task loop starts the task: checklist items "<criterion> — <proof>" (proof concrete or "n/a: reason")'),
   },
   async (args) => {
     // Validate project_id is provided
@@ -473,6 +474,7 @@ Due dates: ISO format like "2026-03-15"`,
       projectId: args.project_id,
       parentId: args.parent_id || undefined,
       testCommand: args.test_command || undefined,
+      definitionOfDone: args.definition_of_done,
       timestamp: new Date().toISOString(),
     };
 
@@ -542,9 +544,10 @@ server.tool(
     project_id: z.string().optional().describe('Project ID to associate this task with'),
     parent_id: z.string().optional().describe('Parent task ID to make this a subtask of (empty string clears it)'),
     test_command: z.string().optional().describe('Shell command that must pass before the task loop marks this complete (empty clears it)'),
+    definition_of_done: z.array(z.string()).optional().describe('Checklist items "<criterion> — <proof>" required before the task loop will start the task'),
   },
   async (args) => {
-    const data: Record<string, string | undefined> = {
+    const data: Record<string, any> = {
       type: 'update_work_task',
       taskId: args.task_id,
       timestamp: new Date().toISOString(),
@@ -559,6 +562,7 @@ server.tool(
     if (args.project_id !== undefined) data.projectId = args.project_id;
     if (args.parent_id !== undefined) data.parentId = args.parent_id;
     if (args.test_command !== undefined) data.testCommand = args.test_command;
+    if (args.definition_of_done !== undefined) data.definitionOfDone = args.definition_of_done;
 
     writeCallback('ipc', data);
 

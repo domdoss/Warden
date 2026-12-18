@@ -1,4 +1,5 @@
 import { spawn, spawnSync, execSync, ChildProcess } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { existsSync, statSync, readFileSync, writeFileSync, unlinkSync, mkdirSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -32,6 +33,20 @@ const RUNNER_CONFIG_ENV = {
   MCP_SERVERS_CONFIG: path.resolve(process.cwd(), 'data', 'mcp-servers.json'),
   SKILLS_DIR: path.resolve(process.cwd(), 'data', 'skills'),
 };
+
+// Per-spawn secret proving the child was spawned by the Warden host. The
+// agent-runner consumes and deletes it before running tools, so a tool-spawned
+// subprocess does not inherit it. Anything else invoking the runner directly
+// (benchmark adapters, scripts) has no token and is refused at startup.
+function runnerSpawnEnv(workspaceRoot: string, timeoutMs: number): NodeJS.ProcessEnv {
+  return {
+    ...process.env,
+    ...RUNNER_CONFIG_ENV,
+    WORKSPACE_ROOT: workspaceRoot,
+    AGENT_TIMEOUT: String(timeoutMs),
+    WARDEN_SPAWN_TOKEN: randomUUID(),
+  };
+}
 
 export type CallbackHandler = (args: any) => Promise<any>;
 export type CallbackMap = Record<string, CallbackHandler>;
@@ -70,7 +85,7 @@ export type AgentRunInput = AgentInput & {
 export function runSubAgentBackground(input: AgentRunInput): void {
   const exe = input.executable ?? DEFAULT_EXECUTABLE;
   const exeArgs = input.executableArgs ?? DEFAULT_EXECUTABLE_ARGS;
-  const env = { ...process.env, ...RUNNER_CONFIG_ENV, WORKSPACE_ROOT: input.workspaceRoot, AGENT_TIMEOUT: String(input.timeoutMs) };
+  const env = runnerSpawnEnv(input.workspaceRoot, input.timeoutMs);
   // Run the agent in WORKSPACE_ROOT (the data dir), NOT the host's WorkingDirectory
   // (the code/repo dir). The agent's file tools resolve relative paths against
   // process.cwd(); without this the child inherits the repo cwd and writes
@@ -210,7 +225,7 @@ export function runSubAgentSync(input: AgentRunInput): Promise<{ content: string
   return new Promise((resolve) => {
     const exe = input.executable ?? DEFAULT_EXECUTABLE;
     const exeArgs = input.executableArgs ?? DEFAULT_EXECUTABLE_ARGS;
-    const env = { ...process.env, ...RUNNER_CONFIG_ENV, WORKSPACE_ROOT: input.workspaceRoot, AGENT_TIMEOUT: String(input.timeoutMs) };
+    const env = runnerSpawnEnv(input.workspaceRoot, input.timeoutMs);
     // Run the agent in WORKSPACE_ROOT (the data dir), NOT the host's WorkingDirectory
   // (the code/repo dir). The agent's file tools resolve relative paths against
   // process.cwd(); without this the child inherits the repo cwd and writes
@@ -331,6 +346,7 @@ export function runSubAgentSync(input: AgentRunInput): Promise<{ content: string
       agent: agentName,
       prompt: input.prompt,
       model: input.model,
+      tools: (input as any).tools,
       workspaceRoot: input.workspaceRoot,
       chatJid: input.chatJid || 'owner@local',
       groupFolder: input.groupFolder || 'owner',
@@ -1017,7 +1033,7 @@ export function runAgent(input: AgentRunInput): Promise<AgentOutput> {
     // Spawn a fresh persistent child.
     const exe = input.executable ?? DEFAULT_EXECUTABLE;
     const exeArgs = input.executableArgs ?? DEFAULT_EXECUTABLE_ARGS;
-    const env = { ...process.env, ...RUNNER_CONFIG_ENV, WORKSPACE_ROOT: input.workspaceRoot, AGENT_TIMEOUT: String(input.timeoutMs) };
+    const env = runnerSpawnEnv(input.workspaceRoot, input.timeoutMs);
     // Run the agent in WORKSPACE_ROOT (the data dir), NOT the host's WorkingDirectory
   // (the code/repo dir). The agent's file tools resolve relative paths against
   // process.cwd(); without this the child inherits the repo cwd and writes

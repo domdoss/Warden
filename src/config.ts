@@ -5,13 +5,12 @@ import { readEnvFile } from './env.js';
 
 // Read config values from .env (falls back to process.env).
 // Secrets (API keys, tokens) are NOT read here.
-const envConfig = readEnvFile(['ASSISTANT_NAME', 'ASSISTANT_HAS_OWN_NUMBER', 'OLLAMA_URL', 'OLLAMA_CHAT_MODEL', 'LOCAL_ASSISTANT_NAME', 'DEFAULT_MODEL_MODE', 'IDLE_TIMEOUT', 'CONTAINER_TIMEOUT', 'ADMIN_DOMAIN', 'OAUTH_REDIRECT_BASE', 'WORKSPACE_ROOT', 'BLOG_FTP_HOST', 'BLOG_FTP_USER', 'BLOG_FTP_PASS', 'SELECTION_SEMANTIC', 'SELECTION_EMBED_MODEL', 'SELECTION_EMBED_KEEP_ALIVE', 'SELECTION_SEMANTIC_WEIGHT', 'SELECTION_LEXICAL_WEIGHT', 'SELECTION_NAME_BONUS', 'SELECTION_EMBED_TIMEOUT_MS']);
+const envConfig = readEnvFile(['ASSISTANT_NAME', 'ASSISTANT_HAS_OWN_NUMBER', 'OLLAMA_URL', 'OLLAMA_CHAT_MODEL', 'LOCAL_ASSISTANT_NAME', 'DEFAULT_MODEL_MODE', 'IDLE_TIMEOUT', 'ADMIN_DOMAIN', 'OAUTH_REDIRECT_BASE', 'WORKSPACE_ROOT', 'BLOG_FTP_HOST', 'BLOG_FTP_USER', 'BLOG_FTP_PASS', 'SELECTION_SEMANTIC', 'SELECTION_EMBED_MODEL', 'SELECTION_EMBED_KEEP_ALIVE', 'SELECTION_SEMANTIC_WEIGHT', 'SELECTION_LEXICAL_WEIGHT', 'SELECTION_NAME_BONUS', 'SELECTION_EMBED_TIMEOUT_MS']);
 
 // Propagate env-file values into process.env so child processes (agent-runner,
 // MCP servers, etc.) inherit them via spawn. Without this, a parent launched
-// without an explicit env export would spawn children that fall back to the
-// hard-coded Docker-host defaults (e.g. OLLAMA_URL=http://172.17.0.1:11434 — removed;
-// no container now, Ollama is on localhost:11434, see [[project-no-container]]).
+// without an explicit env export would spawn children that fall back to
+// hard-coded defaults instead of the configured values.
 for (const [k, v] of Object.entries(envConfig)) {
   if (v !== undefined && process.env[k] === undefined) process.env[k] = v;
 }
@@ -28,17 +27,9 @@ export const POLL_INTERVAL = 2000;
 // time is model inference speed and unaffected by this.
 export const SCHEDULER_POLL_INTERVAL = 15000;
 
-// Absolute paths needed for container mounts
 const PROJECT_ROOT = process.cwd();
 const HOME_DIR = process.env.HOME || os.homedir();
 
-// Mount security: allowlist stored OUTSIDE project root, never mounted into containers
-export const MOUNT_ALLOWLIST_PATH = path.join(
-  HOME_DIR,
-  '.config',
-  'dockbox',
-  'mount-allowlist.json',
-);
 export const SENDER_ALLOWLIST_PATH = path.join(
   HOME_DIR,
   '.config',
@@ -59,22 +50,12 @@ if (process.env.MESSAGES_DB_PATH === undefined) {
   process.env.MESSAGES_DB_PATH = MESSAGES_DB_PATH;
 }
 
-export const CONTAINER_IMAGE =
-  process.env.CONTAINER_IMAGE || 'dockbox-agent:latest';
-export const AGENT_TIMEOUT = parseInt(
-  process.env.CONTAINER_TIMEOUT || '7200000',
-  10,
-); // 2h default (env var kept as CONTAINER_TIMEOUT for backwards compat)
-export const CONTAINER_MAX_OUTPUT_SIZE = parseInt(
-  process.env.CONTAINER_MAX_OUTPUT_SIZE || '104857600',
-  10,
-); // 100MB default
 export const IPC_POLL_INTERVAL = 1000;
-export const IDLE_TIMEOUT = parseInt(process.env.IDLE_TIMEOUT || '3600000', 10); // 1h default — how long to keep container alive after last result
-export const BACKGROUND_PROMOTE_MS = parseInt(process.env.BACKGROUND_PROMOTE_MS || '90000', 10); // 90s — promote container to background if no final response yet
+export const IDLE_TIMEOUT = parseInt(process.env.IDLE_TIMEOUT || '3600000', 10); // 1h default — how long to keep the agent-runner child alive after last result
+export const BACKGROUND_PROMOTE_MS = parseInt(process.env.BACKGROUND_PROMOTE_MS || '90000', 10); // 90s — promote an in-flight turn to background if no final response yet
 
 // Workspace root — the single directory the agent operates in. Resolved from
-// WORKSPACE_ROOT env var, defaulting to ~/dockbox.
+// WORKSPACE_ROOT env var, defaulting to ~/warden.
 export const WORKSPACE_ROOT: string = (() => {
   const fromEnv = process.env.WORKSPACE_ROOT || envConfig.WORKSPACE_ROOT;
   if (fromEnv) return path.resolve(fromEnv.replace(/^~(?=\/|$)/, HOME_DIR));

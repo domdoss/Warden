@@ -1,0 +1,12 @@
+{
+  "KPackageStructure": "Plasma/Applet",
+  "KPlugin": {
+    "Id": "com.warden.research",
+    "Name": "Warden Deep Research",
+    "Description": "Start a deep-research run and watch its pipeline status",
+    "Icon": "search",
+    "Category": "Utilities",
+    "License": "MIT"
+  },
+  "X-Plasma-API-Minimum-Version": "6.0"
+}

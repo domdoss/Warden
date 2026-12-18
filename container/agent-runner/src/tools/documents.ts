@@ -24,7 +24,7 @@ function has(bin: string): boolean {
 }
 
 /** Markdown -> PDF: pandoc + a LaTeX engine (both installed here). md2pdf is
- *  NOT installed on this host, but stay compatible in case a container has it. */
+ *  optional if installed. */
 function mdToPdf(mdPath: string, pdfPath: string): { ok: boolean; out: string } {
     if (has('pandoc')) {
         const engine = has('xelatex') ? 'xelatex' : has('pdflatex') ? 'pdflatex' : '';

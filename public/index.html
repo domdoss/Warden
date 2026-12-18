@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>Warden — Dashboard</title>
-<link rel="stylesheet" href="/css/style.css?v=20261213a">
+<link rel="stylesheet" href="/css/style.css?v=20261215a">
 <!-- Prefetch all help pages in parallel in the background so they open
      instantly when the user clicks a help link. -->
 <link rel="prefetch" href="/help/not-a-chatbot.html">
@@ -127,6 +127,10 @@
       </button>
 
       <div class="rail-group-label">System</div>
+      <button class="rail-btn" data-view="services" data-tip="Services">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="7" rx="2"/><rect x="2" y="14" width="20" height="7" rx="2"/><line x1="6" y1="6.5" x2="6.01" y2="6.5"/><line x1="6" y1="17.5" x2="6.01" y2="17.5"/><path d="M10 6.5h7"/><path d="M10 17.5h7"/></svg>
+        <span class="rail-label">Services</span>
+      </button>
       <button class="rail-btn" data-view="skills" data-tip="Skills">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
         <span class="rail-label">Skills</span>
@@ -223,21 +227,6 @@
             <span id="chatLockBannerText"></span>
           </div>
 
-          <div id="planBanner" style="display:none;margin:0 0 10px;padding:9px 12px;border:1px solid #7c5a1e;border-radius:8px;background:#241b08;color:#e8c98a;font-size:13px">
-            <span id="planBannerText">Plan mode — read-only. Warden can look, not touch.</span>
-          </div>
-
-          <div id="planReadyCard" style="display:none;margin:0 0 10px;padding:12px;border:1px solid #4a6b12;border-radius:8px;background:#1c2410;color:#cde8a0;font-size:13px">
-            <div style="font-weight:600;margin-bottom:4px">Plan ready for approval</div>
-            <div id="planReadyTitle" style="font-weight:600;margin-bottom:4px"></div>
-            <div id="planReadySummary" style="opacity:.85;margin-bottom:8px"></div>
-            <div id="planReadyPath" class="mono" style="opacity:.7;margin-bottom:10px;word-break:break-all"></div>
-            <div style="display:flex;gap:8px">
-              <button class="btn btn-primary btn-sm" id="btnPlanApprove">Approve &amp; implement</button>
-              <button class="btn btn-ghost btn-sm" id="btnPlanKeep">Keep planning</button>
-            </div>
-          </div>
-
           <div class="messages" id="messages">
             <div class="msg-empty" id="msgEmpty">
               <div class="big">J</div>
@@ -259,9 +248,6 @@
             <div class="composer-tools">
               <button class="btn btn-ghost btn-icon" id="btnVoice" title="Voice input">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z"/><path d="M19 10v2a7 7 0 01-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
-              </button>
-              <button class="btn btn-ghost btn-sm" id="btnPlanMode" title="Toggle plan mode (Shift+Tab). Plan mode is read-only.">
-                <span class="plan-pill" id="planPill">Plan</span>
               </button>
               <!-- Mobile-only: relocated from the chat header (which wraps and
                    creates blank space on phone). Hidden on desktop via CSS. -->
@@ -607,6 +593,20 @@
             <div class="ig-recent-head">Recent</div>
             <div class="imagegen-gallery" id="imagegenGallery"></div>
           </div>
+        </div>
+      </section>
+
+      <!-- ===== Services view ===== -->
+      <section class="view" id="view-services">
+        <div class="view-header">
+          <h2 class="view-title">Services</h2>
+          <span class="spacer"></span>
+          <span class="dim mono" id="servicesUpdated" style="font-size:11px"></span>
+          <button class="btn btn-ghost btn-sm" id="btnRefreshServices" title="Refresh">⟳</button>
+        </div>
+        <div class="view-body-padded">
+          <div id="servicesGpus" class="services-gpus"></div>
+          <div id="servicesGroups"></div>
         </div>
       </section>
 

@@ -48,10 +48,8 @@ export function resolveOllamaServerUrl(serverId?: string): string {
 }
 
 /** Resolve a headline agent's Ollama server URL for the agent-runner payload.
- *  Returns the assigned (or default) NAMED server's URL. Returns '' when no
- *  named servers are configured so the container falls back to its own
- *  process.env.OLLAMA_URL — the host's OLLAMA_URL (often 127.0.0.1) is NOT
- *  container-reachable, so we must not inject it. */
+ *  Returns the assigned (or default) NAMED server's URL, or '' when no named
+ *  servers are configured so the runner falls back to process.env.OLLAMA_URL. */
 export function resolveAgentOllamaUrl(routerKey: string): string {
   const servers = readOllamaServers();
   if (servers.length === 0) return '';

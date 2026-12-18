@@ -672,6 +672,7 @@ textarea { resize: vertical; min-height: 34px; line-height: 1.5; }
 ---------------------------------------------------------------------------- */
 .chat {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0,1fr) auto auto auto;
   height: 100%;
   min-height: 0;
@@ -680,6 +681,7 @@ textarea { resize: vertical; min-height: 34px; line-height: 1.5; }
 
 .messages {
   min-height: 0;
+  min-width: 0;
   overflow-y: auto;
   padding: 12px 4px 12px 0;
   display: flex;
@@ -1949,8 +1951,6 @@ ul.tight li { margin-bottom: 4px; }
 .taskloop-card.needs-input .taskloop-state { color: #ff7a45; }
 .taskloop-current { font-family: var(--font-mono); font-size: 11px; color: var(--text-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 auto; min-width: 0; }
 .taskloop-meta { font-family: var(--font-mono); font-size: 10.5px; color: var(--text-faint); margin-bottom: 10px; line-height: 1.4; }
-.taskloop-goal-row { display: flex; gap: 6px; align-items: center; margin-bottom: 9px; }
-.taskloop-goal-row .input { flex: 1 1 auto; min-width: 0; }
 .taskloop-summary { font-family: var(--font-mono); font-size: 10.5px; color: var(--text-faint); line-height: 1.45; margin: 10px 0 0; padding: 8px 10px; background: var(--surface-2); border-left: 3px solid var(--accent); border-radius: 6px; white-space: pre-wrap; max-height: 96px; overflow: auto; }
 .taskloop-tasks { display: flex; flex-direction: column; gap: 6px; }
 .taskloop-task { display: flex; align-items: center; gap: 8px; font-family: var(--font-mono); font-size: 11px; color: var(--text); }
@@ -2065,3 +2065,40 @@ ul.tight li { margin-bottom: 4px; }
 /* Phone pairing revoke */
 .pair-actions { margin-top: 8px; }
 .pair-revoke { display: none; }
+
+/* ── Services operational view ─────────────────────────────────────────── */
+.services-gpus { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 18px; }
+.service-gpu {
+  flex: 1 1 260px; min-width: 0; background: var(--surface);
+  border: 1px solid var(--border); border-radius: var(--r-lg); padding: 12px 14px;
+}
+.service-gpu-head { display: flex; align-items: center; gap: 8px; font-size: 12.5px; flex-wrap: wrap; }
+.service-bar { height: 6px; border-radius: 4px; background: var(--surface-3); overflow: hidden; margin-top: 8px; }
+.service-bar > span { display: block; height: 100%; background: var(--accent); border-radius: 4px; }
+.services-group { margin-bottom: 18px; }
+.services-group-title {
+  font-family: var(--font-mono); font-size: 10px; font-weight: 600;
+  letter-spacing: 0.14em; text-transform: uppercase; color: var(--text-faint);
+  margin-bottom: 8px;
+}
+.service-row {
+  display: flex; align-items: center; gap: 12px; padding: 11px 14px;
+  border: 1px solid var(--border); border-radius: var(--r-lg);
+  background: var(--surface); margin-bottom: 8px;
+}
+.service-dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; background: var(--text-faint); }
+.service-dot.ok { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
+.service-dot.busy { background: var(--cyan); box-shadow: 0 0 0 3px var(--cyan-soft); }
+.service-dot.blocked, .service-dot.degraded { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft); }
+.service-dot.error { background: var(--danger); box-shadow: 0 0 0 3px var(--danger-soft); }
+.service-dot.stopped { background: var(--text-faint); }
+.service-main { flex: 1; min-width: 0; }
+.service-name { font-weight: 600; font-size: 13px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.service-desc { font-size: 12px; color: var(--text-dim); margin-top: 2px; }
+.service-meta { font-size: 10.5px; margin-top: 3px; }
+.service-actions { display: flex; gap: 6px; flex-shrink: 0; flex-wrap: wrap; justify-content: flex-end; }
+.service-state-ok { background: var(--ok-soft); color: var(--ok); }
+.service-state-busy { background: var(--cyan-soft); color: var(--cyan); }
+.service-state-blocked, .service-state-degraded { background: var(--warn-soft); color: var(--warn); }
+.service-state-error { background: var(--danger-soft); color: var(--danger); }
+.service-state-stopped { background: var(--surface-2); color: var(--text-dim); }
