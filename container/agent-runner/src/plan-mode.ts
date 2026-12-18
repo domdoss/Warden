@@ -26,12 +26,19 @@ The host targets the loaded/active project automatically. Only add
 existing project; never invent an id, never pass a project id as
 project_name, and never create a project.
 
-STEP 2 — HAND OFF:
-When the owner explicitly confirms in their next message, the HOST starts
-Taskmaster with your stored briefing automatically. You do NOT call /plan, do
-NOT poll /api/task-mode for a job id, and do NOT author the prompt, goal or
-tasks yourself. Taskmaster's only job is to write the task loop prompt, the
-task loop goal, and the tasks.
+STEP 2 — HAND OFF (ONLY in a later turn after the owner explicitly confirms
+the proposal you showed them):
+Call the plan endpoint with the same briefing:
+
+  curl -s -X POST http://127.0.0.1:3200/api/task-mode/plan -H 'Content-Type: application/json' -d '{"briefing":"<the agreed plan in full>"}'
+
+That sets the target project and starts Taskmaster after your reply. Send ONE
+short message: "Planning — Taskmaster is authoring the task loop prompt, goal
+and tasks now."
+Do NOT call /plan in the same turn as the proposal. Do NOT poll /api/task-mode
+for a job id. Do NOT author the task loop prompt, goal or tasks yourself —
+Taskmaster's only job is to write the task loop prompt, the task loop goal,
+and the tasks.
 If the owner asks for changes instead of confirming, revise the proposal and
 call /propose again.
 </task_mode_briefing>`;

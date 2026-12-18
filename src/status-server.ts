@@ -5771,7 +5771,6 @@ export function startStatusServer(d: StatusDeps): void {
         setRouterState('task:briefing', '');
         setRouterState('task:project_id', '');
         setRouterState('task:briefing_pending', '0');
-        setRouterState('task:handoff_confirmed', '0');
         setRouterState('task:proposed_project_id', '');
         setRouterState('task:proposed_project_name', '');
       };
@@ -5781,7 +5780,6 @@ export function startStatusServer(d: StatusDeps): void {
         setRouterState('task:start_pending', '0');
         setRouterState('task:project_id', '');
         setRouterState('task:briefing_pending', '0');
-        setRouterState('task:handoff_confirmed', '0');
         setRouterState('task:proposed_project_id', '');
         setRouterState('task:proposed_project_name', '');
         setRouterState('task:briefing', '');
@@ -5830,7 +5828,6 @@ export function startStatusServer(d: StatusDeps): void {
         setRouterState('task:proposed_project_id', resolved.target.id);
         setRouterState('task:proposed_project_name', resolved.target.name);
         setRouterState('task:briefing_pending', '1');
-        setRouterState('task:handoff_confirmed', '0');
         return json(res, { ok: true, proposed: true, phase: 'briefing', briefingChars: briefing.length, projectId: resolved.target.id, projectName: resolved.target.name });
       }
       // Briefing -> planning: Atlas hands over BOTH the briefing and the target
@@ -5838,8 +5835,8 @@ export function startStatusServer(d: StatusDeps): void {
       // Taskmaster sees only that one project + the briefing — no guessing.
       if ((pathname === '/api/task-mode/plan' || pathname === '/api/plan-mode/plan') && (req.method === 'POST' || req.method === 'PUT')) {
         if (getRouterState('task:mode') !== '1') return error(res, 'task mode is not on', 400);
-        if (getRouterState('task:briefing_pending') !== '1' || getRouterState('task:handoff_confirmed') !== '1') {
-          return error(res, 'handoff not confirmed — propose the briefing to the owner first and wait for their explicit yes', 400);
+        if (getRouterState('task:briefing_pending') !== '1') {
+          return error(res, 'no proposed briefing — Atlas must call /api/task-mode/propose first', 400);
         }
         let briefing = '';
         let rawPid = '';
@@ -5870,7 +5867,6 @@ export function startStatusServer(d: StatusDeps): void {
         setRouterState('task:start_pending', '0');
         setRouterState('task:last_plan_sig', '');
         setRouterState('task:briefing_pending', '0');
-        setRouterState('task:handoff_confirmed', '0');
         setRouterState('task:proposed_project_id', '');
         setRouterState('task:proposed_project_name', '');
         return json(res, { ok: true, phase: 'planning', taskMode: true, projectId: target.id, projectName: target.name, briefingChars: briefing.length });
