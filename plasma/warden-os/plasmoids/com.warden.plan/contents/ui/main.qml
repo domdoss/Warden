@@ -90,7 +90,7 @@ PlasmoidItem {
                 color: root.accent
             }
             Text {
-                text: "PLAN"
+                text: "TASK MODE"
                 color: root.accent
                 font.family: "monospace"
                 font.pixelSize: 12

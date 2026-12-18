@@ -83,7 +83,7 @@ export interface ScheduledTask {
   /** How a scheduled task fires: 'automation' (call to action — injected into
    *  the bot's inbound flow and executed, like heartbeat) or 'alarm' (a
    *  notification posted to the user; never executed). Default: automation. */
-  kind: 'automation' | 'alarm';
+  kind: 'automation' | 'alarm' | 'task';
   next_run: string | null;
   last_run: string | null;
   last_result: string | null;

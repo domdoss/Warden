@@ -9,7 +9,7 @@
 import fs from 'fs';
 import path from 'path';
 import { spawn } from 'child_process';
-import { getWorkTasks, updateWorkTask, getProject, getActivePlan, setActivePlan, updateProject, getTaskById, deleteTask, getRouterState, type WorkTask } from './db.js';
+import { getWorkTasks, updateWorkTask, getProject, getActivePlan, setActivePlan, updateProject, getTaskById, deleteTask, getRouterState, setRouterState, type WorkTask } from './db.js';
 import { OLLAMA_URL, WORKSPACE_ROOT } from './config.js';
 import { runDeepResearch } from './deep-research.js';
 import { OWNER_JID, type ScheduledTask } from './types.js';
@@ -1176,11 +1176,56 @@ function parseArmTime(text: string): { iso: string | null; note: string } {
 /** Chat commands while away: enable/arm the loop ("run the task loop",
  *  "finish my tasks", "finish them tonight", "at 9pm") and disable it
  *  ("stop the loop mode"). Deterministic — does not rely on the seat model. */
+// ── Task mode (planning phase) chat commands ────────────────────────────────
+// Task mode = the planning phase: the seat runs on Vulkan to author the goal
+// + tasks; it flips off automatically once the plan exists. Execution is a
+// separate, explicit action (handleTaskLoopChatCommand / START button).
+const TASK_MODE_ON_RE = /\b(?:enter|start|turn\s+on|enable|switch\s+(?:in)?to|go\s+(?:in)?to|begin)\s+(?:task|plan)\s+mode\b|\b(?:task|plan)\s+mode\s*(?:on|go|start|begin)\b/i;
+const TASK_MODE_OFF_RE = /\b(?:exit|leave|stop|end|turn\s+off|disable|cancel)\s+(?:task|plan)\s+mode\b|\b(?:task|plan)\s+mode\s*(?:off|stop|end)\b/i;
+
+/** Deterministic chat hook for task mode (planning phase). Returns true when
+ *  the text was a task-mode command. */
+export function handleTaskModeChatCommand(text: string): boolean {
+  const t = cleanText(text).trim();
+  if (!t) return false;
+  const cur = getRouterState('task:mode') === '1';
+  if (TASK_MODE_OFF_RE.test(t)) {
+    if (cur) {
+      setRouterState('task:mode', '0');
+      if (deps) deps.notify('TASK MODE off — back to Atlas.', 'task-loop');
+    }
+    return true;
+  }
+  if (TASK_MODE_ON_RE.test(t)) {
+    if (!cur) {
+      setRouterState('task:mode', '1');
+      if (deps) deps.notify('TASK MODE on — Vulkan is planning.', 'task-loop');
+    }
+    return true;
+  }
+  return false;
+}
+
 export function handleTaskLoopChatCommand(text: string): boolean {
   const t = cleanText(text).trim();
   if (!t) return false;
   const cfg = readLoopConfig();
   const st = readTaskLoopState();
+
+  // Pending "start it?" confirmation after task mode completes: a bare
+  // yes/go/start starts the loop (the owner was just asked). Anything else
+  // clears the pending flag and falls through to the normal commands.
+  if (getRouterState('task:start_pending') === '1') {
+    const confirm = /^\s*(?:yes+|yeah+|yep|yup|sure|ok(?:ay)?|start|go|run|do\s+it|go\s+ahead|please\s+start|start\s+it)\b/i.test(t);
+    setRouterState('task:start_pending', '0');
+    if (confirm) {
+      const nextCfg: GoalHeartbeatConfig = { ...cfg, enabled: true, armedAt: null };
+      writeLoopConfig(nextCfg);
+      syncTaskLoopTask(nextCfg);
+      if (deps) deps.notify('TASK LOOP ▶ enabled — starting now.', 'task-loop');
+      return true;
+    }
+  }
 
   const isStop = LOOP_DISABLE_RE.test(t) || LOOP_OFF_RE.test(t);
   if (isStop) {
@@ -1204,6 +1249,7 @@ export function handleTaskLoopChatCommand(text: string): boolean {
   const isStart = LOOP_START_RE.test(t) || LOOP_GO_RE.test(t) || FINISH_TASKS_RE.test(t) || FINISH_THEM_RE.test(t);
   if (!isStart) return false;
 
+  setRouterState('task:start_pending', '0');
   const nextCfg: GoalHeartbeatConfig = { ...cfg, enabled: true, armedAt: null };
   writeLoopConfig(nextCfg);
   syncTaskLoopTask(nextCfg);

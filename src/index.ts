@@ -18,7 +18,7 @@ import {
   getRegisteredChannelNames,
 } from './channels/registry.js';
 import { runAgent, killCurrentAgent, cancelCurrentTurn, CallbackMap, runSubAgentBackground, runSubAgentSync, killSyncAgents, setActivityPublisher, setStreamPublisher, isForegroundTurnActive, getLiveJobs } from './agent-spawn.js';
-import { setTaskLoopDeps, handleTaskLoopUserReply, handleTaskLoopChatCommand, syncTaskLoopTask, stopTaskLoop, getTaskLoopStatus } from './task-loop.js';
+import { setTaskLoopDeps, handleTaskLoopUserReply, handleTaskLoopChatCommand, handleTaskModeChatCommand, syncTaskLoopTask, stopTaskLoop, getTaskLoopStatus } from './task-loop.js';
 import { setDeepResearchDeps, handleDeepResearchChatCommand } from './deep-research.js';
 import { readGoalHeartbeatConfig, writeGoalHeartbeatConfig } from './goal-heartbeat.js';
 import { normalizeTaskStatus, verifyTaskCompletion } from './work-task-gate.js';
@@ -761,7 +761,7 @@ export function buildAgentCallbacks(): CallbackMap {
         const contextMode = args?.context_mode === 'group' || args?.context_mode === 'isolated'
           ? args.context_mode
           : 'isolated';
-        const kind = args?.kind === 'alarm' || args?.kind === 'automation'
+        const kind = args?.kind === 'alarm' || args?.kind === 'automation' || args?.kind === 'task'
           ? args.kind
           : 'automation';
         const taskId = `task-cb-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -842,7 +842,7 @@ export function buildAgentCallbacks(): CallbackMap {
         if (args?.prompt) updates.prompt = args.prompt;
         if (args?.schedule_type) updates.schedule_type = args.schedule_type;
         if (args?.schedule_value) updates.schedule_value = args.schedule_value;
-        if (args?.kind === 'alarm' || args?.kind === 'automation') updates.kind = args.kind;
+        if (args?.kind === 'alarm' || args?.kind === 'automation' || args?.kind === 'task') updates.kind = args.kind;
         updateTask(id, updates);
 
         // If the schedule changed, recompute next_run so the task actually
@@ -3321,6 +3321,11 @@ async function processOwnerMessages(): Promise<void> {
       try { handleDeepResearchChatCommand(humanText); } catch (err) {
         logger.warn({ err }, 'deep-research chat hook failed');
       }
+      // Task mode chat hook: "task mode on" / "enter task mode" (and off) —
+      // flips the planning phase (Vulkan) for the next/this turn.
+      try { handleTaskModeChatCommand(humanText); } catch (err) {
+        logger.warn({ err }, 'task mode chat hook failed');
+      }
     }
   } catch (err) {
     logger.warn({ err }, 'task-loop user reply handling failed');
@@ -3438,10 +3443,11 @@ async function processOwnerMessages(): Promise<void> {
     return parts.length ? parts.join('\n\n') : undefined;
   })();
 
-  // Plan mode is automated: Vulkan authors the plan (goal + step breakdown),
-  // Atlas executes the steps. The seat runs on Vulkan in plan mode; execution
-  // workers run on Atlas (task-loop.ts). No manual model toggle.
-  const planModeOn = !!getTaskLoopStatus().enabled;
+  // Task mode = the planning phase of the task loop. On: the seat runs on
+  // Vulkan to author the goal + tasks. As soon as the plan exists (goal +
+  // tasks) it flips off and the seat is back on Atlas. Execution only starts
+  // on an explicit owner command (chat or START) — never on its own.
+  const planModeOn = getRouterState('task:mode') === '1';
   const seatModelRaw = planModeOn
     ? (getRouterState('vulkan:model') || getRouterState('atlas:model') || '')
     : (getRouterState('atlas:model') || '');
@@ -3552,6 +3558,22 @@ async function processOwnerMessages(): Promise<void> {
   }
   agentProcessing = false;
   setRouterState('agent:processing', 'false');
+  // Task mode (planning phase) ends as soon as the plan exists: an active
+  // project with a goal (loop_prompt/description) and at least one task.
+  // Vulkan unloads on the next turn; execution is NOT started here.
+  if (planModeOn) {
+    try {
+      const active = getActivePlan();
+      const goal = (active?.loop_prompt || active?.description || '').trim();
+      const tasks = active ? getWorkTasks().filter((t) => t.project_id === active.id) : [];
+      if (active && goal && tasks.length > 0) {
+        setRouterState('task:mode', '0');
+        setRouterState('task:start_pending', '1');
+        logger.info({ projectId: active.id, tasks: tasks.length }, 'task mode complete — plan authored; back to Atlas');
+        await deliverReply('Task mode complete — plan authored. Want me to start it? (yes / hit START)');
+      }
+    } catch { /* non-fatal */ }
+  }
   if (output.userStopped) {
     if (!lastCancelWasUserStop) {
       // A programmatic cancel (lock / harness) must not requeue its prompt into

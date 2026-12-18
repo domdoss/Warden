@@ -137,7 +137,7 @@ registry.register({
             schedule_type: { type: 'string', enum: ['cron', 'interval', 'once'], description: 'schedule/update: cron=recurring at set times, interval=every N milliseconds, once=single run at a specific time or after a delay' },
             schedule_value: { type: 'string', description: 'schedule/update: cron: five fields in order — minute hour day-of-month month day-of-week, "*" = any ("30 10 * * *" = 10:30 AM daily) | interval: milliseconds like "300000" (5 min) | once: either an ISO-8601 DURATION like "PT2M" (in 2 minutes), "PT1H30M", "P1D" — the host adds this to now, so prefer this for any "in …"/"N from now" request and do NOT compute a timestamp yourself — OR an ABSOLUTE local timestamp like "2026-05-27T09:25:00" (no "Z"/timezone suffix) for a named clock time. NEVER pass natural language such as "in 5 minutes" or "tomorrow".' },
             context_mode: { type: 'string', enum: ['group', 'isolated'], description: 'schedule: whether the fired turn sees the conversation history' },
-            kind: { type: 'string', enum: ['automation', 'alarm'], description: 'schedule/update: automation=runs the task as an agent and does the work (default); alarm=posts the prompt to the user as a notification only, nothing executes' },
+            kind: { type: 'string', enum: ['automation', 'alarm', 'task'], description: 'schedule/update: automation=runs the task as an agent and does the work (default); alarm=posts the prompt to the user as a notification only, nothing executes; task=runs an existing work task on schedule (prompt = the work task id) — e.g. every night' },
         },
         required: ['action'],
     },

@@ -10,11 +10,13 @@
  */
 export function buildTaskModePrompt(): string {
     return `<task_mode>
-Warden is in PLAN MODE — the task-loop control mode. This dedicated prompt
-overrides normal chat/background routing for this turn.
+Warden is in TASK MODE — the planning phase of the task loop. This dedicated
+prompt overrides normal chat/background routing for this turn.
 
-Plan mode is automated: YOU (Vulkan) author the plan — goal + ordered step
-breakdown — and Atlas executes the steps. No manual model toggle.
+Task mode is where the plan is authored: YOU (Vulkan) write the goal + ordered
+step breakdown; Atlas later executes the steps. Once the goal + tasks exist,
+task mode ends and the seat returns to Atlas. Execution only starts when the
+owner says so in chat or hits START — never start it yourself.
 
 WORKFLOW for any request to add, plan, change, queue, prioritize, remove, or
 inspect loop work:

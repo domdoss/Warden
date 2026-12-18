@@ -1009,8 +1009,8 @@ async function handleMessages(
       // Hide legacy AWARENESS trigger rows (pre-2026-09-15 eyes detector) —
       // internal events, not user-facing chat.
       .filter((m: any) => !(m.content || '').startsWith('AWARENESS'));
-    const planMode = !!getTaskLoopStatus().enabled;
-    return json(res, { messages, jid, planMode, planReady: null });
+    const planMode = getRouterState('task:mode') === '1';
+    return json(res, { messages, jid, planMode, taskMode: planMode, planReady: null });
   }
 
   if (req.method === 'POST') {
@@ -2722,7 +2722,7 @@ async function handleExternalApi(
       schedule_type: body.schedule_type as 'cron' | 'interval' | 'once',
       schedule_value: body.schedule_value,
       context_mode: body.context_mode || 'isolated',
-      kind: body.kind === 'alarm' ? 'alarm' : 'automation',
+      kind: body.kind === 'alarm' ? 'alarm' : (body.kind === 'task' ? 'task' : 'automation'),
       next_run: nextRun,
       status: 'active',
       created_at: new Date().toISOString(),
@@ -2886,7 +2886,7 @@ async function handleTasksCrud(
       schedule_type: scheduleType,
       schedule_value: body.schedule_value,
       context_mode: body.context_mode || 'isolated',
-      kind: body.kind === 'alarm' || body.kind === 'automation' ? body.kind : 'automation',
+      kind: body.kind === 'alarm' || body.kind === 'automation' || body.kind === 'task' ? body.kind : 'automation',
       next_run: nextRun,
       status: 'active',
       created_at: new Date().toISOString(),
@@ -2904,7 +2904,7 @@ async function handleTasksCrud(
     if (body.status && ['active', 'paused'].includes(body.status)) {
       updates.status = body.status;
     }
-    if (body.kind === 'alarm' || body.kind === 'automation') {
+    if (body.kind === 'alarm' || body.kind === 'automation' || body.kind === 'task') {
       updates.kind = body.kind;
     }
     if (typeof body.schedule_value === 'string' && body.schedule_value.trim()) {
@@ -5745,49 +5745,34 @@ export function startStatusServer(d: StatusDeps): void {
       // Task loop control — the same config as goal-heartbeat plus the resolved
       // loop state. Warden calls this from chat ("finish the tasks tonight") with
       // { enabled:true, armedAt:"<ISO>" } or { enabled:true, intervalMinutes:5 }.
-      // Plan mode is automated: Vulkan authors the plan (goal + step breakdown),
-      // Atlas executes the steps. GET state; POST {enabled}|{toggle}. No manual
-      // model toggle (any legacy {model} field is ignored).
+      // Task mode — the PLANNING phase of the task loop. On: the seat runs on
+      // Vulkan to author the goal + tasks. It flips off automatically once the
+      // plan exists (Vulkan unloads, Atlas returns). Starting EXECUTION is NOT
+      // done here: the task loop only runs when the owner says so in chat or
+      // hits START (/api/task-loop). GET state; POST {enabled}|{toggle}.
+      const taskModeNow = () => getRouterState('task:mode') === '1';
       const planModelNow = () => 'vulkan';    // planning model (automated)
       const planExecModelNow = () => 'atlas'; // execution model (automated)
-      if (pathname === '/api/plan-mode' && req.method === 'GET') {
-        return json(res, { ok: true, enabled: !!getTaskLoopStatus().enabled, model: planModelNow(), execModel: planExecModelNow(), automated: true });
+      if ((pathname === '/api/task-mode' || pathname === '/api/plan-mode') && req.method === 'GET') {
+        return json(res, { ok: true, enabled: taskModeNow(), taskMode: taskModeNow(), model: planModelNow(), execModel: planExecModelNow(), automated: true });
       }
-      if (pathname === '/api/plan-mode' && (req.method === 'POST' || req.method === 'PUT')) {
-        const body = parseJson(await parseBody(req)) as { enabled?: boolean; toggle?: boolean; model?: string };
-        const cur = !!getTaskLoopStatus().enabled;
+      if ((pathname === '/api/task-mode' || pathname === '/api/plan-mode') && (req.method === 'POST' || req.method === 'PUT')) {
+        const body = parseJson(await parseBody(req)) as { enabled?: boolean; toggle?: boolean };
+        const cur = taskModeNow();
         const want = body.enabled !== undefined ? !!body.enabled : (body.toggle === true ? !cur : cur);
-        if (want !== cur) {
-          if (want) {
-            const active = getActivePlan();
-            if (!active) return error(res, 'no active plan — load/switch a plan first', 400);
-            updateProjectDb(active.id, { loop_enabled: 1 });
-            syncTaskLoopTask();
-          } else {
-            stopTaskLoop('plan mode off');
-          }
-        }
-        const enabled = !!getTaskLoopStatus().enabled;
-        return json(res, { ok: true, enabled, planMode: enabled, model: planModelNow(), execModel: planExecModelNow(), automated: true });
+        if (want !== cur) setRouterState('task:mode', want ? '1' : '0');
+        const enabled = taskModeNow();
+        return json(res, { ok: true, enabled, planMode: enabled, taskMode: enabled, model: planModelNow(), execModel: planExecModelNow(), automated: true });
       }
-      // Dashboard plan-pill compatibility: POST /api/chat/plan {planMode} uses
-      // the same toggle (the old handler was never wired).
+      // Dashboard / chat pill compatibility: POST /api/chat/plan {planMode} uses
+      // the same task-mode toggle.
       if (pathname === '/api/chat/plan' && req.method === 'POST') {
         const body = parseJson(await parseBody(req)) as { planMode?: boolean };
-        const cur = !!getTaskLoopStatus().enabled;
+        const cur = taskModeNow();
         const want = body.planMode !== undefined ? !!body.planMode : !cur;
-        if (want !== cur) {
-          if (want) {
-            const active = getActivePlan();
-            if (!active) return error(res, 'no active plan — load/switch a plan first', 400);
-            updateProjectDb(active.id, { loop_enabled: 1 });
-            syncTaskLoopTask();
-          } else {
-            stopTaskLoop('plan mode off');
-          }
-        }
-        const enabled = !!getTaskLoopStatus().enabled;
-        return json(res, { ok: true, planMode: enabled, enabled, model: planModelNow(), execModel: planExecModelNow(), automated: true });
+        if (want !== cur) setRouterState('task:mode', want ? '1' : '0');
+        const enabled = taskModeNow();
+        return json(res, { ok: true, planMode: enabled, enabled, taskMode: enabled, model: planModelNow(), execModel: planExecModelNow(), automated: true });
       }
       // Deep-research mode — parallel to plan mode (standalone door). GET state;
       // POST {enabled, query} or {query} starts a run; {enabled:false} clears a
