@@ -63,8 +63,17 @@ registry.register({
         required: ['kind', 'action'],
     },
     handler: async (args, context) => {
-        const kind = String(args.kind || '');
+        let kind = String(args.kind || '');
         const action = String(args.action || '');
+        // Defensive default: models (Taskmaster especially) sometimes omit
+        // kind on task calls. Infer task from the task-only fields/actions.
+        if (!kind) {
+            const looksTask = action === 'move'
+                || (['create', 'update', 'delete'].includes(action) && !args.name
+                    && (args.title || args.description || args.definition_of_done
+                        || args.task_status || args.parent_id || args.test_command || args.id));
+            if (looksTask) kind = 'task';
+        }
 
         if (kind === 'project') {
             if (action === 'create') {
