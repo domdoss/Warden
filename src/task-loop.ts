@@ -1206,9 +1206,21 @@ export function handleTaskModeChatCommand(text: string): boolean {
   return false;
 }
 
+let confirmStartFired = false;
+
+/** True when the last handleTaskLoopChatCommand call started the loop from a
+ *  bare yes/go/start confirmation — the caller should skip the seat turn so
+ *  the result is identical to hitting START (no chat reply). */
+export function consumeTaskLoopAutoStart(): boolean {
+  const v = confirmStartFired;
+  confirmStartFired = false;
+  return v;
+}
+
 export function handleTaskLoopChatCommand(text: string): boolean {
   const t = cleanText(text).trim();
   if (!t) return false;
+  confirmStartFired = false;
   const cfg = readLoopConfig();
   const st = readTaskLoopState();
 
@@ -1222,6 +1234,7 @@ export function handleTaskLoopChatCommand(text: string): boolean {
       const nextCfg: GoalHeartbeatConfig = { ...cfg, enabled: true, armedAt: null };
       writeLoopConfig(nextCfg);
       syncTaskLoopTask(nextCfg);
+      confirmStartFired = true;
       if (deps) deps.notify('TASK LOOP ▶ enabled — starting now.', 'task-loop');
       return true;
     }

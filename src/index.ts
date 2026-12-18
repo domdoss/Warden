@@ -18,7 +18,7 @@ import {
   getRegisteredChannelNames,
 } from './channels/registry.js';
 import { runAgent, killCurrentAgent, cancelCurrentTurn, CallbackMap, runSubAgentBackground, runSubAgentSync, killSyncAgents, setActivityPublisher, setStreamPublisher, isForegroundTurnActive, getLiveJobs } from './agent-spawn.js';
-import { setTaskLoopDeps, handleTaskLoopUserReply, handleTaskLoopChatCommand, handleTaskModeChatCommand, syncTaskLoopTask, stopTaskLoop, getTaskLoopStatus } from './task-loop.js';
+import { setTaskLoopDeps, handleTaskLoopUserReply, handleTaskLoopChatCommand, handleTaskModeChatCommand, consumeTaskLoopAutoStart, syncTaskLoopTask, stopTaskLoop, getTaskLoopStatus } from './task-loop.js';
 import { setDeepResearchDeps, handleDeepResearchChatCommand } from './deep-research.js';
 import { readGoalHeartbeatConfig, writeGoalHeartbeatConfig } from './goal-heartbeat.js';
 import { normalizeTaskStatus, verifyTaskCompletion } from './work-task-gate.js';
@@ -3325,6 +3325,14 @@ async function processOwnerMessages(): Promise<void> {
       // flips the planning phase (Vulkan) for the next/this turn.
       try { handleTaskModeChatCommand(humanText); } catch (err) {
         logger.warn({ err }, 'task mode chat hook failed');
+      }
+      // A bare confirmation ("yes"/"start") after the task-mode prompt starts
+      // the loop exactly like the START button: no seat turn, no chat reply.
+      if (consumeTaskLoopAutoStart()) {
+        lastAgentTimestamp = pending[pending.length - 1]!.timestamp;
+        saveState();
+        logger.info({ messageCount: pending.length }, 'task loop confirmed via chat — started (no seat turn)');
+        return;
       }
     }
   } catch (err) {
