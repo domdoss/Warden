@@ -1219,7 +1219,7 @@ export function handleTaskModeChatCommand(text: string): boolean {
       setRouterState('task:last_plan_sig', '');
       setRouterState('task:discuss_start', new Date().toISOString());
       setRouterState('task:briefing', '');
-      if (deps) deps.notify('TASK MODE on — what task do you want to create or modify?', 'task-loop');
+      if (deps) deps.notify('TASK MODE on', 'task-loop');
     }
     return true;
   }
