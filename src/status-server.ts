@@ -2785,6 +2785,24 @@ async function handleExternalApi(
   return error(res, 'not found', 404);
 }
 function handleHealth(res: http.ServerResponse): void {
+  // Gateway busy gate: while Taskmaster or the task loop is running locally,
+  // tell the gateway this box is busy (503 + Retry-After) so it fails over or
+  // shows the node as temporarily Busy instead of routing work here.
+  const taskModeOn = getRouterState('task:mode') === '1';
+  let loopBusy = false;
+  try {
+    const ls: any = getTaskLoopStatus();
+    loopBusy = !!ls?.enabled && (!!ls?.inProgress || ls?.taskStatus === 'active'
+      || ['planning', 'executing', 'testing'].includes(String(ls?.phase || '')));
+  } catch { /* ignore */ }
+  if (taskModeOn || loopBusy) {
+    res.writeHead(503, {
+      'Content-Type': 'application/json',
+      'Retry-After': '1200',
+    });
+    res.end(JSON.stringify({ error: 'busy', retry_after: 1200 }));
+    return;
+  }
   const mem = process.memoryUsage();
   json(res, {
     status: 'ok',
