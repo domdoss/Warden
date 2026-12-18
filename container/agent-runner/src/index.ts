@@ -7270,7 +7270,7 @@ Your ONLY job is to remake THREE things for that target project from the briefin
 
 Use ONLY the project tool:
 - project {kind:"project", action:"update", project_id:"<target id>", goal:"<the TASK LOOP PROMPT — stored as loop_prompt>", description:"<the TASK LOOP GOAL>"}
-- project {kind:"task", action:"create"|"update"|"delete"|"move", project_id:"<target id>", ...} for tasks — each with title, description, position, priority, parent_id, depends_on, test_command, definition_of_done (REQUIRED).
+- project {kind:"task", action:"create", project_id:"<target id>", title:"...", description:"...", position:1, priority:"high", definition_of_done:["<criterion> — <proof>"]} for EACH task — every call MUST include kind:"task"; use action:"update"|"delete"|"move" with id:"<task id>" to change existing tasks.
 
 Rules:
 - The target project already exists and is authoritative: ignore any other project id or name mentioned in the briefing. Never create, list, switch or delete projects.
