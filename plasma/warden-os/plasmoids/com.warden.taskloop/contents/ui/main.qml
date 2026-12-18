@@ -35,6 +35,10 @@ PlasmoidItem {
     Plasmoid.backgroundHints: PlasmaCore.Types.NoBackground
     implicitWidth: 300
     implicitHeight: 44
+    // The cheatsheet collapses automatically when the widget is dragged short
+    // (or sits at its default height) and appears when dragged taller.
+    readonly property int pillHeight: 54
+    readonly property real cheatsheetThreshold: 96
 
     Timer { id: flashTimer; interval: 1800; onTriggered: root.flash = "" }
     Timer { id: pollTimer; interval: 2000; running: true; repeat: true; triggeredOnStart: true; onTriggered: root.refresh() }
@@ -190,13 +194,115 @@ PlasmoidItem {
     }
 
     fullRepresentation: Item {
+        id: fullRoot
         implicitWidth: 300
         implicitHeight: 44
         Layout.minimumWidth: 220
         Layout.minimumHeight: 36
         Layout.preferredWidth: 300
         Layout.preferredHeight: 54
-        Pill { anchors.fill: parent }
+
+        readonly property bool showCheatsheet: height >= root.cheatsheetThreshold
+
+        ColumnLayout {
+            anchors.fill: parent
+            spacing: fullRoot.showCheatsheet ? 6 : 0
+
+            Pill {
+                Layout.fillWidth: true
+                Layout.fillHeight: !fullRoot.showCheatsheet
+                Layout.preferredHeight: root.pillHeight
+                Layout.minimumHeight: fullRoot.showCheatsheet ? root.pillHeight : 32
+            }
+
+            // Task-mode / task-loop command cheatsheet: auto-collapsed when the
+            // widget is short, revealed when dragged taller.
+            Rectangle {
+                id: cheatsheet
+                visible: fullRoot.showCheatsheet
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.minimumHeight: 0
+                radius: 8
+                color: root.bg
+                border.width: 1
+                border.color: root.border
+                clip: true
+
+                Flickable {
+                    id: sheetFlick
+                    anchors.fill: parent
+                    anchors.margins: 8
+                    contentWidth: width
+                    contentHeight: sheetCol.implicitHeight
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+
+                    ColumnLayout {
+                        id: sheetCol
+                        width: sheetFlick.width
+                        spacing: 2
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 6
+                            Text {
+                                text: "TASK MODE COMMANDS"
+                                color: root.red
+                                font.family: "monospace"
+                                font.pixelSize: 10
+                                font.bold: true
+                                font.letterSpacing: 1
+                            }
+                            Item { Layout.fillWidth: true }
+                            Text {
+                                text: "drag taller ↑ · shorter ↓"
+                                color: root.dim
+                                font.family: "monospace"
+                                font.pixelSize: 9
+                            }
+                        }
+
+                        Rectangle {
+                            Layout.fillWidth: true
+                            implicitHeight: 1
+                            color: root.border
+                        }
+
+                        Repeater {
+                            model: [
+                                { cmd: "enter task mode", what: "→ briefing · Atlas proposes the plan" },
+                                { cmd: "yes / send it", what: "→ approve briefing · Taskmaster plans" },
+                                { cmd: "yes / start", what: "→ start the task loop" },
+                                { cmd: "stop task mode", what: "→ leave task mode" },
+                                { cmd: "stop the loop", what: "→ stop execution" }
+                            ]
+                            delegate: RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+                                Text {
+                                    text: modelData.cmd
+                                    color: root.text
+                                    font.family: "monospace"
+                                    font.pixelSize: 10
+                                    font.bold: true
+                                    Layout.preferredWidth: 112
+                                    elide: Text.ElideRight
+                                }
+                                Text {
+                                    text: modelData.what
+                                    color: root.dim
+                                    font.family: "monospace"
+                                    font.pixelSize: 10
+                                    Layout.fillWidth: true
+                                    elide: Text.ElideRight
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     compactRepresentation: MouseArea {
