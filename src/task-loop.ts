@@ -691,6 +691,17 @@ function researchDoneContent(t: WorkTask, reportPath: string): string {
   return `Deep research complete — report written to ${reportPath}.\nDONE_EVIDENCE: ${JSON.stringify(ev)}`;
 }
 
+/** End task mode (the planning session): called when the loop completes,
+ *  fails, or is stopped by the owner. */
+function endTaskMode(): void {
+  try {
+    setRouterState('task:mode', '0');
+    setRouterState('task:phase', '');
+    setRouterState('task:start_pending', '0');
+    setRouterState('task:last_plan_sig', '');
+  } catch { /* best effort */ }
+}
+
 export async function runTaskLoopStep(): Promise<void> {
   if (!deps) return;
   const state0 = readTaskLoopState();
@@ -728,6 +739,7 @@ export async function runTaskLoopStep(): Promise<void> {
         if (pv.fatal.length) {
           if (deps) deps.notify(`TASK LOOP ⚠ plan invalid — not starting:\n- ${pv.fatal.join('\n- ')}`, 'task-loop');
           writeLoopConfig({ ...cfg, enabled: false, armedAt: null });
+  endTaskMode();
           state.busy = false;
           writeTaskLoopState(state);
           return;
@@ -791,6 +803,7 @@ export async function runTaskLoopStep(): Promise<void> {
           );
         }
         writeLoopConfig({ ...cfg, enabled: false, armedAt: null });
+  endTaskMode();
         // Unload the finished plan from the chamber so a later bare start cannot
         // re-fire the completed plan; it must be explicitly loaded again.
         if (projectId) updateProject(projectId, { active: 0, loop_enabled: 0, loop_armed_at: null });
@@ -842,6 +855,7 @@ export async function runTaskLoopStep(): Promise<void> {
           );
         }
         writeLoopConfig({ ...cfg, enabled: false, armedAt: null });
+  endTaskMode();
         state.phase = 'idle';
         state.currentTaskId = null;
         state.jobId = null;
@@ -893,6 +907,7 @@ export async function runTaskLoopStep(): Promise<void> {
           );
         }
         writeLoopConfig({ ...cfg, enabled: false, armedAt: null });
+  endTaskMode();
         state.phase = 'idle';
         state.currentTaskId = null;
         state.jobId = null;
@@ -1191,7 +1206,7 @@ export function handleTaskModeChatCommand(text: string): boolean {
   const cur = getRouterState('task:mode') === '1';
   if (TASK_MODE_OFF_RE.test(t)) {
     if (cur) {
-      setRouterState('task:mode', '0');
+      endTaskMode();
       if (deps) deps.notify('TASK MODE off — back to Atlas.', 'task-loop');
     }
     return true;
@@ -1199,7 +1214,10 @@ export function handleTaskModeChatCommand(text: string): boolean {
   if (TASK_MODE_ON_RE.test(t)) {
     if (!cur) {
       setRouterState('task:mode', '1');
-      if (deps) deps.notify('TASK MODE on — Vulkan is planning.', 'task-loop');
+      setRouterState('task:phase', 'planning');
+      setRouterState('task:start_pending', '0');
+      setRouterState('task:last_plan_sig', '');
+      if (deps) deps.notify('TASK MODE on — planning.', 'task-loop');
     }
     return true;
   }
@@ -1234,6 +1252,7 @@ export function handleTaskLoopChatCommand(text: string): boolean {
       const nextCfg: GoalHeartbeatConfig = { ...cfg, enabled: true, armedAt: null };
       writeLoopConfig(nextCfg);
       syncTaskLoopTask(nextCfg);
+      if (getRouterState('task:mode') === '1') setRouterState('task:phase', 'executing');
       confirmStartFired = true;
       if (deps) deps.notify('TASK LOOP ▶ enabled — starting now.', 'task-loop');
       return true;
@@ -1263,6 +1282,7 @@ export function handleTaskLoopChatCommand(text: string): boolean {
   if (!isStart) return false;
 
   setRouterState('task:start_pending', '0');
+  if (getRouterState('task:mode') === '1') setRouterState('task:phase', 'executing');
   const nextCfg: GoalHeartbeatConfig = { ...cfg, enabled: true, armedAt: null };
   writeLoopConfig(nextCfg);
   syncTaskLoopTask(nextCfg);
@@ -1314,6 +1334,7 @@ export function syncTaskLoopTask(cfgIn?: GoalHeartbeatConfig): void {
 export function stopTaskLoop(reason: string): void {
   const cfg = readLoopConfig();
   writeLoopConfig({ ...cfg, enabled: false, armedAt: null });
+  endTaskMode();
   cancelLoopTick();
   // Kill the in-flight worker child so STOP actually stops immediately.
   try { deps?.killWorker?.(); } catch { /* best effort */ }

@@ -3456,8 +3456,9 @@ async function processOwnerMessages(): Promise<void> {
   // tasks) it flips off and the seat is back on Atlas. Execution only starts
   // on an explicit owner command (chat or START) — never on its own.
   const planModeOn = getRouterState('task:mode') === '1';
-  const seatModelRaw = planModeOn
-    ? (getRouterState('vulkan:model') || getRouterState('atlas:model') || '')
+  const taskPhase = getRouterState('task:phase') || '';
+  const seatModelRaw = taskPhase === 'planning'
+    ? (getRouterState('taskmaster:model') || getRouterState('vulkan:model') || getRouterState('atlas:model') || '')
     : (getRouterState('atlas:model') || '');
 
   const input: AgentInput = {
@@ -3547,7 +3548,7 @@ async function processOwnerMessages(): Promise<void> {
     showThinking: getRouterState('thinking')
       || getRouterState('local:thinking')
       || 'true',
-    planMode: planModeOn,
+    planMode: taskPhase === 'planning',
     verbose: true,
   };
 
@@ -3566,19 +3567,23 @@ async function processOwnerMessages(): Promise<void> {
   }
   agentProcessing = false;
   setRouterState('agent:processing', 'false');
-  // Task mode (planning phase) ends as soon as the plan exists: an active
-  // project with a goal (loop_prompt/description) and at least one task.
-  // Vulkan unloads on the next turn; execution is NOT started here.
-  if (planModeOn) {
+  // Task mode stays ON through planning until the loop completes/fails/stops.
+  // Once the plan exists (active project with a goal + tasks) — and the plan
+  // actually changed since the last ask — ask whether to start. The planning
+  // seat stays loaded until the owner answers; "no" just continues the chat.
+  if (taskPhase === 'planning') {
     try {
       const active = getActivePlan();
       const goal = (active?.loop_prompt || active?.description || '').trim();
       const tasks = active ? getWorkTasks().filter((t) => t.project_id === active.id) : [];
-      if (active && goal && tasks.length > 0) {
-        setRouterState('task:mode', '0');
+      const sig = active && goal && tasks.length > 0
+        ? `${active.id}|${goal}|${tasks.map((t) => `${t.id}:${t.status}:${t.title}`).join('|')}`
+        : '';
+      if (sig && sig !== (getRouterState('task:last_plan_sig') || '')) {
+        setRouterState('task:last_plan_sig', sig);
         setRouterState('task:start_pending', '1');
-        logger.info({ projectId: active.id, tasks: tasks.length }, 'task mode complete — plan authored; back to Atlas');
-        await deliverReply('Task mode complete — plan authored. Want me to start it? (yes / hit START)');
+        logger.info({ projectId: active!.id, tasks: tasks.length }, 'task mode: plan authored — asking to start');
+        await deliverReply('Plan authored. Want me to start it? (yes / hit START)');
       }
     } catch { /* non-fatal */ }
   }
@@ -4528,6 +4533,9 @@ function seedPerAgentModelSettings(): void {
   // Existing keys that previously fell back to the seat at runtime — seed
   // them too so that runtime fallback can be removed without breaking agents.
   seed('vulkan:model', atlas);
+  // Taskmaster — the task-mode planning seat (flash @ 16K by default).
+  seed('taskmaster:model', 'qwen3.8-flash-next-unsloth-ud-q4_k_xl');
+  seed('local:taskmaster_ctx', '16384');
   // Mercury runs a small LOCAL model by default (granite4.2:3b — the structured
   // JSON contract was shaped around Granite), not the seat, so a background
   // compaction never fights the chat seat for VRAM. Mode summary = compaction
@@ -4562,6 +4570,7 @@ export function syncAgentCtxEnv(): void {
     getRouterState('local:iris_ctx') || getRouterState('local:subagent_ctx') || '';
   process.env.ARTEMIS_NUM_CTX = getRouterState('local:artemis_ctx') || '';
   process.env.VULKAN_NUM_CTX = getRouterState('local:vulkan_ctx') || '';
+  process.env.TASKMASTER_NUM_CTX = getRouterState('local:taskmaster_ctx') || '';
   // Mercury has its own ctx row in Settings. Until a per-agent value is saved
   // it inherits the shared toolcall ctx so effective behavior is unchanged.
   process.env.MERCURY_NUM_CTX =
