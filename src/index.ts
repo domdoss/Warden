@@ -3297,9 +3297,10 @@ async function runTaskmasterPlanning(): Promise<void> {
       .map((t) => `- [${t.id}] (${t.status}) ${t.title}${t.test_command ? ` | test: ${t.test_command}` : ''}`)
       .join('\n');
 
+    const briefing = (getRouterState('task:briefing') || '').trim();
     const prompt = [
-      '# Discussion (owner ↔ Atlas)',
-      transcript || '(no discussion captured)',
+      briefing ? '# Briefing from Atlas (the agreed plan)' : '# Discussion (owner ↔ Atlas)',
+      briefing || transcript || '(no discussion captured)',
       '',
       '# Current project',
       active ? `Name: ${active.name}\nGoal (loop_prompt): ${goal}` : '(no active project)',
@@ -3311,7 +3312,7 @@ async function runTaskmasterPlanning(): Promise<void> {
     ].join('\n');
 
     const model = (getRouterState('taskmaster:model') || '').replace(/^local:/, '').trim();
-    logger.info({ model, transcriptChars: transcript.length, tasks: tasks.length }, 'task mode: running isolated Taskmaster planning');
+    logger.info({ model, briefingChars: briefing.length, transcriptChars: transcript.length, tasks: tasks.length }, 'task mode: running isolated Taskmaster planning');
     const r = await runSubAgentSync({
       agent: 'taskmaster',
       prompt,

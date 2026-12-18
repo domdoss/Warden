@@ -5768,6 +5768,7 @@ export function startStatusServer(d: StatusDeps): void {
         setRouterState('task:start_pending', '0');
         setRouterState('task:last_plan_sig', '');
         setRouterState('task:discuss_start', new Date().toISOString());
+        setRouterState('task:briefing', '');
       };
       const disableTaskMode = () => {
         setRouterState('task:mode', '0');
@@ -5778,10 +5779,16 @@ export function startStatusServer(d: StatusDeps): void {
       // what task to create/modify (or proposed and they confirmed).
       if ((pathname === '/api/task-mode/plan' || pathname === '/api/plan-mode/plan') && (req.method === 'POST' || req.method === 'PUT')) {
         if (getRouterState('task:mode') !== '1') return error(res, 'task mode is not on', 400);
+        let briefing = '';
+        try {
+          const body = parseJson(await parseBody(req)) as { briefing?: string };
+          briefing = String(body?.briefing || '').trim();
+        } catch { /* no body */ }
+        if (briefing) setRouterState('task:briefing', briefing);
         setRouterState('task:phase', 'planning');
         setRouterState('task:start_pending', '0');
         setRouterState('task:last_plan_sig', '');
-        return json(res, { ok: true, phase: 'planning', taskMode: true });
+        return json(res, { ok: true, phase: 'planning', taskMode: true, briefingChars: briefing.length });
       }
       if ((pathname === '/api/task-mode' || pathname === '/api/plan-mode') && req.method === 'GET') {
         return json(res, { ok: true, enabled: taskModeNow(), taskMode: taskModeNow(), phase: taskPhaseNow(), model: planModelNow(), execModel: planExecModelNow(), automated: true });
