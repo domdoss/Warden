@@ -5772,6 +5772,8 @@ export function startStatusServer(d: StatusDeps): void {
         setRouterState('task:project_id', '');
         setRouterState('task:briefing_pending', '0');
         setRouterState('task:handoff_confirmed', '0');
+        setRouterState('task:proposed_project_id', '');
+        setRouterState('task:proposed_project_name', '');
       };
       const disableTaskMode = () => {
         setRouterState('task:mode', '0');
@@ -5780,6 +5782,10 @@ export function startStatusServer(d: StatusDeps): void {
         setRouterState('task:project_id', '');
         setRouterState('task:briefing_pending', '0');
         setRouterState('task:handoff_confirmed', '0');
+        setRouterState('task:proposed_project_id', '');
+        setRouterState('task:proposed_project_name', '');
+        setRouterState('task:briefing', '');
+        setRouterState('task:briefing_start', '');
       };
       // Briefing PROPOSAL: Atlas stores the proposed plan + target project in
       // chat, WITHOUT starting Taskmaster. Taskmaster only starts from /plan
