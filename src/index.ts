@@ -4738,9 +4738,9 @@ function seedPerAgentModelSettings(): void {
   // Existing keys that previously fell back to the seat at runtime — seed
   // them too so that runtime fallback can be removed without breaking agents.
   seed('vulkan:model', atlas);
-  // Taskmaster — the task-mode planning seat (flash @ 16K by default).
+  // Taskmaster — the task-mode planning seat (flash @ 32K by default).
   seed('taskmaster:model', 'qwen3.8-flash-next-unsloth-ud-q4_k_xl');
-  seed('local:taskmaster_ctx', '16384');
+  seed('local:taskmaster_ctx', '32768');
   // Mercury runs a small LOCAL model by default (granite4.2:3b — the structured
   // JSON contract was shaped around Granite), not the seat, so a background
   // compaction never fights the chat seat for VRAM. Mode summary = compaction
