@@ -28,6 +28,8 @@ export const TOOLSETS: Record<string, ToolsetDef> = {
     // Projects/work-tasks (re-wired 2026-09-11): the 17 flat tools from the
     // 2026-09-09 collapse are ONE merged `project` tool (kind + action).
     projects:  { name: 'projects',  tools: ['project'], tier: 'public' },
+    // task_mode — enter/leave task mode (the planning phase of the task loop).
+    taskmode:  { name: 'taskmode',  tools: ['task_mode'], tier: 'public' },
     documents: { name: 'documents', tools: ['create_docx','generate_pdf','convert_file'], tier: 'public' },
     context:   { name: 'context',   tools: ['clear_context'], tier: 'public' },
     fabric:    { name: 'fabric',    tools: ['fabric_pattern'], tier: 'both' },
