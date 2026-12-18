@@ -1,0 +1,308 @@
+/**
+ * Definition-of-done checklist + completion evidence.
+ *
+ * Evidence discipline borrowed from the BC-AI ADR 0021 review process:
+ * every task must declare what would count as proof BEFORE it starts, item by
+ * item, with an honest "n/a: <reason>" where a proof does not apply. The task
+ * loop refuses to start tasks without a valid checklist, and only marks a task
+ * completed when the worker reports concrete evidence for every checklist item
+ * AND the host test gate (if any) passes.
+ *
+ * Stored on user_work_tasks as JSON arrays:
+ *   definition_of_done: [{"criterion":"...","proof":"test_command / file / observation / n/a: reason"}]
+ *   completion_evidence: [{"criterion":"...","evidence":"..."}]
+ */
+
+export interface DefinitionOfDoneItem {
+  criterion: string;
+  proof: string;
+}
+
+export interface CompletionEvidenceItem {
+  criterion: string;
+  evidence: string;
+}
+
+export interface DefinitionOfDoneParse {
+  ok: boolean;
+  items: DefinitionOfDoneItem[];
+  json: string;
+  error?: string;
+}
+
+const SEPARATORS = [' — ', ' – ', ' -- ', ' - ', ' :: ', ' | ', ' => '];
+
+function cleanLine(s: unknown): string {
+  return String(s ?? '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').trim();
+}
+
+function stripBullet(s: string): string {
+  return s
+    .replace(/^\s*(?:[-*•]\s*)?\[[ xX]?\]\s*/, '')
+    .replace(/^\s*(?:[-*•]|\d+[.)])\s+/, '')
+    .trim();
+}
+
+function checkProof(proof: string): string | null {
+  const p = cleanLine(proof);
+  if (!p) return 'missing proof';
+  const low = p.toLowerCase();
+  if (/^(?:n\/?a|na|none|not applicable|tbd|todo)\b/.test(low)) {
+    const rest = p.replace(/^(?:n\/?a|na|none|not applicable)\b/i, '').replace(/^[\s:;,.()\-–—]+/, '').trim();
+    if (rest.length < 3) {
+      return "proof 'n/a' needs a reason, e.g. 'n/a: docs-only change'";
+    }
+  }
+  return null;
+}
+
+function itemFromString(raw: string): { ok: boolean; item?: DefinitionOfDoneItem; error?: string } {
+  const line = stripBullet(cleanLine(raw));
+  if (!line) return { ok: false, error: 'empty checklist item' };
+  const sep = SEPARATORS.find((s) => line.includes(s));
+  if (!sep) {
+    return {
+      ok: false,
+      error: `checklist item "${line.slice(0, 80)}" needs "<criterion> — <proof>" (use an em dash " — " or " -- ")`,
+    };
+  }
+  const idx = line.indexOf(sep);
+  const criterion = line.slice(0, idx).trim();
+  const proof = line.slice(idx + sep.length).trim();
+  if (!criterion) return { ok: false, error: 'checklist item has an empty criterion' };
+  const proofErr = checkProof(proof);
+  if (proofErr) return { ok: false, error: `checklist item "${criterion.slice(0, 80)}": ${proofErr}` };
+  return { ok: true, item: { criterion, proof } };
+}
+
+function itemFromUnknown(raw: unknown): { ok: boolean; item?: DefinitionOfDoneItem; error?: string } {
+  if (typeof raw === 'string') return itemFromString(raw);
+  if (raw && typeof raw === 'object') {
+    const o = raw as Record<string, unknown>;
+    const criterion = cleanLine(
+      o.criterion ?? o.item ?? o.requirement ?? o.check ?? o.task ?? o.done_when ?? o.title ?? '',
+    );
+    let proof = cleanLine(
+      o.proof ?? o.evidence ?? o.verification ?? o.check ?? o.verified_by ?? o.how ?? '',
+    );
+    if (!criterion) {
+      return { ok: false, error: 'checklist object has an empty criterion' };
+    }
+    const proofErr = checkProof(proof);
+    if (proofErr) return { ok: false, error: `checklist item "${criterion.slice(0, 80)}": ${proofErr}` };
+    return { ok: true, item: { criterion, proof } };
+  }
+  return { ok: false, error: 'checklist item must be a string or object' };
+}
+
+function parseItems(raw: unknown, depth = 0): DefinitionOfDoneParse {
+  if (raw === null || raw === undefined) {
+    return { ok: false, items: [], json: '', error: 'definition_of_done is missing' };
+  }
+  if (Array.isArray(raw)) {
+    if (raw.length === 0) {
+      return { ok: false, items: [], json: '', error: 'definition_of_done is empty — declare at least one criterion with proof (or n/a: reason)' };
+    }
+    const items: DefinitionOfDoneItem[] = [];
+    for (const entry of raw) {
+      const r = itemFromUnknown(entry);
+      if (!r.ok || !r.item) return { ok: false, items: [], json: '', error: r.error };
+      items.push(r.item);
+    }
+    return { ok: true, items, json: JSON.stringify(items) };
+  }
+  if (typeof raw === 'object') {
+    const o = raw as Record<string, unknown>;
+    // Allow {items:[...]} / {definition_of_done:[...]} shapes.
+    const inner = o.items ?? o.definition_of_done ?? o.checklist;
+    if (inner !== undefined && depth < 3) return parseItems(inner, depth + 1);
+    const r = itemFromUnknown(o);
+    if (!r.ok || !r.item) return { ok: false, items: [], json: '', error: r.error };
+    return { ok: true, items: [r.item], json: JSON.stringify([r.item]) };
+  }
+  if (typeof raw === 'string') {
+    const text = cleanLine(raw);
+    if (!text || text === '[]' || text === '{}') {
+      return { ok: false, items: [], json: '', error: 'definition_of_done is empty — declare at least one criterion with proof (or n/a: reason)' };
+    }
+    // JSON array/object string.
+    if (text.startsWith('[') || text.startsWith('{')) {
+      try {
+        const parsed = JSON.parse(text);
+        return parseItems(parsed, depth + 1);
+      } catch {
+        /* fall through to line parsing */
+      }
+    }
+    const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    if (lines.length === 0) {
+      return { ok: false, items: [], json: '', error: 'definition_of_done is empty' };
+    }
+    const items: DefinitionOfDoneItem[] = [];
+    for (const line of lines) {
+      const r = itemFromString(line);
+      if (!r.ok || !r.item) return { ok: false, items: [], json: '', error: r.error };
+      items.push(r.item);
+    }
+    return { ok: true, items, json: JSON.stringify(items) };
+  }
+  return { ok: false, items: [], json: '', error: 'definition_of_done must be a string or array' };
+}
+
+export function parseDefinitionOfDone(raw: unknown): DefinitionOfDoneParse {
+  return parseItems(raw);
+}
+
+export function formatDefinitionOfDoneForPrompt(items: DefinitionOfDoneItem[]): string {
+  return items
+    .map((it, i) => `${i + 1}. ${it.criterion} — proof: ${it.proof}`)
+    .join('\n');
+}
+
+/** Remove the DONE_EVIDENCE line from worker prose before storing the summary. */
+export function stripDoneEvidenceLine(content: string): string {
+  return String(content || '')
+    .replace(/^\s*DONE_EVIDENCE\s*:.*$/gim, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+function extractJsonArrayAt(text: string, startIndex: number): any[] | null {
+  let i = startIndex;
+  while (i < text.length && /\s/.test(text[i])) i++;
+  // Allow a markdown code fence after the label: DONE_EVIDENCE: ```json [...] ```
+  if (text.startsWith('```', i)) {
+    const lb = text.indexOf('[', i);
+    const nl = text.indexOf('\n', i);
+    // Skip the fence line/language token, then find the array.
+    i = (nl !== -1 && lb !== -1 && nl < lb) ? nl + 1 : i + 3;
+    while (i < text.length && /\s/.test(text[i])) i++;
+    if (text.startsWith('json', i)) i += 4;
+    while (i < text.length && /\s/.test(text[i])) i++;
+  }
+  if (text[i] !== '[') return null;
+  const start = i;
+  let depth = 0;
+  let inStr = false;
+  let esc = false;
+  for (; i < text.length; i++) {
+    const ch = text[i];
+    if (inStr) {
+      if (esc) { esc = false; continue; }
+      if (ch === '\\') { esc = true; continue; }
+      if (ch === '"') inStr = false;
+      continue;
+    }
+    if (ch === '"') { inStr = true; continue; }
+    if (ch === '[') depth++;
+    else if (ch === ']') {
+      depth--;
+      if (depth === 0) {
+        const candidate = text.slice(start, i + 1);
+        try {
+          const parsed = JSON.parse(candidate);
+          return Array.isArray(parsed) ? parsed : null;
+        } catch {
+          return null;
+        }
+      }
+    }
+  }
+  return null;
+}
+
+export function extractDoneEvidence(content: string): CompletionEvidenceItem[] | null {
+  const text = String(content || '');
+  const re = /DONE_EVIDENCE\s*:/ig;
+  const starts: number[] = [];
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text)) !== null) starts.push(m.index + m[0].length);
+  // Prefer the LAST valid DONE_EVIDENCE line (the final message's summary),
+  // but fall back to earlier matches if the last is malformed/placeholder.
+  for (let k = starts.length - 1; k >= 0; k--) {
+    const arr = extractJsonArrayAt(text, starts[k]);
+    if (!arr) continue;
+    const out: CompletionEvidenceItem[] = [];
+    let bad = false;
+    for (const raw of arr) {
+      if (typeof raw === 'string') {
+        const line = cleanLine(raw);
+        const sep = SEPARATORS.find((s) => line.includes(s));
+        if (!sep) { bad = true; break; }
+        const idx = line.indexOf(sep);
+        const c = line.slice(0, idx).trim();
+        const e = line.slice(idx + sep.length).trim();
+        if (!c || !e) { bad = true; break; }
+        out.push({ criterion: c, evidence: e });
+      } else if (raw && typeof raw === 'object') {
+        const o = raw as Record<string, unknown>;
+        const criterion = cleanLine(o.criterion ?? o.item ?? o.check ?? '');
+        const evidence = cleanLine(o.evidence ?? o.proof ?? o.result ?? o.observed ?? o.status ?? '');
+        if (!criterion || !evidence) { bad = true; break; }
+        out.push({ criterion, evidence });
+      } else {
+        bad = true; break;
+      }
+    }
+    if (!bad && out.length > 0) return out;
+  }
+  return null;
+}
+
+function evidenceValueError(evidence: string): string | null {
+  const e = cleanLine(evidence);
+  if (!e) return 'missing evidence';
+  const low = e.toLowerCase();
+  if (/^(?:n\/?a|na|none|not applicable)\b/.test(low)) {
+    const rest = e.replace(/^(?:n\/?a|na|none|not applicable)\b/i, '').replace(/^[\s:;,.()\-–—]+/, '').trim();
+    if (rest.length < 3) return "evidence 'n/a' needs a reason";
+  }
+  return null;
+}
+
+/** Validate worker-reported evidence against the task's declared checklist. */
+export function verifyDoneEvidence(
+  items: DefinitionOfDoneItem[],
+  evidence: CompletionEvidenceItem[] | null,
+): { ok: boolean; error?: string; json?: string; items?: CompletionEvidenceItem[] } {
+  if (!items.length) return { ok: false, error: 'task has no definition_of_done checklist' };
+  if (!evidence || evidence.length === 0) {
+    return {
+      ok: false,
+      error: 'missing DONE_EVIDENCE: [{"criterion":"...","evidence":"..."}] line in the worker final message',
+    };
+  }
+  const norm = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
+  const byCriterion = new Map<string, string>();
+  for (const e of evidence) byCriterion.set(norm(e.criterion), e.evidence);
+  const matched: CompletionEvidenceItem[] = [];
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    const ev = byCriterion.get(norm(it.criterion)) ?? (evidence[i] ? evidence[i].evidence : '');
+    const err = evidenceValueError(ev);
+    if (err) {
+      return { ok: false, error: `item "${it.criterion.slice(0, 80)}": ${err}` };
+    }
+    matched.push({ criterion: it.criterion, evidence: cleanLine(ev) });
+  }
+  return { ok: true, json: JSON.stringify(matched), items: matched };
+}
+
+/**
+ * Normalize an incoming definition_of_done field for storage. Empty/missing is
+ * allowed at storage time (draft tasks), but non-empty malformed input throws.
+ */
+export function normalizeDefinitionOfDoneForStorage(raw: unknown): string {
+  if (raw === null || raw === undefined) return '';
+  if (typeof raw === 'string' && !raw.trim()) return '';
+  if (Array.isArray(raw) && raw.length === 0) return '';
+  const parsed = parseDefinitionOfDone(raw);
+  if (!parsed.ok) throw new Error(parsed.error || 'invalid definition_of_done');
+  return parsed.json;
+}
+
+/** Format a stored checklist for one-line task summaries/notifications. */
+export function definitionOfDoneCount(raw: unknown): number {
+  const p = parseDefinitionOfDone(raw);
+  return p.ok ? p.items.length : 0;
+}

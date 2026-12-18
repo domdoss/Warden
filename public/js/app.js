@@ -73,6 +73,7 @@
     sseSource: null,
     notifPollTimer: null,
     cachedStatus: null,
+    servicesLastLoad: 0,
   };
 
   // ============================================================= Helpers
@@ -280,6 +281,7 @@
     else if (name === 'training') setTrainingTab(STATE.trainingTab || 'loop');
     else if (name === 'alphastack') refreshAlphaStack();
     else if (name === 'imagegen') refreshImagegen();
+    else if (name === 'services') refreshServices();
     else if (name === 'marm') refreshMarm();
     else if (name === 'logs') refreshProcessLogs();
     else if (name === 'accounts') refreshAccounts();
@@ -355,6 +357,10 @@
       // Chat lock — heavy job (bug loop / alpha stack) holding chat turns.
       updateChatLockBanner(d.chatLocked);
 
+      // Keep the Services tab live (10s throttle) while it is open.
+      if (STATE.currentView === 'services' && Date.now() - (STATE.servicesLastLoad || 0) > 10000) {
+        refreshServices();
+      }
       // Oversight window — structured per-agent/agent-job view of what is
       // happening right now. Populated from d.jobs (background jobs), d.groups
       // (foreground), and the latest supervisor note in d.progress.
@@ -1423,8 +1429,8 @@
       `;
       panels.tools.appendChild(rag);
 
-      // ── Task Loop tab (Settings) — same start/stop + status + goal + task
-      // list as the Warden OS task-loop widget and desktop TASKS card. ──
+      // ── Task Loop tab (Settings) — start/stop + status + task list.
+      // Goal override removed (moot: the plan/task list is the goal). ──
       (function buildTaskLoopPanel() {
         const card = document.createElement('div');
         card.className = 'setting-card taskloop-card';
@@ -1437,10 +1443,6 @@
             <span class="taskloop-current" id="tlCurrent">Loading…</span>
           </div>
           <div class="taskloop-meta" id="tlMeta"></div>
-          <div class="taskloop-goal-row">
-            <input class="input" id="tlGoal" placeholder="goal override (blank = finish tasks)" autocomplete="off" spellcheck="false">
-            <button class="btn btn-ghost btn-sm" id="btnTlSetGoal" type="button">SET</button>
-          </div>
           <div class="save-row">
             <button class="btn btn-primary btn-sm" id="btnTlToggle" type="button">START</button>
             <span class="status" id="tlStatus"></span>
@@ -1455,7 +1457,6 @@
         const stateEl = $('tlState');
         const currentEl = $('tlCurrent');
         const metaEl = $('tlMeta');
-        const goalEl = $('tlGoal');
         const toggleBtn = $('btnTlToggle');
         const statusEl = $('tlStatus');
         const summaryEl = $('tlSummary');
@@ -1492,7 +1493,6 @@
           if (d.model) bits.push(String(d.model));
           if (d.lastCompletedAt) bits.push('last done ' + fmtTime(d.lastCompletedAt));
           metaEl.textContent = bits.join('  ·  ');
-          if (document.activeElement !== goalEl) goalEl.value = d.goal || '';
           toggleBtn.textContent = d.enabled ? 'STOP' : 'START';
           toggleBtn.classList.toggle('btn-primary', !d.enabled);
           toggleBtn.classList.toggle('btn-danger', !!d.enabled);
@@ -1557,19 +1557,6 @@
             toggleBtn.disabled = false;
           }
         });
-        const saveGoal = async () => {
-          const val = goalEl.value;
-          statusEl.textContent = 'Saving goal…';
-          try {
-            await postJson('/api/task-loop', { goal: val });
-            statusEl.textContent = 'GOAL SET';
-            await refreshLoop();
-          } catch (e) {
-            statusEl.textContent = 'Failed: ' + (e && e.message ? e.message : e);
-          }
-        };
-        $('btnTlSetGoal').addEventListener('click', saveGoal);
-        goalEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); saveGoal(); } });
       })();
 
       tabs.querySelectorAll('.settings-tab').forEach(t => t.addEventListener('click', () => {
@@ -5582,6 +5569,104 @@
     }
   }
 
+  // ============================================================= Services
+  function serviceBadge(state, health) {
+    const cls = health === 'ok' ? 'ok' : health === 'busy' ? 'busy'
+      : (health === 'blocked' || health === 'degraded') ? 'blocked'
+      : health === 'error' ? 'error' : 'stopped';
+    return '<span class="badge service-state-' + cls + '">' + esc(state) + '</span>';
+  }
+  function serviceActionLabel(action) {
+    return action === 'block' ? 'Block visuals'
+      : action === 'unblock' ? 'Unblock visuals'
+      : action.charAt(0).toUpperCase() + action.slice(1);
+  }
+  function renderServices(d) {
+    const gpusEl = $('servicesGpus');
+    const groupsEl = $('servicesGroups');
+    if (gpusEl) {
+      const gpus = Array.isArray(d.gpus) ? d.gpus : [];
+      let html = '';
+      if (gpus.length) {
+        html += gpus.map(g => {
+          const pct = g.totalMiB ? Math.round((g.usedMiB / g.totalMiB) * 100) : 0;
+          return '<div class="service-gpu">' +
+            '<div class="service-gpu-head"><b>GPU ' + esc(String(g.index)) + '</b>' +
+            '<span class="dim">' + esc(g.name || '') + '</span><span class="spacer"></span>' +
+            '<span class="mono">' + esc(g.usedMiB + ' / ' + g.totalMiB + ' MiB') + '</span></div>' +
+            '<div class="service-bar"><span style="width:' + pct + '%"></span></div>' +
+            '</div>';
+        }).join('');
+        const seen = new Set();
+        const apps = [];
+        for (const g of gpus) {
+          for (const a of (g.apps || [])) {
+            const key = a.pid + ':' + a.name;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            apps.push(a);
+          }
+        }
+        if (apps.length) {
+          html += '<div class="service-gpu" style="flex-basis:100%"><div class="service-gpu-head"><b>GPU processes</b></div>' +
+            '<div class="service-meta dim mono">' + apps.map(a => esc(a.name.split('/').pop() + ' (pid ' + a.pid + ', ' + a.usedMiB + ' MiB)')).join(' · ') + '</div></div>';
+        }
+      }
+      gpusEl.innerHTML = html;
+    }
+    if (groupsEl) {
+      const groups = Array.isArray(d.groups) ? d.groups : [];
+      groupsEl.innerHTML = groups.length ? groups.map(g => {
+        const rows = (g.services || []).map(s => {
+          const ports = (s.ports || []).length ? ' · :' + s.ports.join(', :') : '';
+          const meta = esc(s.kind || '') + (s.unit ? ' · ' + esc(s.unit) : '') + esc(ports);
+          const blocked = !!(s.meta && s.meta.visualsBlocked);
+          const actions = (s.actions || []).filter(a => {
+            if (s.kind === 'ct-wrapper') return (a === 'block' && !blocked) || (a === 'unblock' && blocked);
+            return true;
+          }).map(a => {
+            const isDanger = a === 'stop' || a === 'restart' || a === 'disable' || a === 'block';
+            const btnCls = 'btn btn-sm ' + (a === 'block' ? 'btn-danger' : (a === 'unblock' ? 'btn-primary' : (isDanger ? 'btn-ghost' : 'btn-ghost')));
+            return '<button class="' + btnCls + '" data-service-action="' + escAttr(a) + '" data-service-id="' + escAttr(s.id) + '" data-service-name="' + escAttr(s.name) + '">' + esc(serviceActionLabel(a)) + '</button>';
+          }).join('');
+          return '<div class="service-row">' +
+            '<span class="service-dot ' + esc(s.health || 'stopped') + '"></span>' +
+            '<div class="service-main">' +
+              '<div class="service-name">' + esc(s.name) + serviceBadge(s.state || '', s.health || 'stopped') + '</div>' +
+              '<div class="service-desc">' + esc(s.detail || s.description || '') + '</div>' +
+              '<div class="service-meta dim mono">' + meta + '</div>' +
+            '</div>' +
+            (actions ? '<div class="service-actions">' + actions + '</div>' : '') +
+            '</div>';
+        }).join('');
+        return '<div class="services-group"><div class="services-group-title">' + esc(g.title || g.id) + '</div>' + rows + '</div>';
+      }).join('') : '<p class="dim">No services declared in data/services.json.</p>';
+    }
+    const upd = $('servicesUpdated');
+    if (upd && d.updatedAt) upd.textContent = 'updated ' + fmtTime(d.updatedAt);
+  }
+  async function refreshServices() {
+    try {
+      const d = await api('/api/services');
+      STATE.servicesLastLoad = Date.now();
+      renderServices(d);
+    } catch (e) {
+      toast('Services refresh failed: ' + e.message, 'error');
+    }
+  }
+  async function runServiceAction(id, action, name) {
+    const risky = ['stop', 'restart', 'disable'].includes(action);
+    if (risky && !confirm(serviceActionLabel(action) + ' ' + name + '?')) return;
+    try {
+      const r = await postJson('/api/services/action', { id, action });
+      if (r && r.error) throw new Error(r.error);
+      toast(name + ': ' + serviceActionLabel(action).toLowerCase() + ' ok', 'info');
+      await refreshServices();
+    } catch (e) {
+      toast('Service action failed: ' + e.message, 'error');
+    }
+  }
+
   // ============================================================= Image Gen
   function renderImagegenGallery(files) {
     const g = $('imagegenGallery');
@@ -5762,16 +5847,12 @@
     const ta = $('chatInput');
     ta.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChat(); }
-      else if (e.key === 'Tab' && e.shiftKey) { e.preventDefault(); togglePlanMode(); }
     });
     ta.addEventListener('input', () => {
       ta.style.height = 'auto';
       ta.style.height = Math.min(ta.scrollHeight, 200) + 'px';
     });
     // Plan mode controls
-    $('btnPlanMode')?.addEventListener('click', togglePlanMode);
-    $('btnPlanApprove')?.addEventListener('click', planApprove);
-    $('btnPlanKeep')?.addEventListener('click', planKeep);
 
     // Tasks
     $('btnNewTask').addEventListener('click', showTaskForm);
@@ -5904,6 +5985,12 @@
     qsa('#view-training .tr-tab').forEach(b => b.addEventListener('click', () => setTrainingTab(b.dataset.trtab)));
     $('btnImagegen').addEventListener('click', generateImagegen);
     refreshImagegen();
+    $('btnRefreshServices').addEventListener('click', refreshServices);
+    $('servicesGroups').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-service-action]');
+      if (!btn) return;
+      runServiceAction(btn.dataset.serviceId, btn.dataset.serviceAction, btn.dataset.serviceName || btn.dataset.serviceId);
+    });
     $('botSelect').addEventListener('change', e => { BOT.slug = e.target.value; refreshBot(true); });
     $('botBase').addEventListener('change', paintBotBaseNote);
     $('btnBotSave').addEventListener('click', onBotSave);

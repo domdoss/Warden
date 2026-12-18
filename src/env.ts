@@ -4,7 +4,6 @@ import { logger } from './logger.js';
 
 /**
  * Resolve the real env file path.
- * The project .env is /dev/null (to prevent leaking secrets to containers).
  * The actual env file lives at data/env/env.
  */
 function getEnvFilePath(): string {

@@ -62,6 +62,8 @@ interface BotRecord {
     profile?: BotProfile | null;
     /** Dedicated pipeline this bot was minted for (grok/claude/gpt/muse). */
     preset?: string | null;
+    /** True once the bot has authenticated at least once — a real connection. */
+    everConnected?: boolean;
 }
 
 interface BotStore {
@@ -113,13 +115,11 @@ function pruneOrphanBots(store: BotStore): boolean {
     store.bots = store.bots.filter((b) => {
         if (b.revoked) return true;
         if (b.profile) return true; // registered properly — it is a real bot
-        // Never registered: expire 30 minutes after its last sign of life
-        // (enroll, handshake or message), so a one-off probe cannot linger.
-        const last = Math.max(
-            new Date(b.createdAt).getTime() || 0,
-            b.lastSeen ? new Date(b.lastSeen).getTime() : 0,
-        );
-        return now - last < ORPHAN_TTL_MS;
+        if (b.everConnected) return true; // authenticated at least once — a real bot, never prune
+        // Never registered and never connected: expire 30 minutes after
+        // creation so a one-off enroll/probe cannot linger.
+        const created = new Date(b.createdAt).getTime() || 0;
+        return now - created < ORPHAN_TTL_MS;
     });
     return store.bots.length !== before;
 }
@@ -131,6 +131,7 @@ function touchBot(botId: string): void {
         const b = store.bots.find((x) => x.id === botId);
         if (!b) return;
         b.lastSeen = new Date().toISOString();
+        b.everConnected = true;
         writeStore(store);
     } catch { /* best effort */ }
 }
@@ -187,6 +188,16 @@ const PRESETS: BotPreset[] = [
             'You are Muse, the writing and naming voice.',
             'Ask via POST /message with the brief, audience and tone you want.',
             'Poll GET /inbox for drafts; register your profile so Warden knows which Muse you are.',
+        ],
+    },
+    {
+        id: 'ct',
+        label: 'CommunityTokens',
+        purpose: 'CommunityTokens share · text via Warden chat, image/video via local visual pipelines',
+        pipeline: [
+            'You are BC-AI, the CommunityTokens box share on Warden.',
+            'Text calls route through Warden chat; image/video calls ask the user before unloading the text model for the local visual pipeline.',
+            'The wrapper exposes OpenAI-compatible /v1/models, /v1/chat/completions, /v1/images/generations and /v1/videos on loopback :3202; /api/ct/status reports the active state.',
         ],
     },
 ];
@@ -391,6 +402,7 @@ export function authenticateBotKey(raw: string): BotRecord | null {
     if (!safeEqualHex(bot.keyHash, sha256(secret))) return null;
     try {
         bot.lastSeen = new Date().toISOString();
+        bot.everConnected = true;
         writeStore(store);
     } catch {
         /* best effort */
@@ -1076,7 +1088,7 @@ export async function handleCloudbotRequest(
         handshakes.set(handshakeId, { botId: bot.id, key, createdAt: Date.now() });
         const serverPubRaw = serverKeys.publicKey.export({ type: 'spki', format: 'der' }).subarray(X25519_SPKI_PREFIX.length);
         audit({ event: 'handshake', botId: bot.id });
-        writeJson(res, 200, { handshakeId, serverPublicKey: serverPubRaw.toString('base64') });
+        writeJson(res, 200, { ok: true, handshakeId, serverPublicKey: serverPubRaw.toString('base64') });
         return true;
     }
 

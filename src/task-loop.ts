@@ -8,8 +8,10 @@
  */
 import fs from 'fs';
 import path from 'path';
-import { spawnSync } from 'child_process';
-import { getWorkTasks, updateWorkTask, getProject, getTaskById, deleteTask, type WorkTask } from './db.js';
+import { spawn } from 'child_process';
+import { getWorkTasks, updateWorkTask, getProject, getActivePlan, setActivePlan, updateProject, getTaskById, deleteTask, getRouterState, type WorkTask } from './db.js';
+import { OLLAMA_URL, WORKSPACE_ROOT } from './config.js';
+import { runDeepResearch } from './deep-research.js';
 import { OWNER_JID, type ScheduledTask } from './types.js';
 import {
   readGoalHeartbeatConfig,
@@ -17,6 +19,13 @@ import {
   DEFAULT_TASK_LOOP_GOAL,
   type GoalHeartbeatConfig,
 } from './goal-heartbeat.js';
+import {
+  parseDefinitionOfDone,
+  formatDefinitionOfDoneForPrompt,
+  extractDoneEvidence,
+  verifyDoneEvidence,
+  stripDoneEvidenceLine,
+} from './definition-of-done.js';
 
 export const TASK_LOOP_TASK_ID = 'task-loop-owner';
 const TASK_LOOP_PROMPT = 'Run the next open work task for the task loop.';
@@ -33,7 +42,7 @@ const STATE_FILE = path.join(LOOP_DIR, 'state.json');
 const PRIORITY_RANK: Record<string, number> = { urgent: 0, high: 1, medium: 2, low: 3 };
 
 export interface TaskLoopDeps {
-  runWorker(prompt: string, model: string): Promise<{ content: string; exitCode: number | null }>;
+  runWorker(prompt: string, model: string, opts?: { tools?: string[] }): Promise<{ content: string; exitCode: number | null }>;
   notify(text: string, senderName?: string): void;
   /** Kill the live worker child (STOP button / loop disabled). */
   killWorker?: () => void;
@@ -60,10 +69,88 @@ export interface TaskLoopState {
   startedAt: number | null;
   lastCompletedAt: string | null;
   lastSummary: string | null;
+  lastTaskId: string | null;
+  lastTaskParentId: string | null;
   consecutiveFailures: number;
+  failedRetries: Record<string, number>;
   deferred: Record<string, DeferredEntry>;
   awaitingInput: boolean;
   answers: string | null;
+  /** Signature of the plan last pre-flight validated (graph + artifact). */
+  validatedSig?: string;
+}
+
+/**
+ * The plan IS the loop config. Run state lives on the active plan row
+ * (projects.active), with the plan's loop_prompt as the standing goal.
+ * The legacy goal-heartbeat.json is still read for migration/lastInjectedAt
+ * (its nudge feature is separate), but it is no longer the loop's switch.
+ */
+function readLoopConfig(): GoalHeartbeatConfig {
+  const gh = readGoalHeartbeatConfig();
+  let p = getActivePlan();
+  if (!p) {
+    // One-time migration: adopt the project named in the legacy goal-heartbeat
+    // config (BC-AI etc.) and copy its loop fields onto the plan.
+    const legacyId = (gh.projectId || '').trim();
+    const legacy = legacyId ? getProject(legacyId) : undefined;
+    if (legacy) {
+      setActivePlan(legacy.id);
+      const loopPrompt = (legacy.loop_prompt || '').trim() || (gh.goal || '').trim() || (legacy.description || '').trim();
+      updateProject(legacy.id, {
+        loop_prompt: loopPrompt,
+        loop_enabled: gh.enabled ? 1 : 0,
+        loop_interval: gh.intervalMinutes || 5,
+        loop_model: gh.model || legacy.loop_model || '',
+        loop_armed_at: gh.armedAt || null,
+      });
+      p = getProject(legacy.id);
+    }
+  }
+  if (!p) {
+    return {
+      enabled: false,
+      goal: gh.goal || '',
+      intervalMinutes: gh.intervalMinutes || 5,
+      lastInjectedAt: gh.lastInjectedAt,
+      projectId: null,
+      armedAt: null,
+      model: gh.model || '',
+    };
+  }
+  return {
+    enabled: !!p.loop_enabled,
+    goal: (p.loop_prompt || '').trim() || (p.description || '').trim(),
+    intervalMinutes: Number(p.loop_interval) >= 1 ? Math.round(Number(p.loop_interval)) : 5,
+    lastInjectedAt: gh.lastInjectedAt,
+    projectId: p.id,
+    armedAt: p.loop_armed_at || null,
+    model: (p.loop_model || '').trim() || 'qwen4-35b-a3b-unlocked',
+  };
+}
+
+function writeLoopConfig(cfg: GoalHeartbeatConfig): void {
+  const p = (cfg.projectId ? getProject(cfg.projectId) : undefined) || getActivePlan();
+  if (!p) {
+    writeGoalHeartbeatConfig(cfg);
+    return;
+  }
+  updateProject(p.id, {
+    loop_enabled: cfg.enabled ? 1 : 0,
+    loop_prompt: cfg.goal || '',
+    loop_interval: Math.max(1, Math.round(Number(cfg.intervalMinutes) || 5)),
+    loop_model: cfg.model || '',
+    loop_armed_at: cfg.armedAt || null,
+  });
+}
+
+function taskTools(t: WorkTask): string[] {
+  try {
+    const v = JSON.parse(String(t.tools || '[]'));
+    return Array.isArray(v) ? v.map((x) => String(x)).filter(Boolean) : [];
+  } catch {
+    return [];
+  }
 }
 
 function freshState(): TaskLoopState {
@@ -76,7 +163,10 @@ function freshState(): TaskLoopState {
     startedAt: null,
     lastCompletedAt: null,
     lastSummary: null,
+    lastTaskId: null,
+    lastTaskParentId: null,
     consecutiveFailures: 0,
+    failedRetries: {},
     deferred: {},
     awaitingInput: false,
     answers: null,
@@ -90,6 +180,7 @@ export function readTaskLoopState(): TaskLoopState {
     return {
       ...base,
       ...j,
+      failedRetries: j && typeof j.failedRetries === 'object' && j.failedRetries ? j.failedRetries : {},
       deferred: j && typeof j.deferred === 'object' && j.deferred ? j.deferred : {},
     };
   } catch {
@@ -110,6 +201,10 @@ function isOpen(t: WorkTask): boolean {
   return t.status !== 'completed' && t.status !== 'cancelled';
 }
 
+/** Statuses that need no more loop work: completed, cancelled, or review
+ *  (finished/no checker or parked for owner attention). */
+const TERMINAL_LOOP_STATUSES = new Set(['completed', 'cancelled', 'review']);
+
 function openTasks(projectId: string | null): WorkTask[] {
   return getWorkTasks().filter((t) => {
     if (!isOpen(t)) return false;
@@ -124,6 +219,10 @@ function sortPending(tasks: WorkTask[]): WorkTask[] {
     const da = Number(a.deferred) ? 1 : 0;
     const db = Number(b.deferred) ? 1 : 0;
     if (da !== db) return da - db;
+    // Explicit order wins (per project / per parent), then priority/age.
+    const oa = Number(a.position) || 0;
+    const ob = Number(b.position) || 0;
+    if (oa !== ob) return oa - ob;
     const pa = PRIORITY_RANK[String(a.priority || 'medium')] ?? 2;
     const pb = PRIORITY_RANK[String(b.priority || 'medium')] ?? 2;
     if (pa !== pb) return pa - pb;
@@ -131,23 +230,112 @@ function sortPending(tasks: WorkTask[]): WorkTask[] {
   });
 }
 
-function leafFirst(tasks: WorkTask[]): WorkTask[] {
-  const ids = new Set(tasks.map((t) => t.id));
-  const parentIds = new Set<string>();
-  for (const t of tasks) {
-    if (t.parent_id && ids.has(t.parent_id)) parentIds.add(t.parent_id);
-  }
-  const leaves = tasks.filter((t) => !parentIds.has(t.id));
-  return leaves.length > 0 ? leaves : tasks;
+/** Every task of the active project (or all tasks when unscoped), including
+ *  completed ones so parent/child completion can be judged. */
+function projectTasksFor(projectId: string | null): WorkTask[] {
+  return getWorkTasks().filter((t) => !projectId || t.project_id === projectId);
 }
 
-function runTestCommand(cmd: string): boolean {
-  try {
-    const r = spawnSync('bash', ['-lc', cmd], { timeout: 180_000, stdio: 'ignore' });
-    return r.status === 0;
-  } catch {
-    return false;
+function childrenIndex(tasks: WorkTask[]): Map<string, WorkTask[]> {
+  const byParent = new Map<string, WorkTask[]>();
+  for (const t of tasks) {
+    if (!t.parent_id) continue;
+    const list = byParent.get(t.parent_id) || [];
+    list.push(t);
+    byParent.set(t.parent_id, list);
   }
+  return byParent;
+}
+
+/** A parent is gated until all its children are completed/cancelled. */
+function hasIncompleteChildren(t: WorkTask, byParent: Map<string, WorkTask[]>): boolean {
+  const kids = byParent.get(t.id) || [];
+  return kids.some((k) => k.status !== 'completed' && k.status !== 'cancelled');
+}
+
+/** Dependency graph: JSON array of prerequisite task ids (layered on parent/child). */
+function taskDependsOn(t: WorkTask): string[] {
+  try {
+    const raw = (t as any).depends_on;
+    if (!raw) return [];
+    const v = JSON.parse(String(raw));
+    return Array.isArray(v) ? v.map((x: any) => String(x || '').trim()).filter(Boolean) : [];
+  } catch {
+    return [];
+  }
+}
+
+function isRunnablePending(t: WorkTask, byParent: Map<string, WorkTask[]>): boolean {
+  if (t.status !== 'pending' || Number(t.deferred) || hasIncompleteChildren(t, byParent)) return false;
+  const deps = taskDependsOn(t);
+  if (deps.length) {
+    const byId = new Map(getWorkTasks().map((x) => [x.id, x]));
+    for (const d of deps) {
+      const dep = byId.get(d);
+      if (!dep) continue; // unknown dep — ignore rather than deadlock
+      if (dep.status !== 'completed' && dep.status !== 'cancelled') return false;
+    }
+  }
+  return true;
+}
+
+/** Pure grouping parents (children, no test_command of their own) close
+ *  automatically once every child is done. Parents WITH a test_command run as
+ *  a task after their children and must pass their own checker. */
+function autoCompleteGroupParents(projectId: string | null): number {
+  const all = projectTasksFor(projectId);
+  const byParent = childrenIndex(all);
+  let done = 0;
+  for (const t of all) {
+    if (t.status !== 'pending') continue;
+    const kids = byParent.get(t.id) || [];
+    if (kids.length === 0) continue;
+    if (kids.some((k) => k.status !== 'completed' && k.status !== 'cancelled')) continue;
+    if ((t.test_command || '').trim()) continue;
+    const dod = parseDefinitionOfDone(t.definition_of_done);
+    if (!dod.ok) continue; // missing checklist: let dispatch gate park it for planning
+    const evidence = dod.items.map((it) => ({
+      criterion: it.criterion,
+      evidence: `auto-completed: all ${kids.length} child task(s) completed`,
+    }));
+    updateWorkTask(t.id, {
+      status: 'completed',
+      summary: 'completed automatically (all subtasks done)',
+      completion_evidence: JSON.stringify(evidence),
+    });
+    done++;
+  }
+  return done;
+}
+
+/** Run the host-side test gate without blocking Warden's event loop. spawnSync
+ *  froze the whole status API (dashboard pill, telemetry, task-loop) for up to
+ *  three minutes while a test suite ran. */
+function runTestCommand(cmd: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    let child: ReturnType<typeof spawn>;
+    try {
+      child = spawn('bash', ['-lc', cmd], { stdio: 'ignore' });
+    } catch {
+      resolve(false);
+      return;
+    }
+    let settled = false;
+    const finish = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(ok);
+    };
+    const timer = setTimeout(() => {
+      try { child.kill('SIGKILL'); } catch { /* ignore */ }
+      finish(false);
+    }, 180_000);
+    const t: any = timer;
+    if (t && typeof t.unref === 'function') t.unref();
+    child.on('error', () => finish(false));
+    child.on('exit', (code, signal) => finish(code === 0 && signal === null));
+  });
 }
 
 function taskSummary(t: WorkTask) {
@@ -161,6 +349,9 @@ function taskSummary(t: WorkTask) {
     project_name: project?.name ?? null,
     attempts: Number(t.attempts) || 0,
     test_command: t.test_command || null,
+    definition_of_done: t.definition_of_done || null,
+    position: Number(t.position) || 0,
+    parent_id: t.parent_id || null,
     deferred: Number(t.deferred) || 0,
   };
 }
@@ -178,10 +369,18 @@ function cancelLoopTick(): void {
  *  chains task → task; there is no hard-wired scheduled_tasks row. If a
  *  schedule is wanted, Warden creates its own scheduled task via its task tool. */
 function scheduleLoopTick(delayMs = 500): void {
-  const cfg = readGoalHeartbeatConfig();
+  const cfg = readLoopConfig();
   if (!cfg.enabled) return;
   const st = readTaskLoopState();
   if (st.awaitingInput) return;
+  // Respect a delayed arm time ("finish them tonight", in N minutes) instead
+  // of firing immediately and discarding armedAt.
+  if (cfg.armedAt) {
+    const armedMs = Date.parse(cfg.armedAt);
+    if (Number.isFinite(armedMs) && armedMs > Date.now()) {
+      delayMs = armedMs - Date.now();
+    }
+  }
   cancelLoopTick();
   loopTimer = setTimeout(() => {
     loopTimer = null;
@@ -221,12 +420,21 @@ function buildWorkerPrompt(
   planPath: string,
   answers: string | null,
   jobId: string,
+  previousSummary: string,
 ): string {
   const project = task.project_id ? getProject(task.project_id) : null;
-  const goal = (cfg.goal || '').trim() || DEFAULT_TASK_LOOP_GOAL;
+  // Standing goal: explicit loop goal, else the project's own instructions
+  // (description) when the loop is scoped to a project, else the default.
+  const goal = (cfg.goal || '').trim()
+    || (project?.description || '').trim()
+    || DEFAULT_TASK_LOOP_GOAL;
   const testLine = task.test_command
     ? `Test command (the host runs this after you): ${task.test_command}`
     : 'No explicit test command. Verify the deliverable against the Done-when criteria.';
+  const dod = parseDefinitionOfDone(task.definition_of_done);
+  const dodBlock = dod.ok
+    ? formatDefinitionOfDoneForPrompt(dod.items)
+    : '(missing definition_of_done — the task should not have started)';
   return [
     "You are Warden's Task Loop — a standalone unattended worker. You get ONE work task.",
     '',
@@ -238,6 +446,10 @@ function buildWorkerPrompt(
     `Description / Done when:\n${(task.description || '(no description)').slice(0, 6000)}`,
     '',
     testLine,
+    '',
+    'DEFINITION OF DONE (declared before start — every item must be backed by evidence):',
+    dodBlock,
+    previousSummary ? `Previous step summary (handoff — do not redo that work):\n${previousSummary}` : '',
     answers ? `\nUser answers (they answered your deferred questions):\n${answers}` : '',
     '',
     'STRUCTURE (do this every time):',
@@ -254,6 +466,9 @@ function buildWorkerPrompt(
     '  NEEDS_INPUT: ["question one", "question two"]',
     '  (must be a valid JSON array of plain questions). The loop will defer this task, continue the others, and ask all questions at once at the end.',
     '- Otherwise end with a short one-line summary of what you did and your verification result.',
+    '- The host will NOT mark the task complete without a DONE_EVIDENCE line covering every definition-of-done item. End your final message with exactly one line:',
+    '  DONE_EVIDENCE: [{"criterion":"<checklist item>","evidence":"<concrete proof: command output, file path/content, observation, or n/a: reason>"}]',
+    '  One entry per definition-of-done item in order; never invent evidence — run the check and report what it actually produced.',
     '- You can read/write files and run shell commands in this workspace; use your tools.',
   ].join('\n');
 }
@@ -278,10 +493,10 @@ function maybeAskDeferred(
   state: TaskLoopState,
 ): boolean {
   const all = openTasks(projectId);
-  // Failed tasks are NOT runnable — only pending/in_progress non-deferred work
-  // counts. Otherwise a queue of only failed + deferred tasks never reaches
-  // the "ask all deferrals at once" step and the loop just stops.
-  const runnable = all.filter((t) => !Number(t.deferred) && t.status !== 'failed');
+  // Only pending/in_progress non-deferred work is runnable. Failed, review
+  // (worker finished, waiting for the owner) and deferred tasks are not — so
+  // a queue of only those still reaches the "ask all deferrals at once" step.
+  const runnable = all.filter((t) => !Number(t.deferred) && (t.status === 'pending' || t.status === 'in_progress'));
   if (runnable.length > 0) return false;
 
   const deferredEntries = Object.entries(state.deferred || {});
@@ -324,6 +539,158 @@ function maybeAskDeferred(
   return true;
 }
 
+// ── Plan-mode improvements: pre-flight validation, artifact, Mercury
+// validator, research-step dispatch ────────────────────────────────────────
+
+const PLANS_ARTIFACT_DIR = path.join(
+  WORKSPACE_ROOT.replace(/^~(?=\/|$)/, process.env.HOME ?? ''),
+  'plans',
+);
+
+function slugForPlan(s: string): string {
+  return String(s || 'plan').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'plan';
+}
+
+/** Persist the plan artifact at ~/Warden/plans/<slug>.md (goal/approach/steps/
+ *  risks/verification) the first time the loop sees the project. */
+function writePlanArtifact(projectId: string | null): string | null {
+  try {
+    const project = projectId ? getProject(projectId) : null;
+    const name = project?.name || (projectId || 'plan');
+    const tasks = projectTasksFor(projectId);
+    if (tasks.length === 0) return null;
+    fs.mkdirSync(PLANS_ARTIFACT_DIR, { recursive: true });
+    const file = path.join(PLANS_ARTIFACT_DIR, `${slugForPlan(name)}.md`);
+    const goal = (project?.loop_prompt || project?.description || '').trim() || DEFAULT_TASK_LOOP_GOAL;
+    const lines: string[] = [`# ${name}`, '', '## Goal', goal, '', '## Approach', 'Ordered task breakdown executed by the task loop (Atlas).', '', '## Steps'];
+    const ordered = [...tasks].sort((a, b) => (Number(a.position) || 0) - (Number(b.position) || 0));
+    for (const t of ordered) {
+      const dod = parseDefinitionOfDone(t.definition_of_done);
+      const dodTxt = dod.ok ? dod.items.map((i) => `${i.criterion} — ${i.proof}`).join('; ') : '(no checklist)';
+      lines.push(`- [${t.status}] ${t.title}${t.parent_id ? ` (parent ${t.parent_id})` : ''}`);
+      lines.push(`  - DoD: ${dodTxt}`);
+      if (t.test_command) lines.push(`  - Test: \`${t.test_command}\``);
+    }
+    lines.push('', '## Verification', 'Host test_command + definition-of-done evidence + Mercury binary validator.');
+    lines.push('', '## Risks', '- Steps without a test_command park in review for the owner.');
+    fs.writeFileSync(file, lines.join('\n') + '\n', 'utf-8');
+    return file;
+  } catch {
+    return null;
+  }
+}
+
+interface PlanValidation {
+  fatal: string[];
+  warnings: string[];
+}
+
+/** Deterministic pre-flight graph validation: no self/cyclic depends_on, no
+ *  missing parents/deps, and a warning for any step missing its DoD. */
+function validatePlanGraph(projectId: string | null): PlanValidation {
+  const tasks = projectTasksFor(projectId);
+  const byId = new Map(tasks.map((t) => [t.id, t]));
+  const fatal: string[] = [];
+  const warnings: string[] = [];
+  for (const t of tasks) {
+    if (t.status === 'completed' || t.status === 'cancelled') continue;
+    if (t.parent_id && t.parent_id === t.id) fatal.push(`task [${t.id}] is its own parent`);
+    if (t.parent_id && !byId.has(t.parent_id)) warnings.push(`[${t.id}] ${oneLine(t.title, 40)} has missing parent ${t.parent_id}`);
+    const dod = parseDefinitionOfDone(t.definition_of_done);
+    if (!dod.ok) warnings.push(`missing definition_of_done: ${oneLine(t.title, 40)}`);
+    for (const d of taskDependsOn(t)) {
+      if (d === t.id) fatal.push(`task [${t.id}] depends on itself`);
+      else if (!byId.has(d)) warnings.push(`[${t.id}] depends on unknown task ${d}`);
+    }
+  }
+  const mark = new Map<string, number>();
+  const hasCycle = (id: string): boolean => {
+    const m = mark.get(id) || 0;
+    if (m === 1) return true;
+    if (m === 2) return false;
+    mark.set(id, 1);
+    for (const d of taskDependsOn(byId.get(id)!)) {
+      if (byId.has(d) && hasCycle(d)) return true;
+    }
+    mark.set(id, 2);
+    return false;
+  };
+  for (const t of tasks) {
+    if (hasCycle(t.id)) { fatal.push(`dependency cycle involving [${t.id}]`); break; }
+  }
+  return { fatal, warnings };
+}
+
+const MERCURY_VALIDATOR_SYSTEM = `You are Warden's task validator. Given a task's definition-of-done checklist and the worker's DONE_EVIDENCE, decide whether every item is backed by concrete proof (a command output, file path, observation, or a genuine "n/a: reason").
+Return ONLY JSON: {"pass": true|false, "missing": ["<DoD item>", ...]}.
+A "pass" requires EVERY item to have concrete, non-invented evidence. Vague claims ("it works"), invented evidence, or a lazy n/a on a checkable item = fail.`;
+
+/** Mercury binary validator: {pass, missing} for a step's evidence vs its DoD.
+ *  Returns null when Mercury is unconfigured or the call fails — the
+ *  deterministic evidence gate stays the source of truth in that case. */
+async function mercuryValidate(
+  task: WorkTask,
+  evidence: unknown,
+  evidenceJson: string,
+): Promise<{ pass: boolean; missing: string[] } | null> {
+  const model = (getRouterState('mercury:model') || '').replace(/^local:/, '').trim();
+  if (!model) return null;
+  try {
+    const dod = parseDefinitionOfDone(task.definition_of_done);
+    if (!dod.ok) return null;
+    const dodText = dod.items.map((it, i) => `${i + 1}. ${it.criterion} — ${it.proof}`).join('\n');
+    const evText = Array.isArray(evidence) ? JSON.stringify(evidence) : (evidenceJson || '(none)');
+    const resp = await fetch(`${OLLAMA_URL}/api/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: AbortSignal.timeout(120_000),
+      body: JSON.stringify({
+        model,
+        stream: false,
+        format: 'json',
+        messages: [
+          { role: 'system', content: MERCURY_VALIDATOR_SYSTEM },
+          { role: 'user', content: `DOD:\n${dodText}\n\nEVIDENCE:\n${evText}\n\nVERDICT:` },
+        ],
+      }),
+    });
+    if (!resp.ok) return null;
+    const data = (await resp.json()) as any;
+    const raw = String(data?.message?.content || '').trim();
+    let parsed: any = null;
+    try { parsed = JSON.parse(raw); } catch {
+      const m = raw.match(/\{[\s\S]*\}/);
+      if (m) { try { parsed = JSON.parse(m[0]); } catch { /* ignore */ } }
+    }
+    if (!parsed || typeof parsed !== 'object' || typeof parsed.pass !== 'boolean') return null;
+    const missing = Array.isArray(parsed.missing) ? parsed.missing.map(String).filter(Boolean) : [];
+    return { pass: parsed.pass, missing };
+  } catch {
+    return null;
+  }
+}
+
+/** Detect a research step: DoD says "research report ... exists" (or the title
+ *  is "research <query>"). Returns the research query, or null. */
+function researchStepQuery(t: WorkTask): string | null {
+  const title = String(t.title || '').trim();
+  const m = title.match(/^(?:deep\s+)?research\b[\s:—-]+(.+)$/i);
+  if (m && m[1].trim()) return m[1].trim();
+  const dod = String(t.definition_of_done || '');
+  if (/research\s+report/i.test(dod) && /\bexists\b/i.test(dod)) {
+    return (String(t.description || '').replace(/\s+/g, ' ').trim() || title).slice(0, 500) || title;
+  }
+  return null;
+}
+
+/** Build a DONE_EVIDENCE message for a research step from its report path. */
+function researchDoneContent(t: WorkTask, reportPath: string): string {
+  const dod = parseDefinitionOfDone(t.definition_of_done);
+  const items = dod.ok ? dod.items.map((it) => it.criterion) : [t.title];
+  const ev = items.map((c) => ({ criterion: c, evidence: `research report: ${reportPath}` }));
+  return `Deep research complete — report written to ${reportPath}.\nDONE_EVIDENCE: ${JSON.stringify(ev)}`;
+}
+
 export async function runTaskLoopStep(): Promise<void> {
   if (!deps) return;
   const state0 = readTaskLoopState();
@@ -333,35 +700,117 @@ export async function runTaskLoopStep(): Promise<void> {
 
   const state = state0;
   try {
-    const cfg = readGoalHeartbeatConfig();
+    const cfg = readLoopConfig();
     if (!cfg.enabled) { state.busy = false; writeTaskLoopState(state); return; }
     if (cfg.armedAt) {
-      writeGoalHeartbeatConfig({ ...cfg, armedAt: null });
+      const armedMs = Date.parse(cfg.armedAt);
+      if (Number.isFinite(armedMs) && armedMs > Date.now()) {
+        state.busy = false;
+        writeTaskLoopState(state);
+        scheduleLoopTick(armedMs - Date.now());
+        return;
+      }
+      writeLoopConfig({ ...cfg, armedAt: null });
     }
     const projectId = (cfg.projectId || '').trim() || null;
 
+    // Pre-flight plan validation: once per plan signature — deterministic graph
+    // checks (cycles, orphan deps, missing DoD) + plan artifact write before
+    // any execution starts.
+    try {
+      const ptasks = projectTasksFor(projectId);
+      const sig = ptasks.map((t) => `${t.id}:${t.status}:${t.title}`).join('|') + '|' + (cfg.goal || '');
+      if (ptasks.length > 0 && state.validatedSig !== sig) {
+        state.validatedSig = sig;
+        const pv = validatePlanGraph(projectId);
+        writePlanArtifact(projectId);
+        writeTaskLoopState(state);
+        if (pv.fatal.length) {
+          if (deps) deps.notify(`TASK LOOP ⚠ plan invalid — not starting:\n- ${pv.fatal.join('\n- ')}`, 'task-loop');
+          writeLoopConfig({ ...cfg, enabled: false, armedAt: null });
+          state.busy = false;
+          writeTaskLoopState(state);
+          return;
+        }
+        if (pv.warnings.length > 0) {
+          if (deps) deps.notify(`TASK LOOP ⚠ plan pre-flight — ${pv.warnings.length} warning(s):\n- ${pv.warnings.slice(0, 6).join('\n- ')}`, 'task-loop');
+        }
+      }
+    } catch { /* non-fatal */ }
+
     // Host-side test gate: an in_progress task with a test_command is verified
-    // here. If it passes, mark completed without trusting the model's prose.
+    // here. If it passes AND the declared definition-of-done checklist has
+    // complete recorded evidence, mark completed without trusting prose.
     let all = openTasks(projectId);
     for (const t of all.filter((x) => x.status === 'in_progress' && x.test_command)) {
-      if (runTestCommand(String(t.test_command))) {
+      const dodGate = parseDefinitionOfDone(t.definition_of_done);
+      if (!dodGate.ok) continue;
+      const recorded = t.completion_evidence
+        ? extractDoneEvidence(`DONE_EVIDENCE: ${t.completion_evidence}`)
+        : null;
+      const evGate = verifyDoneEvidence(dodGate.items, recorded);
+      if (!evGate.ok) continue;
+      if (await runTestCommand(String(t.test_command))) {
         updateWorkTask(t.id, { status: 'completed' });
         state.lastCompletedAt = new Date().toISOString();
         state.lastSummary = `verified ${t.title}`;
         state.consecutiveFailures = 0;
-        void t;
         delete state.deferred[t.id];
+        delete state.failedRetries[t.id];
       }
     }
     all = openTasks(projectId);
-    if (all.length === 0) {
-      // Ask deferrals if any, otherwise stop cleanly.
+    const groupedParents = autoCompleteGroupParents(projectId);
+    if (groupedParents > 0) {
+      all = openTasks(projectId);
+      if (deps) deps.notify(`TASK LOOP ✓ ${groupedParents} parent task(s) completed (all subtasks done).`, 'task-loop');
+    }
+    const planSteps = projectTasksFor(projectId);
+    const allDone = planSteps.length > 0
+      && planSteps.every((t) => TERMINAL_LOOP_STATUSES.has(t.status));
+    if (all.length === 0 || (allDone && !all.some((t) => t.status === 'failed'))) {
+      // Ask deferrals if any.
       if (maybeAskDeferred(projectId, state)) { state.busy = false; writeTaskLoopState(state); return; }
-      stopTaskLoop('no open work tasks');
+      // Plan complete: every step is completed/cancelled/review → send the final
+      // confirmation report and turn the loop OFF so the UI doesn't look
+      // stuck "active" on the last task. (If the plan is empty — no steps at
+      // all — keep the old stay-enabled idle behavior so the loop can pick up
+      // tasks added later.)
+      if (allDone) {
+        const plan = projectId ? getProject(projectId) : null;
+        const doneCount = planSteps.filter((t) => t.status === 'completed').length;
+        const reviewCount = planSteps.filter((t) => t.status === 'review').length;
+        if (deps) {
+          const summary = (state.lastSummary || '').trim();
+          const head = reviewCount > 0
+            ? `TASK LOOP 👁 PLAN FINISHED — ${plan ? plan.name : 'plan'}: ${doneCount}/${planSteps.length} steps completed, ${reviewCount} need review.`
+            : `TASK LOOP ✓ PLAN COMPLETE — ${plan ? plan.name : 'plan'}: ${doneCount}/${planSteps.length} steps completed.`;
+          deps.notify(
+            `${head}${summary ? `\nLast step: ${summary}` : ''}`,
+            'task-loop',
+          );
+        }
+        writeLoopConfig({ ...cfg, enabled: false, armedAt: null });
+        // Unload the finished plan from the chamber so a later bare start cannot
+        // re-fire the completed plan; it must be explicitly loaded again.
+        if (projectId) updateProject(projectId, { active: 0, loop_enabled: 0, loop_armed_at: null });
+        state.phase = 'idle';
+        state.currentTaskId = null;
+        state.jobId = null;
+        state.planPath = null;
+        state.busy = false;
+        writeTaskLoopState(state);
+        return;
+      }
+      // No open tasks yet (empty plan / waiting) — stay enabled and idle so
+      // START keeps watching for newly added tasks.
       state.phase = 'idle';
       state.currentTaskId = null;
+      state.jobId = null;
+      state.planPath = null;
       state.busy = false;
       writeTaskLoopState(state);
+      scheduleLoopTick(Math.max(1, cfg.intervalMinutes || 5) * 60_000);
       return;
     }
 
@@ -372,8 +821,9 @@ export async function runTaskLoopStep(): Promise<void> {
     for (const t of all.filter((x) => x.status === 'in_progress')) {
       const attempts = Number(t.attempts) || 0;
       if (attempts >= MAX_TASK_ATTEMPTS) {
-        updateWorkTask(t.id, { status: 'failed', attempts: 0, deferred: 0 });
+        updateWorkTask(t.id, { status: 'failed', attempts: 0, deferred: 0, completion_evidence: '' });
         delete state.deferred[t.id];
+        state.consecutiveFailures = (Number(state.consecutiveFailures) || 0) + 1;
         parkedFailed++;
         continue;
       }
@@ -384,13 +834,29 @@ export async function runTaskLoopStep(): Promise<void> {
       if (deps) {
         deps.notify(`TASK LOOP ↻ ${parkedFailed} task(s) failed — will retry from the top once the rest are done.`, 'task-loop');
       }
+      if (state.consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
+        if (deps) {
+          deps.notify(
+            `TASK LOOP ⏸ paused — ${state.consecutiveFailures} consecutive task failure(s). Fix the failing task/test, then restart the loop.`,
+            'task-loop',
+          );
+        }
+        writeLoopConfig({ ...cfg, enabled: false, armedAt: null });
+        state.phase = 'idle';
+        state.currentTaskId = null;
+        state.jobId = null;
+        state.planPath = null;
+        state.lastSummary = `paused after ${state.consecutiveFailures} consecutive failures`;
+        writeTaskLoopState(state);
+        return;
+      }
     }
 
-    // 2. Otherwise pick the highest-priority runnable (non-deferred, non-failed)
-    //    pending task.
+    // 2. Otherwise pick the next runnable pending task in explicit position
+    //    order; a parent waits until all of its subtasks are completed.
     if (!chosen) {
-      const pending = leafFirst(all.filter((t) => t.status !== 'failed' && t.status !== 'in_progress' && !Number(t.deferred)));
-      const pick = sortPending(pending)[0];
+      const byParent = childrenIndex(projectTasksFor(projectId));
+      const pick = sortPending(all.filter((t) => isRunnablePending(t, byParent)))[0];
       if (pick) chosen = pick;
     }
 
@@ -401,31 +867,68 @@ export async function runTaskLoopStep(): Promise<void> {
       return;
     }
 
-    // 2c. Retry pass: only when the rest is done, requeue the failed tasks at
-    //     the top and try them again (no looping a failing task in place).
-    let retrying = 0;
+    // 2c. Retry pass: only when the rest is done, requeue still-retryable
+    //     failed tasks at the top ONCE; if they fail again the loop stops so a
+    //     test that cannot be fixed does not loop forever.
     if (!chosen) {
       const failedNow = all.filter((t) => t.status === 'failed');
-      if (failedNow.length > 0) {
-        retrying = failedNow.length;
-        for (const t of failedNow) {
-          updateWorkTask(t.id, { status: 'pending', attempts: 0, deferred: 0, priority: 'urgent' });
+      const retryable = failedNow.filter((t) => (Number(state.failedRetries?.[t.id]) || 0) < 1);
+      if (retryable.length > 0) {
+        for (const t of retryable) {
+          state.failedRetries[t.id] = (Number(state.failedRetries[t.id]) || 0) + 1;
+          updateWorkTask(t.id, { status: 'pending', attempts: 0, deferred: 0, priority: 'urgent', completion_evidence: '' });
         }
         const refreshed = openTasks(projectId);
-        const retryQueue = leafFirst(refreshed.filter((t) => t.status === 'pending' && !Number(t.deferred)));
+        const byParent = childrenIndex(projectTasksFor(projectId));
+        const retryQueue = refreshed.filter((t) => isRunnablePending(t, byParent));
         chosen = sortPending(retryQueue)[0];
         if (deps) {
-          deps.notify(`TASK LOOP ↻ retrying ${retrying} failed task(s) from the top.`, 'task-loop');
+          deps.notify(`TASK LOOP ↻ retrying ${retryable.length} failed task(s) from the top.`, 'task-loop');
         }
+      } else if (failedNow.length > 0) {
+        if (deps) {
+          deps.notify(
+            `TASK LOOP ⛔ STOPPED — ${failedNow.length} task(s) failed after retries: ${failedNow.map((t) => `[${t.id}] ${oneLine(t.title, 60)}`).join(', ')}. Fix the task/test and reopen it, then restart the loop.`,
+            'task-loop',
+          );
+        }
+        writeLoopConfig({ ...cfg, enabled: false, armedAt: null });
+        state.phase = 'idle';
+        state.currentTaskId = null;
+        state.jobId = null;
+        state.planPath = null;
+        state.lastSummary = `stopped: ${failedNow.length} failed task(s) could not be fixed`;
+        writeTaskLoopState(state);
+        return;
       }
     }
 
     if (!chosen) {
-      stopTaskLoop('no open work tasks');
       state.phase = 'idle';
       state.currentTaskId = null;
+      state.jobId = null;
+      state.planPath = null;
       state.busy = false;
       writeTaskLoopState(state);
+      scheduleLoopTick(Math.max(1, cfg.intervalMinutes || 5) * 60_000);
+      return;
+    }
+
+    // Evidence discipline gate: a task cannot start without a declared
+    // definition-of-done checklist (proof per item, or n/a with a reason).
+    const dodCheck = parseDefinitionOfDone(chosen.definition_of_done);
+    if (!dodCheck.ok) {
+      const msg = `NOT STARTED — definition_of_done required before the task loop can run this task (${dodCheck.error}). Add a proof checklist and reopen as pending.`;
+      updateWorkTask(chosen.id, { status: 'review', summary: msg });
+      state.lastSummary = msg.slice(0, 240);
+      if (deps) {
+        deps.notify(
+          `TASK LOOP ⚠ [${chosen.id}] ${oneLine(chosen.title, 80)} — ${msg}`,
+          'task-loop',
+        );
+      }
+      writeTaskLoopState(state);
+      chainNextSoon(projectId);
       return;
     }
 
@@ -450,18 +953,56 @@ export async function runTaskLoopStep(): Promise<void> {
       );
     }
 
-    const prompt = buildWorkerPrompt(chosen, cfg, planPath, state.answers, jobId);
-    const model = (cfg.model || '').trim().replace(/^local:/, '') || 'qwen4-35b-a3b-unlocked';
+    // Minimal context: only pass a handoff from the previous task when this
+    // task is a direct sibling under the same parent (or a retry of the same
+    // task). Independent tasks start with no prior-task summary.
+    const sameTask = state.lastTaskId === chosen.id;
+    const sameParentSibling = !!chosen.parent_id && state.lastTaskParentId === chosen.parent_id;
+    const previousSummary = (sameTask || sameParentSibling) ? (state.lastSummary || '') : '';
+    const prompt = buildWorkerPrompt(chosen, cfg, planPath, state.answers, jobId, previousSummary);
+    // Automated plan mode: the plan is authored on Vulkan (the seat), and the
+    // execution worker always runs on Atlas (the fast model). No manual toggle.
+    const atlasModel = (getRouterState('atlas:model') || '').trim().replace(/^local:/, '');
+    const model = atlasModel || (cfg.model || '').trim().replace(/^local:/, '') || 'qwen4-35b-a3b-unlocked';
+    const stepTools = taskTools(chosen);
+    try { console.error(`[task-loop] step ${chosen.id} tools=${stepTools.length ? stepTools.join(',') : 'default'} model=${model}`); } catch { /* ignore */ }
     let worker: { content: string; exitCode: number | null };
+    // Babysitter: a 5-minute check-in while a step is running so a stalled step
+    // is visible/accounted for, not a silent hang.
+    const watchdog = setInterval(() => {
+      try {
+        const mins = Math.max(1, Math.round((Date.now() - (state.startedAt || Date.now())) / 60000));
+        deps?.notify(`TASK LOOP ⏱ check-in — [${chosen.id}] still running (${mins}m, phase ${state.phase})`, 'task-loop');
+      } catch { /* best effort */ }
+    }, 5 * 60 * 1000);
+    const wd: any = watchdog;
+    if (wd && typeof wd.unref === 'function') wd.unref();
     try {
-      worker = await deps.runWorker(prompt, model);
+      // Research steps dispatch the deep-research pipeline as their worker body
+      // (one pipeline, three doors — see deep-research.ts).
+      const rq = researchStepQuery(chosen);
+      if (rq) {
+        try {
+          const rs = await runDeepResearch(rq);
+          const reportPath = rs.reportPath || '';
+          worker = (rs.phase === 'done' && reportPath)
+            ? { content: researchDoneContent(chosen, reportPath), exitCode: 0 }
+            : { content: `deep research failed: ${rs.error || rs.phase}`, exitCode: 1 };
+        } catch (err: any) {
+          worker = { content: `deep research error: ${String(err?.message ?? err)}`, exitCode: 1 };
+        }
+      } else {
+        worker = await deps.runWorker(prompt, model, { tools: stepTools });
+      }
     } catch (err: any) {
       worker = { content: `worker error: ${String(err?.message ?? err)}`, exitCode: 1 };
+    } finally {
+      clearInterval(watchdog);
     }
     const content = cleanText(worker?.content || '');
 
     // Stopped while the worker was running? Discard its result and stay idle.
-    if (!readGoalHeartbeatConfig().enabled) {
+    if (!readLoopConfig().enabled) {
       state.phase = 'idle';
       state.currentTaskId = null;
       state.jobId = null;
@@ -474,7 +1015,8 @@ export async function runTaskLoopStep(): Promise<void> {
     // Needs user input? Defer this task to the end; ask all at once later.
     const questions = parseNeedsInput(content);
     if (questions && questions.length) {
-      updateWorkTask(chosen.id, { status: 'pending', deferred: 1, attempts: 0 });
+      updateWorkTask(chosen.id, { status: 'pending', deferred: 1, attempts: 0, completion_evidence: '' });
+      delete state.failedRetries[chosen.id];
       state.deferred[chosen.id] = { title: chosen.title, questions };
       state.phase = 'idle';
       state.currentTaskId = null;
@@ -488,33 +1030,81 @@ export async function runTaskLoopStep(): Promise<void> {
       return;
     }
 
-    // Host test gate.
-    let testOk = true;
-    if (chosen.test_command) {
-      state.phase = 'testing';
-      writeTaskLoopState(state);
-      testOk = runTestCommand(String(chosen.test_command));
+    // Evidence gate: every declared definition-of-done item must be backed by
+    // concrete evidence in the worker's final message before the task can be
+    // marked completed (or parked for review).
+    const evidenceItems = extractDoneEvidence(content);
+    const evidenceGate = verifyDoneEvidence(dodCheck.items, evidenceItems);
+    let outcome: 'completed' | 'review' | 'retry';
+    if (!evidenceGate.ok) {
+      outcome = 'retry';
+      if (deps) {
+        deps.notify(
+          `TASK LOOP ↻ ${jobId} — [${chosen.id}] ${oneLine(chosen.title, 80)} — completion evidence incomplete: ${oneLine(evidenceGate.error || 'invalid DONE_EVIDENCE', 240)}`,
+          'task-loop',
+        );
+      }
+    } else {
+      // Mercury binary validator — an independent model check of the evidence
+      // against the DoD. Unavailable => skip (the deterministic gate stays the
+      // source of truth). A confident fail sends the task back for a retry.
+      const mcheck = await mercuryValidate(chosen, evidenceItems, evidenceGate.json || '');
+      if (mcheck && !mcheck.pass) {
+        outcome = 'retry';
+        if (deps) {
+          deps.notify(
+            `TASK LOOP ↻ ${jobId} — [${chosen.id}] ${oneLine(chosen.title, 80)} — mercury validator: incomplete${mcheck.missing.length ? ` (missing: ${oneLine(mcheck.missing.join('; '), 200)})` : ''}`,
+            'task-loop',
+          );
+        }
+      } else if (chosen.test_command) {
+        // Host test gate. A task with a test_command completes only if it passes
+        // AND evidence covers every checklist item.
+        state.phase = 'testing';
+        writeTaskLoopState(state);
+        updateWorkTask(chosen.id, { completion_evidence: evidenceGate.json || '' });
+        outcome = (await runTestCommand(String(chosen.test_command))) ? 'completed' : 'retry';
+      } else {
+        // A task WITHOUT a test_command never self-completes from the worker's
+        // prose — it is parked in `review` for the owner with its evidence.
+        updateWorkTask(chosen.id, { completion_evidence: evidenceGate.json || '' });
+        outcome = 'review';
+      }
     }
 
-    if (testOk) {
-      updateWorkTask(chosen.id, { status: 'completed' });
+    if (outcome === 'completed' || outcome === 'review') {
+      const finalStatus = outcome === 'completed' ? 'completed' : 'review';
+      const summaryText = stripDoneEvidenceLine(content);
+      const stepSummary = oneLine(summaryText, 400);
+      updateWorkTask(chosen.id, { status: finalStatus, summary: stepSummary });
       state.lastCompletedAt = new Date().toISOString();
-      state.lastSummary = oneLine(content, 240);
+      state.lastSummary = oneLine(summaryText, 240);
+      state.lastTaskId = chosen.id;
+      state.lastTaskParentId = chosen.parent_id || null;
       state.consecutiveFailures = 0;
       state.phase = 'idle';
       state.currentTaskId = null;
       state.jobId = null;
       state.planPath = null;
       delete state.deferred[chosen.id];
+      delete state.failedRetries[chosen.id];
       // Clear stored answers once no deferred tasks remain open.
       const deferredRemain = getWorkTasks().some((t) => isOpen(t) && Number(t.deferred));
       if (!deferredRemain) state.answers = null;
       if (deps) {
-        const summaryLine = oneLine(content, 240);
-        deps.notify(
-          `TASK LOOP ✓ ${jobId} — [${chosen.id}] ${oneLine(chosen.title, 80)}${chosen.test_command ? ' — test passed' : ''}${summaryLine ? `\n${summaryLine}` : ''}`,
-          'task-loop',
-        );
+        const summaryLine = oneLine(summaryText, 240);
+        const evidenceNote = `${dodCheck.items.length}/${dodCheck.items.length} proof items evidenced`;
+        if (outcome === 'completed') {
+          deps.notify(
+            `TASK LOOP ✓ ${jobId} — [${chosen.id}] ${oneLine(chosen.title, 80)} — test passed (${evidenceNote})${summaryLine ? `\n${summaryLine}` : ''}`,
+            'task-loop',
+          );
+        } else {
+          deps.notify(
+            `TASK LOOP 👁 ${jobId} — [${chosen.id}] ${oneLine(chosen.title, 80)} — needs review (no test_command; ${evidenceNote})${summaryLine ? `\n${summaryLine}` : ''}`,
+            'task-loop',
+          );
+        }
       }
       writeTaskLoopState(state);
       // If only deferred tasks remain, ask all questions now; otherwise keep
@@ -522,7 +1112,9 @@ export async function runTaskLoopStep(): Promise<void> {
       if (!maybeAskDeferred(projectId, state)) chainNextSoon(projectId);
     } else {
       // Leave in_progress so the next fire retries it (bounded by attempts) —
-      // chain immediately instead of idling for the whole interval.
+      // clear evidence from this attempt so a stale proof cannot complete a
+      // later retry, then chain immediately instead of idling.
+      updateWorkTask(chosen.id, { completion_evidence: '' });
       state.phase = 'executing';
       writeTaskLoopState(state);
       chainNextSoon(projectId);
@@ -530,6 +1122,12 @@ export async function runTaskLoopStep(): Promise<void> {
   } catch (err: any) {
     state.phase = 'idle';
     state.lastSummary = `loop error: ${String(err?.message ?? err)}`;
+    try {
+      const c = readLoopConfig();
+      const mins = Math.max(1, Number(c.intervalMinutes) || 5);
+      deps?.notify(`TASK LOOP ⚠ loop error: ${String(err?.message ?? err).slice(0, 240)} — retrying in ${mins}m`, 'task-loop');
+      if (c.enabled && !state.awaitingInput) scheduleLoopTick(mins * 60_000);
+    } catch { /* best effort */ }
   } finally {
     state.busy = false;
     writeTaskLoopState(state);
@@ -581,7 +1179,7 @@ function parseArmTime(text: string): { iso: string | null; note: string } {
 export function handleTaskLoopChatCommand(text: string): boolean {
   const t = cleanText(text).trim();
   if (!t) return false;
-  const cfg = readGoalHeartbeatConfig();
+  const cfg = readLoopConfig();
   const st = readTaskLoopState();
 
   const isStop = LOOP_DISABLE_RE.test(t) || LOOP_OFF_RE.test(t);
@@ -607,7 +1205,7 @@ export function handleTaskLoopChatCommand(text: string): boolean {
   if (!isStart) return false;
 
   const nextCfg: GoalHeartbeatConfig = { ...cfg, enabled: true, armedAt: null };
-  writeGoalHeartbeatConfig(nextCfg);
+  writeLoopConfig(nextCfg);
   syncTaskLoopTask(nextCfg);
   if (st.awaitingInput) {
     st.awaitingInput = false;
@@ -632,20 +1230,20 @@ export function handleTaskLoopUserReply(text: string): boolean {
   state.deferred = {};
   // Clear prior answers when the new batch starts fresh.
   for (const t of getWorkTasks()) {
-    if (Number(t.deferred)) updateWorkTask(t.id, { deferred: 0 });
+    if (Number(t.deferred)) updateWorkTask(t.id, { deferred: 0, completion_evidence: '' });
   }
   writeTaskLoopState(state);
 
-  const cfg = readGoalHeartbeatConfig();
+  const cfg = readLoopConfig();
   const nextCfg: GoalHeartbeatConfig = { ...cfg, enabled: true, armedAt: null };
-  writeGoalHeartbeatConfig(nextCfg);
+  writeLoopConfig(nextCfg);
   syncTaskLoopTask(nextCfg);
   return true;
 }
 
 /** Start/stop the internal loop timer from config (no scheduled_tasks row). */
 export function syncTaskLoopTask(cfgIn?: GoalHeartbeatConfig): void {
-  const cfg = cfgIn || readGoalHeartbeatConfig();
+  const cfg = cfgIn || readLoopConfig();
   if (!cfg.enabled) {
     cancelLoopTick();
     return;
@@ -655,8 +1253,8 @@ export function syncTaskLoopTask(cfgIn?: GoalHeartbeatConfig): void {
 
 /** Stop the loop immediately: cancel the timer, kill the worker, go idle. */
 export function stopTaskLoop(reason: string): void {
-  const cfg = readGoalHeartbeatConfig();
-  writeGoalHeartbeatConfig({ ...cfg, enabled: false, armedAt: null });
+  const cfg = readLoopConfig();
+  writeLoopConfig({ ...cfg, enabled: false, armedAt: null });
   cancelLoopTick();
   // Kill the in-flight worker child so STOP actually stops immediately.
   try { deps?.killWorker?.(); } catch { /* best effort */ }
@@ -684,16 +1282,18 @@ export function ensureTaskLoopTask(): void {
     writeTaskLoopState(st);
   }
   // Resume an enabled loop after a restart (internal timer, not a schedule).
-  if (readGoalHeartbeatConfig().enabled && !st.awaitingInput) scheduleLoopTick(1000);
+  if (readLoopConfig().enabled && !st.awaitingInput) scheduleLoopTick(1000);
 }
 
 export function getTaskLoopStatus() {
-  const cfg = readGoalHeartbeatConfig();
+  const cfg = readLoopConfig();
   const projectId = (cfg.projectId || '').trim() || null;
   const state = readTaskLoopState();
   const open = openTasks(projectId);
   const inProgress = open.find((t) => t.status === 'in_progress') || null;
-  const pending = sortPending(leafFirst(open.filter((t) => t.status !== 'failed' && t.status !== 'in_progress')));
+  const byParent = childrenIndex(projectTasksFor(projectId));
+  const pending = sortPending(open.filter((t) => isRunnablePending(t, byParent)));
+  const review = open.filter((t) => t.status === 'review');
   const next = inProgress || pending[0] || null;
   return {
     enabled: cfg.enabled,
@@ -703,6 +1303,7 @@ export function getTaskLoopStatus() {
     armedAt: cfg.armedAt,
     lastInjectedAt: cfg.lastInjectedAt,
     openCount: open.length,
+    reviewCount: review.length,
     inProgress: inProgress ? taskSummary(inProgress) : null,
     nextTask: next ? taskSummary(next) : null,
     scheduledNextRun: null,

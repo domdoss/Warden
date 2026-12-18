@@ -20,40 +20,6 @@ function composeImagegenPrompt(input: any): string {
 }
 
 /**
- * Unload every resident Ollama model so the local image generator (SD.cpp:
- * ~7.6 GB denoiser + ~8.7 GB text encoder) has the VRAM it needs. Called while
- * the `imagegen` chat lock is held, so no chat turn can grab it back mid-run.
- */
-async function unloadOllamaForImagegen(): Promise<string[]> {
-  const unloaded: string[] = [];
-  try {
-    const ps = await fetch(`${OLLAMA_URL}/api/ps`, {
-      signal: AbortSignal.timeout(5000),
-    });
-    if (!ps.ok) return unloaded;
-    const data = (await ps.json()) as { models?: Array<{ name?: string }> };
-    for (const m of data.models || []) {
-      if (!m?.name) continue;
-      try {
-        await fetch(`${OLLAMA_URL}/api/generate`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          signal: AbortSignal.timeout(15000),
-          body: JSON.stringify({ model: m.name, keep_alive: 0 }),
-        });
-        unloaded.push(m.name);
-      } catch {
-        /* best effort */
-      }
-    }
-    if (unloaded.length) await new Promise((r) => setTimeout(r, 1500));
-  } catch {
-    /* Ollama down — nothing to unload */
-  }
-  return unloaded;
-}
-
-/**
  * In-flight image-generation job. One at a time. The POST starts it and returns
  * immediately; the app polls /api/imagegen/status until `running` goes false, so
  * no request timeout can cut a slow render short.
@@ -64,6 +30,8 @@ let imagegenJob: {
   url?: string;
   error?: string;
   startedAt?: number;
+  names?: string[];
+  urls?: string[];
 } = { running: false };
 
 // Generated images live outside the volatile app tree so an update/rebuild can't
@@ -123,7 +91,6 @@ import { propagateOpsModel } from './ops-model.js';
 import { loadMemoryTree, runMemoryClassification, treeActivity, memoryTreeRunning, noteTreeActivity, filedTreeFacts, maybeBackfillTreeFacts, scanConfig, setScanConfig, requestScanAbort } from './memory-tree.js';
 import {
   ASSISTANT_NAME,
-  CONTAINER_IMAGE,
   DEFAULT_MODEL_MODE,
   IDLE_TIMEOUT,
   LOCAL_ASSISTANT_NAME,
@@ -151,6 +118,20 @@ const dismissDraft = (_id: unknown): null => null;
 const researchBlog = async (_topicsHint: string): Promise<null> => null;
 import { readGoalHeartbeatConfig, writeGoalHeartbeatConfig, type GoalHeartbeatConfig } from './goal-heartbeat.js';
 import { syncTaskLoopTask, getTaskLoopStatus, ensureTaskLoopTask, stopTaskLoop } from './task-loop.js';
+import { getDeepResearchStatus, startDeepResearch, resetDeepResearchStatus } from './deep-research.js';
+import { normalizeTaskStatus, verifyTaskCompletion } from './work-task-gate.js';
+import { parseDefinitionOfDone } from './definition-of-done.js';
+
+function normalizeDodBody(body: Record<string, any>): { ok: boolean; error?: string; value?: string } {
+  const raw = body.definition_of_done !== undefined ? body.definition_of_done : body.definitionOfDone;
+  if (raw === undefined) return { ok: true };
+  if (raw === null || (typeof raw === 'string' && !raw.trim()) || (Array.isArray(raw) && raw.length === 0)) {
+    return { ok: true, value: '' };
+  }
+  const parsed = parseDefinitionOfDone(raw);
+  if (!parsed.ok) return { ok: false, error: `invalid definition_of_done: ${parsed.error}` };
+  return { ok: true, value: parsed.json };
+}
 import { ollamaIsAvailable } from './ollama-client.js';
 import { ollamaModelSupportsThinking } from './ollama-native.js';
 import {
@@ -253,6 +234,10 @@ import {
   getActiveTimers,
   getWorkTasks,
   getWorkTask,
+  getActivePlan,
+  setActivePlan,
+  resolveProjectId,
+  updateProject as updateProjectDb,
   createWorkTask,
   updateWorkTask,
   deleteWorkTask as deleteWorkTaskDb,
@@ -293,7 +278,6 @@ import {
 import { getDb, getSatelliteIp, clearChatMessages } from './db.js';
 import { AgentSessionStore } from './agent-session-store.js';
 import { encryptApiKey } from './encryption.js';
-import httpProxy from 'http-proxy';
 import { WebSocketServer, WebSocket } from 'ws';
 import { spawnPty, nodePtyIsAvailable, type PtySession } from './pty-server.js';
 const opencodePtyState: { pty: PtySession | null; buf: Buffer; clients: Set<any> } = {
@@ -353,10 +337,20 @@ import { handleMobileRequest, initMobile } from './mobile.js';
 import { handleSysRequest } from './sysview.js';
 import { handleServicesRequest } from './services.js';
 import { handleVideoRequest } from './video.js';
+import { handleVideogenRequest } from './videogen.js';
+import {
+  CT_BLOCKED_ERROR,
+  isVisualPipelineBusy,
+  isVisualsBlocked,
+  reloadStrata,
+  setVisualPipelineBusy,
+  stopStrata,
+  strataResident,
+} from './visual-pipeline.js';
 import { handleCloudbotRequest } from './cloudbot.js';
 import { handleGptBridgeRequest } from './gpt-bridge.js';
 import { handleAgentsRequest } from './agents.js';
-import { startBcaiBridge } from './openai-bridge.js';
+import { startBcaiBridge, cancelBcaiPlanGate, isBcaiPlanGateActive, isBcaiPlanGateVeto, vetoBcaiPlanGate } from './openai-bridge.js';
 import { handleSudoRequest } from './sudo-broker.js';
 import { handleDesktopStateRequest } from './desktop-state.js';
 import { handleVoiceRequest as handleVoiceLevelRequest } from './voice.js';
@@ -366,8 +360,7 @@ import { handleTelemetryRequest } from './telemetry.js';
 import { handleGenerationRequest } from './telemetry.js';
 import { handleModelsRequest } from './telemetry.js';
 
-// Quick HTTP probe — confirms an in-container service is actually serving,
-// not just that the docker port mapping exists.
+// Quick HTTP probe — confirms a local service is actually serving.
 function probeLocalPort(port: number, path: string): Promise<boolean> {
   return new Promise((resolve) => {
     const req = http.request({ host: '127.0.0.1', port, method: 'GET', path, timeout: 800 }, (res) => {
@@ -881,115 +874,6 @@ function getDiskUsage(): Array<{ mount: string; percent: number; usedBytes: numb
   return out;
 }
 
-async function handleStressTest(req: http.IncomingMessage, res: http.ServerResponse) {
-  const raw = await parseBody(req);
-  const body = JSON.parse(raw.toString());
-  const count = Math.min(Math.max(parseInt(body.count, 10) || 10, 1), 100);
-  const mode = body.mode === 'light' ? 'light' : 'heavy';
-
-  const agentRunnerSrc = path.join(process.cwd(), 'container', 'agent-runner', 'src');
-  if (!fs.existsSync(agentRunnerSrc)) {
-    return json(res, { ok: false, error: 'agent-runner source not found' }, 500);
-  }
-
-  // For light mode, pre-compile once on host and mount the dist into every container
-  const benchDistDir = path.join(DATA_DIR, 'sessions', '_bench', 'agent-runner-dist');
-  if (mode === 'light') {
-    const needsCompile = !fs.existsSync(path.join(benchDistDir, 'index.js'));
-    if (needsCompile) {
-      try {
-        fs.mkdirSync(benchDistDir, { recursive: true });
-        execSync(
-          `npx tsc --outDir ${JSON.stringify(benchDistDir)} --rootDir ${JSON.stringify(agentRunnerSrc)} --target ES2022 --module NodeNext --moduleResolution NodeNext --esModuleInterop --skipLibCheck`,
-          { cwd: path.join(process.cwd(), 'container', 'agent-runner'), timeout: 30000, stdio: 'ignore' },
-        );
-      } catch {
-        return json(res, { ok: false, error: 'Pre-compile failed' }, 500);
-      }
-    }
-  }
-
-  const baseline = getSystemMetrics();
-  const wallStart = Date.now();
-  let peakCpu = baseline.cpuPercent;
-  let peakMemPercent = baseline.memPercent;
-
-  const metricsInterval = setInterval(() => {
-    const m = getSystemMetrics();
-    if (m.cpuPercent > peakCpu) peakCpu = m.cpuPercent;
-    if (m.memPercent > peakMemPercent) peakMemPercent = m.memPercent;
-  }, 125);
-
-  const results: Array<{ index: number; bootMs: number; exitCode: number | null }> = [];
-  const timestamp = Date.now();
-
-  const promises = Array.from({ length: count }, (_, i) => {
-    const containerName = `dockbox-bench-${i + 1}-${timestamp}`;
-    const spawnTime = Date.now();
-
-    const args = mode === 'light'
-      ? [
-          'run', '--rm', '--name', containerName,
-          '--entrypoint', 'node',
-          '-v', `${benchDistDir}:/tmp/dist:ro`,
-          '-e', 'NODE_PATH=/app/node_modules',
-          CONTAINER_IMAGE,
-          '-e', 'process.exit(0)',
-        ]
-      : [
-          'run', '--rm', '--name', containerName,
-          '--entrypoint', '/bin/bash',
-          '-v', `${agentRunnerSrc}:/app/src:ro`,
-          CONTAINER_IMAGE,
-          '-c', 'cd /app && npx tsc --outDir /tmp/dist 2>&1 >/dev/null && node -e "process.exit(0)"',
-        ];
-
-    return new Promise<void>((resolve) => {
-      // container-runtime binary was removed; spawn will ENOENT and report exitCode -1.
-      const proc = spawn('/usr/local/bin/container-runtime-deleted', args, { stdio: 'ignore' });
-
-      proc.on('close', (code) => {
-        results.push({ index: i + 1, bootMs: Date.now() - spawnTime, exitCode: code });
-        resolve();
-      });
-
-      proc.on('error', () => {
-        results.push({ index: i + 1, bootMs: Date.now() - spawnTime, exitCode: -1 });
-        resolve();
-      });
-    });
-  });
-
-  await Promise.all(promises);
-  clearInterval(metricsInterval);
-
-  const finalMetrics = getSystemMetrics();
-  if (finalMetrics.cpuPercent > peakCpu) peakCpu = finalMetrics.cpuPercent;
-  if (finalMetrics.memPercent > peakMemPercent) peakMemPercent = finalMetrics.memPercent;
-
-  const wallTimeMs = Date.now() - wallStart;
-  const bootTimes = results.map(r => r.bootMs).sort((a, b) => a - b);
-  const success = results.filter(r => r.exitCode === 0).length;
-
-  return json(res, {
-    ok: true,
-    mode,
-    count,
-    wallTimeMs,
-    avgBootMs: Math.round(bootTimes.reduce((a, b) => a + b, 0) / bootTimes.length),
-    minBootMs: bootTimes[0],
-    maxBootMs: bootTimes[bootTimes.length - 1],
-    medianBootMs: bootTimes[Math.floor(bootTimes.length / 2)],
-    peakCpuPercent: peakCpu,
-    peakMemPercent,
-    baselineCpuPercent: baseline.cpuPercent,
-    baselineMemPercent: baseline.memPercent,
-    success,
-    failed: count - success,
-    perContainer: results.sort((a, b) => a.index - b.index),
-  });
-}
-
 function getStatusData() {
   const groups = deps.registeredGroups();
   const queueStatus = deps.queue.getStatus();
@@ -1125,13 +1009,8 @@ async function handleMessages(
       // Hide legacy AWARENESS trigger rows (pre-2026-09-15 eyes detector) —
       // internal events, not user-facing chat.
       .filter((m: any) => !(m.content || '').startsWith('AWARENESS'));
-    const planMode = getRouterState('plan') === '1';
-    // The approval card only exists in plan mode. A planning turn that was in
-    // flight when the user approved can write plan_ready AFTER the approval
-    // cleared it; gating the read keeps that stale row from pinning a card on
-    // a chat that is no longer planning (the "Approve & Implement is stuck" bug).
-    const planReady = planMode ? readPlanReady() : null;
-    return json(res, { messages, jid, planMode, planReady });
+    const planMode = !!getTaskLoopStatus().enabled;
+    return json(res, { messages, jid, planMode, planReady: null });
   }
 
   if (req.method === 'POST') {
@@ -1149,6 +1028,33 @@ async function handleMessages(
     if (!body.text) return error(res, 'text required');
 
     const jid = body.jid || getMainJid() || WEB_DASHBOARD_JID;
+
+    // BC-AI plan gate: an owner veto (no/stop/cancel/...) within the auto-run
+    // window cancels the pending plan instead of becoming a chat turn or the
+    // hard-kill control word. Stored with channel='ct-confirm' so it shows in
+    // the dashboard but is excluded from agent pickup.
+    if (!body.is_bot_message && String(body.sender_name || '') !== 'BC-AI'
+        && isBcaiPlanGateActive() && isBcaiPlanGateVeto(body.text)) {
+      const canceled = await vetoBcaiPlanGate();
+      if (canceled) {
+        const vetoMsg: NewMessage = {
+          id: `dashboard-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+          chat_jid: jid,
+          sender: 'dashboard',
+          sender_name: body.sender_name || OWNER_NAME,
+          content: body.text,
+          timestamp: new Date().toISOString(),
+          is_from_me: true,
+          is_bot_message: false,
+          idea: '',
+          attachment: '',
+          channel: 'ct-confirm',
+        };
+        deps.storeMessage(vetoMsg);
+        logger.info({ jid, text: body.text.trim().toLowerCase() }, 'BC-AI plan gate vetoed from chat');
+        return json(res, { ok: true, id: vetoMsg.id, planGateCancelled: true });
+      }
+    }
 
     // Panic word: a bare "stop" hard-kills the whole system instead of being
     // delivered to the agent as a chat message. The message is NOT stored,
@@ -1180,6 +1086,64 @@ async function handleMessages(
         });
       }
       return json(res, { ok: true, id: msg.id });
+    }
+
+    // BC-AI / CommunityTokens visual control commands: "block BC-AI visuals" /
+    // "unblock BC-AI visuals" are deterministic control input, NOT messages for
+    // the Warden text seat (which would otherwise try to answer them with the
+    // text model). Forward to the wrapper and store with channel='ct-confirm'
+    // so they appear in the dashboard but are excluded from agent pickup.
+    if (!body.is_bot_message) {
+      const rawText = body.text.trim();
+      const blockCmd = /^(?:block|disable|pause|turn off)\s+(?:bc-ai|ct|communitytokens)(?:\s+(?:visuals?|images?|videos?|imagegen))?[.!]?$/i.test(rawText);
+      const unblockCmd = /^(?:unblock|enable|resume|allow|turn on)\s+(?:bc-ai|ct|communitytokens)(?:\s+(?:visuals?|images?|videos?|imagegen))?[.!]?$/i.test(rawText);
+      if (blockCmd || unblockCmd) {
+        let blocked = blockCmd;
+        try {
+          const ctPort = Number(process.env.BCAI_PORT || 3202);
+          const r = await fetch(`http://127.0.0.1:${ctPort}/api/ct/block`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ blocked }),
+            signal: AbortSignal.timeout(3000),
+          });
+          if (r.ok) {
+            const d = (await r.json()) as any;
+            if (typeof d?.visualsBlocked === 'boolean') blocked = d.visualsBlocked;
+          }
+        } catch (err: any) {
+          logger.warn({ err: err?.message ?? err }, 'BC-AI block relay failed');
+        }
+        const msg: NewMessage = {
+          id: `dashboard-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+          chat_jid: jid,
+          sender: 'dashboard',
+          sender_name: body.sender_name || OWNER_NAME,
+          content: body.text,
+          timestamp: new Date().toISOString(),
+          is_from_me: true,
+          is_bot_message: false,
+          idea: '',
+          attachment: '',
+          channel: 'ct-confirm',
+        };
+        deps.storeMessage(msg);
+        deps.storeMessage({
+          id: `bot-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+          chat_jid: jid,
+          sender: 'assistant',
+          sender_name: 'BC-AI',
+          content: blocked
+            ? 'BC-AI visuals are now BLOCKED — image/video requests will be refused without unloading the text model.'
+            : 'BC-AI visuals are now allowed — image/video requests auto-approve and unload the text model for the job.',
+          timestamp: new Date().toISOString(),
+          is_from_me: false,
+          is_bot_message: true,
+          idea: '',
+        });
+        logger.info({ jid, blocked }, 'BC-AI visuals block state changed from chat');
+        return json(res, { ok: true, id: msg.id, visualsBlocked: blocked });
+      }
     }
 
     // Store model/mode preference for this JID — only when explicitly provided.
@@ -1288,7 +1252,7 @@ async function handlePlanModeToggle(
   const jid = body.jid || getMainJid() || WEB_DASHBOARD_JID;
   const on = body.planMode === true;
   setPlanModeState(on);
-  if (!on) clearPlanReady(); // leaving plan mode drops any pending approval
+  if (!on) { clearPlanReady(); cancelBcaiPlanGate(); } // leaving plan mode drops any pending approval/gate
   logger.info({ jid, on }, 'plan mode toggled');
   return json(res, { ok: true, planMode: on });
 }
@@ -1299,6 +1263,7 @@ async function handlePlanApprove(
 ): Promise<void> {
   const body = parseJsonBody(await parseBody(req)) as { jid?: string };
   const jid = body.jid || getMainJid() || WEB_DASHBOARD_JID;
+  cancelBcaiPlanGate();
   const ready = readPlanReady();
   // Turn off plan mode and clear the pending card regardless, so the user can
   // always get back to write mode even if the card data is stale.
@@ -1306,10 +1271,25 @@ async function handlePlanApprove(
   clearPlanReady();
   const planPath = ready?.planPath || '';
   const tmpDir = ready?.tmpDir || '';
-  const parts = ['Approved. Implement the plan now.'];
+  // Plan approval loads the plan into the chamber and fires the task loop.
+  // Execution runs as the standalone task-loop worker per step (fresh context),
+  // not as this chat seat implementing from the old conversation.
+  let fired = false;
+  const active = getActivePlan();
+  if (active) {
+    const goal = (active.loop_prompt || active.description || '').trim();
+    if (goal) {
+      updateProjectDb(active.id, { loop_prompt: goal, loop_enabled: 1, loop_armed_at: null });
+      syncTaskLoopTask();
+      fired = true;
+    }
+  }
+  const parts = fired
+    ? ['Plan approved — loaded into the chamber and fired (task loop started).']
+    : ['Approved. Implement the plan now.'];
   if (planPath) parts.push(`Plan file: ${planPath}`);
   if (tmpDir) parts.push(`Planning scratch (handoff): ${tmpDir}`);
-  parts.push('Read the plan first, then start at step 1. Do not re-plan unless a step is wrong.');
+  if (!fired) parts.push('Read the plan first, then start at step 1. Do not re-plan unless a step is wrong.');
   const text = parts.join('\n');
   const msg: NewMessage = {
     id: `plan-approve-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
@@ -1323,8 +1303,8 @@ async function handlePlanApprove(
     channel: 'web',
   };
   deps.storeMessage(msg);
-  logger.info({ jid, planPath }, 'plan approved — switched to write mode');
-  return json(res, { ok: true, planMode: false });
+  logger.info({ jid, planPath, fired }, 'plan approved — switched to write mode');
+  return json(res, { ok: true, planMode: false, fired });
 }
 
 async function handlePlanKeep(
@@ -1333,6 +1313,7 @@ async function handlePlanKeep(
 ): Promise<void> {
   const body = parseJsonBody(await parseBody(req)) as { jid?: string };
   const jid = body.jid || getMainJid() || WEB_DASHBOARD_JID;
+  cancelBcaiPlanGate();
   clearPlanReady();
   logger.info({ jid }, 'plan approval dismissed — staying in plan mode');
   return json(res, { ok: true });
@@ -1796,10 +1777,7 @@ async function handleSettings(res: http.ServerResponse): Promise<void> {
     assistantName: ASSISTANT_NAME,
     localAssistantName: LOCAL_ASSISTANT_NAME,
     timezone: envVals.TZ || TIMEZONE,
-    containerImage: CONTAINER_IMAGE,
-    containerTimeout: parseInt(process.env.CONTAINER_TIMEOUT || '7200000', 10),
     idleTimeout: IDLE_TIMEOUT,
-    maxConcurrentContainers: 1,
     groupsDir: GROUPS_DIR,
     // Read OLLAMA_URL live (process.env, updated by the save handler, then the
     // .env file) rather than the boot-cached config constant — otherwise the
@@ -1813,6 +1791,8 @@ async function handleSettings(res: http.ServerResponse): Promise<void> {
     // a blank row means the built-in default applies.
     maxOutputTokens: getRouterState('local:max_output_tokens') || '',
     vulkanModel: getRouterState('vulkan:model') || '',
+    // Which model runs the plan-mode planning stage: atlas (default) or vulkan.
+    planModel: (getRouterState('plan:model') || 'atlas') === 'vulkan' ? 'vulkan' : 'atlas',
     // One-tap escalation: while on, Atlas (the chat/background seat) runs the
     // Vulkan model. The previous Atlas model is remembered so turning it off
     // restores it.
@@ -1937,10 +1917,7 @@ async function handleSettingsSave(
     assistantName: 'ASSISTANT_NAME',
     localAssistantName: 'LOCAL_ASSISTANT_NAME',
     timezone: 'TZ',
-    containerImage: 'CONTAINER_IMAGE',
-    containerTimeout: 'CONTAINER_TIMEOUT',
     idleTimeout: 'IDLE_TIMEOUT',
-    maxConcurrentContainers: 'MAX_CONCURRENT_CONTAINERS',
     ollamaUrl: 'OLLAMA_URL',
     ollamaModel: 'OLLAMA_MODEL',
     ollamaChatModel: 'OLLAMA_CHAT_MODEL',
@@ -1968,6 +1945,11 @@ async function handleSettingsSave(
   }
   if (body.vulkanModel !== undefined) {
     setRouterState('vulkan:model', String(body.vulkanModel || ''));
+  }
+  if (body.planModel !== undefined) {
+    // Plan-stage model: 'vulkan' hands the whole plan-mode planning stage to
+    // the step-up; anything else resets it to Atlas.
+    setRouterState('plan:model', String(body.planModel || '').toLowerCase() === 'vulkan' ? 'vulkan' : 'atlas');
   }
   if (body.escalateVulkan !== undefined) {
     const on = !!body.escalateVulkan;
@@ -2203,7 +2185,7 @@ async function handleSettingsSave(
     setRouterState('thinking', String(body.thinking));
   }
   // Track whether any router-state settings were saved
-  const hadRouterState = body.escalateVulkan !== undefined ||
+  const hadRouterState = body.planModel !== undefined || body.escalateVulkan !== undefined ||
     body.runner !== undefined || body.hybridPrivacy !== undefined || body.localPrivateModel !== undefined ||
     body.vulkanModel !== undefined || body.supervisorModel !== undefined || body.drivingForce !== undefined ||
     body.irisModel !== undefined || body.artemisModel !== undefined ||
@@ -2803,10 +2785,6 @@ function handleHealth(res: http.ServerResponse): void {
       used: `${Math.round(mem.rss / 1024 / 1024)}MB`,
       total: `${Math.round(os.totalmem() / 1024 / 1024)}MB`,
     },
-    containers: {
-      active: 0,
-      max: 1,
-    },
     database: 'ok',
   });
 }
@@ -2829,39 +2807,13 @@ function handleSkills(res: http.ServerResponse): void {
     path.resolve(process.cwd(), 'src', 'x-integration.ts'),
   );
   // Feature detection
-  installed['add-pdf-reader'] = fs.existsSync(
-    path.resolve(
-      process.cwd(),
-      'container',
-      'skills',
-      'pdf-reader',
-      'SKILL.md',
-    ),
-  );
   installed['add-image-vision'] = fs.existsSync(
     path.resolve(process.cwd(), 'src', 'image.ts'),
-  );
-  installed['add-ollama-tool'] = fs.existsSync(
-    path.resolve(process.cwd(), 'container', 'skills', 'ollama', 'SKILL.md'),
-  );
-  installed['add-compact'] = fs.existsSync(
-    path.resolve(process.cwd(), 'container', 'skills', 'compact', 'SKILL.md'),
   );
   installed['add-parallel'] = fs.existsSync(
     path.resolve(process.cwd(), 'src', 'parallel.ts'),
   );
-  installed['convert-to-apple-container'] = (() => {
-    try {
-      const rt = fs.readFileSync(
-        path.resolve(process.cwd(), 'src', 'container-runtime.ts'),
-        'utf8',
-      );
-      return rt.includes("'container'");
-    } catch {
-      return false;
-    }
-  })();
-  // Container skill detection
+  // Skill detection
   const skillsDir = path.resolve(process.cwd(), 'data', 'skills');
   installed['agent-browser'] = fs.existsSync(
     path.join(skillsDir, 'agent-browser', 'SKILL.md'),
@@ -3006,7 +2958,7 @@ async function handleTasksCrud(
 
 // handleSessionLinks removed.
 
-// --- Container Management ---
+// --- Agent process control ---
 
 async function handleAgentKill(
   req: http.IncomingMessage,
@@ -4076,45 +4028,6 @@ export function startStatusServer(d: StatusDeps): void {
     return error(res, 'Not found', 404);
   }
 
-  // === Split-pane proxy (ttyd terminal + noVNC browser inside containers) ===
-  const splitProxy = httpProxy.createProxyServer({ xfwd: false });
-  const splitErrorPage = (msg: string) => `<!doctype html><html><head><meta charset="utf-8"><title>Split-pane</title>` +
-    `<style>html,body{margin:0;height:100%;background:#1e1e2e;color:#cbd5e1;font:14px/1.5 -apple-system,Segoe UI,sans-serif;display:flex;align-items:center;justify-content:center;text-align:center}` +
-    `.box{max-width:380px;padding:24px}h1{font-size:15px;font-weight:600;margin:0 0 8px;color:#f1f5f9}p{margin:0 0 12px;color:#94a3b8}button{background:#2563eb;color:#fff;border:0;border-radius:6px;padding:8px 14px;font:inherit;cursor:pointer}</style>` +
-    `</head><body><div class="box"><h1>Pane upstream not ready</h1><p>${msg}</p><button onclick="location.reload()">Retry</button></div></body></html>`;
-  splitProxy.on('error', (err, _req, res) => {
-    logger.warn({ err: err?.message }, 'Split-pane proxy error');
-    if (res && 'writeHead' in res && !res.headersSent) {
-      try {
-        (res as http.ServerResponse).writeHead(502, { 'Content-Type': 'text/html; charset=utf-8' });
-        (res as http.ServerResponse).end(splitErrorPage('The terminal or browser service inside the container hasn\'t started yet. It usually takes a few seconds after the container spawns.'));
-      } catch { /* socket already closed */ }
-    } else if (res && 'destroy' in res) {
-      try { (res as any).destroy(); } catch { /* ignore */ }
-    }
-  });
-
-
-  function authorizeFolderForUserToken(_token: string | null | undefined, _folder: string): boolean {
-    // Split-pane container proxy is removed; always deny.
-    return false;
-  }
-
-  function parseCookies(header: string | undefined): Record<string, string> {
-    const out: Record<string, string> = {};
-    if (!header) return out;
-    for (const part of header.split(';')) {
-      const eq = part.indexOf('=');
-      if (eq <= 0) continue;
-      out[part.slice(0, eq).trim()] = decodeURIComponent(part.slice(eq + 1).trim());
-    }
-    return out;
-  }
-  // Cookie name used for both /terminal/<folder>/* and /novnc/<folder>/*
-  // sub-resource auth. Scoped per-folder so a token leak doesn't grant
-  // cross-group access.
-  const PANE_COOKIE = 'dockbox-pane-session';
-
   const server = http.createServer(async (req, res) => {
     const { pathname, params } = parseUrl(req.url || '/');
 
@@ -4292,6 +4205,8 @@ export function startStatusServer(d: StatusDeps): void {
       if (pathname === '/api/sys') return await handleSysRequest(req, res, pathname);
       if (pathname.startsWith('/api/services'))
         return await handleServicesRequest(req, res, pathname, (r) => parseBody(r));
+      if (pathname.startsWith('/api/videogen'))
+        return await handleVideogenRequest(req, res, pathname, (r) => parseBody(r));
       if (pathname.startsWith('/api/video'))
         return await handleVideoRequest(req, res, pathname, (r) => parseBody(r));
       if (pathname.startsWith('/api/gpt/'))
@@ -4395,14 +4310,10 @@ export function startStatusServer(d: StatusDeps): void {
         return;
       }
 
-      // --- Split-pane HTTP proxies (terminal HTML/assets + noVNC HTML/assets) ---
-      // Container runtime is gone, so the ttyd/websockify split-pane is dead.
-      // 410 the HTTP assets; the WS upgrade handler below also short-circuits.
-      const termMatch = pathname.match(/^\/terminal\/([^/]+)(\/.*)?$/);
-      const vncMatch = pathname.match(/^\/novnc\/([^/]+)(\/.*)?$/);
-      if (termMatch || vncMatch) {
+      // Retired split-pane HTTP paths.
+      if (/^\/terminal\/[^/]+(\/.*)?$/.test(pathname) || /^\/novnc\/[^/]+(\/.*)?$/.test(pathname)) {
         res.writeHead(410, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ error: 'split-pane container proxy removed' }));
+        res.end(JSON.stringify({ error: 'split-pane proxy removed' }));
         return;
       }
 
@@ -4496,8 +4407,6 @@ export function startStatusServer(d: StatusDeps): void {
       }
 
       // --- Authenticated admin routes ---
-      if (pathname === '/api/stress-test' && req.method === 'POST')
-        return await handleStressTest(req, res);
       if (pathname === '/api/agents/kill' && req.method === 'POST')
         return await handleAgentKill(req, res);
       if (pathname === '/api/chat/stop' && req.method === 'POST')
@@ -4506,12 +4415,6 @@ export function startStatusServer(d: StatusDeps): void {
         return await handleClearContext(req, res);
       if (pathname === '/api/chat/clear-conversation' && req.method === 'POST')
         return await handleClearConversation(req, res);
-      if (pathname === '/api/chat/plan' && req.method === 'POST')
-        return await handlePlanModeToggle(req, res);
-      if (pathname === '/api/chat/plan/approve' && req.method === 'POST')
-        return await handlePlanApprove(req, res);
-      if (pathname === '/api/chat/plan/keep' && req.method === 'POST')
-        return await handlePlanKeep(req, res);
       if (pathname === '/api/e2e/quiet' && req.method === 'POST') {
         const body = parseJson(await parseBody(req)) as { quiet?: boolean };
         setRouterState('e2e:quiet', body.quiet ? '1' : '0');
@@ -4818,56 +4721,69 @@ export function startStatusServer(d: StatusDeps): void {
       if (pathname === '/api/imagegen' && req.method === 'POST') {
         try {
           if (imagegenJob.running) return json(res, { ok: false, error: 'An image is already generating.' });
+          if (isVisualPipelineBusy()) return json(res, { ok: false, error: 'Visual pipeline busy (text model reloading). Try again shortly.' }, 409);
+          if (isVisualsBlocked()) return json(res, { ok: false, error: CT_BLOCKED_ERROR }, 409);
           const body = parseJson(await parseBody(req)) as any;
           const w = Number.isInteger(body?.width) && body.width >= 512 && body.width <= 2048 ? body.width : 1024;
           const h = Number.isInteger(body?.height) && body.height >= 512 && body.height <= 2048 ? body.height : 1024;
           if (w % 32 !== 0 || h % 32 !== 0) return json(res, { ok: false, error: 'width and height must be multiples of 32' });
           if (!String(body?.prompt || '').trim()) return json(res, { ok: false, error: 'prompt is required' }, 400);
+          const nRaw = Number(body?.n);
+          const n = Number.isInteger(nRaw) && nRaw >= 1 && nRaw <= 4 ? nRaw : 1;
           const prompt = composeImagegenPrompt(body);
           const negative = String(body?.negative ?? '').trim();
           const seed = Number.isFinite(Number(body?.seed)) ? String(Number(body.seed)) : '';
           const dir = imagegenDir();
           fs.mkdirSync(dir, { recursive: true });
-          const name = `image-${Date.now()}.png`;
-          const out = path.join(dir, name);
+          const stamp = Date.now();
+          const names = Array.from({ length: n }, (_, i) => `image-${stamp}-${i}.png`);
           const script = path.join(process.cwd(), 'imagegen', 'generate.sh');
           if (!fs.existsSync(script)) return json(res, { ok: false, error: 'imagegen/generate.sh not found (image models not installed on this host)' });
 
           // Mark running + take the chat lock before returning so a second
           // request can't start, and chat/schedules pause for the whole render.
-          imagegenJob = { running: true, name, startedAt: Date.now() };
+          imagegenJob = { running: true, name: names[0], names, startedAt: stamp };
+          setVisualPipelineBusy(true);
           setChatLock('imagegen', 'Generating image');
 
           void (async () => {
             try {
-              const unloaded = await unloadOllamaForImagegen();
-              if (unloaded.length) logger.info({ unloaded }, 'imagegen: cleared Ollama VRAM');
-              const args = [script, prompt, out, String(w), String(h), negative, seed];
-              await new Promise<void>((resolve, reject) => {
-                let err = '';
-                // No artificial timeout — a slow machine may legitimately take
-                // several minutes. The job runs to completion in the background.
-                const child = spawn('bash', args, { cwd: process.cwd() });
-                child.stderr?.on('data', (d) => { err = (err + d.toString()).slice(-2000); });
-                child.on('error', (e) => reject(e));
-                child.on('close', (code) => { if (code === 0) resolve(); else reject(new Error(err.trim() || `imagegen exited ${code}`)); });
-              });
-              if (!fs.existsSync(out)) throw new Error('generation completed but no image was written');
-              imagegenJob = { running: false, name, url: `/api/imagegen/file/${encodeURIComponent(name)}` };
-              logger.info({ name, w, h, seed }, 'image generated');
+              if (strataResident()) await stopStrata();
+              for (let i = 0; i < n; i++) {
+                const out = path.join(dir, names[i]);
+                const args = [script, prompt, out, String(w), String(h), negative, seed];
+                await new Promise<void>((resolve, reject) => {
+                  let err = '';
+                  // No artificial timeout — a slow machine may legitimately take
+                  // several minutes. The job runs to completion in the background.
+                  const child = spawn('bash', args, { cwd: process.cwd() });
+                  child.stderr?.on('data', (d) => { err = (err + d.toString()).slice(-2000); });
+                  child.on('error', (e) => reject(e));
+                  child.on('close', (code) => { if (code === 0) resolve(); else reject(new Error(err.trim() || `imagegen exited ${code}`)); });
+                });
+                if (!fs.existsSync(out)) throw new Error('generation completed but no image was written');
+              }
+              const urls = names.map((nm) => `/api/imagegen/file/${encodeURIComponent(nm)}`);
+              imagegenJob = { running: false, name: names[names.length - 1], url: urls[urls.length - 1], names, urls, startedAt: stamp };
+              logger.info({ names, w, h, seed }, 'image generated');
             } catch (err: any) {
-              imagegenJob = { running: false, error: String(err?.message ?? err) };
+              imagegenJob = { running: false, error: String(err?.message ?? err), startedAt: stamp };
               logger.warn({ err }, 'imagegen failed');
             } finally {
-              clearChatLock('imagegen');
+              // Keep the chat lock and busy flag until strata is back.
+              void reloadStrata().finally(() => {
+                clearChatLock('imagegen');
+                setVisualPipelineBusy(false);
+              });
             }
           })();
 
-          return json(res, { ok: true, running: true, name });
+          return json(res, { ok: true, running: true, name: names[0], names });
         } catch (err: any) {
           clearChatLock('imagegen');
+          setVisualPipelineBusy(false);
           imagegenJob = { running: false, error: String(err?.message ?? err) };
-          return json(res, { ok: false, error: String(err?.message ?? err) });
+          return json(res, { ok: false, error: String(err?.message ?? err) }, 409);
         }
       }
       if (pathname === '/api/imagegen/status' && req.method === 'GET') {
@@ -5829,6 +5745,78 @@ export function startStatusServer(d: StatusDeps): void {
       // Task loop control — the same config as goal-heartbeat plus the resolved
       // loop state. Warden calls this from chat ("finish the tasks tonight") with
       // { enabled:true, armedAt:"<ISO>" } or { enabled:true, intervalMinutes:5 }.
+      // Plan mode is automated: Vulkan authors the plan (goal + step breakdown),
+      // Atlas executes the steps. GET state; POST {enabled}|{toggle}. No manual
+      // model toggle (any legacy {model} field is ignored).
+      const planModelNow = () => 'vulkan';    // planning model (automated)
+      const planExecModelNow = () => 'atlas'; // execution model (automated)
+      if (pathname === '/api/plan-mode' && req.method === 'GET') {
+        return json(res, { ok: true, enabled: !!getTaskLoopStatus().enabled, model: planModelNow(), execModel: planExecModelNow(), automated: true });
+      }
+      if (pathname === '/api/plan-mode' && (req.method === 'POST' || req.method === 'PUT')) {
+        const body = parseJson(await parseBody(req)) as { enabled?: boolean; toggle?: boolean; model?: string };
+        const cur = !!getTaskLoopStatus().enabled;
+        const want = body.enabled !== undefined ? !!body.enabled : (body.toggle === true ? !cur : cur);
+        if (want !== cur) {
+          if (want) {
+            const active = getActivePlan();
+            if (!active) return error(res, 'no active plan — load/switch a plan first', 400);
+            updateProjectDb(active.id, { loop_enabled: 1 });
+            syncTaskLoopTask();
+          } else {
+            stopTaskLoop('plan mode off');
+          }
+        }
+        const enabled = !!getTaskLoopStatus().enabled;
+        return json(res, { ok: true, enabled, planMode: enabled, model: planModelNow(), execModel: planExecModelNow(), automated: true });
+      }
+      // Dashboard plan-pill compatibility: POST /api/chat/plan {planMode} uses
+      // the same toggle (the old handler was never wired).
+      if (pathname === '/api/chat/plan' && req.method === 'POST') {
+        const body = parseJson(await parseBody(req)) as { planMode?: boolean };
+        const cur = !!getTaskLoopStatus().enabled;
+        const want = body.planMode !== undefined ? !!body.planMode : !cur;
+        if (want !== cur) {
+          if (want) {
+            const active = getActivePlan();
+            if (!active) return error(res, 'no active plan — load/switch a plan first', 400);
+            updateProjectDb(active.id, { loop_enabled: 1 });
+            syncTaskLoopTask();
+          } else {
+            stopTaskLoop('plan mode off');
+          }
+        }
+        const enabled = !!getTaskLoopStatus().enabled;
+        return json(res, { ok: true, planMode: enabled, enabled, model: planModelNow(), execModel: planExecModelNow(), automated: true });
+      }
+      // Deep-research mode — parallel to plan mode (standalone door). GET state;
+      // POST {enabled, query} or {query} starts a run; {enabled:false} clears a
+      // finished/errored status.
+      if (pathname === '/api/research-mode' && req.method === 'GET') {
+        const st = getDeepResearchStatus();
+        return json(res, { ok: true, enabled: st.running, ...st });
+      }
+      if (pathname === '/api/research-mode' && (req.method === 'POST' || req.method === 'PUT')) {
+        const body = parseJson(await parseBody(req)) as { enabled?: boolean; query?: string };
+        const query = String(body.query || '').trim();
+        if (body.enabled === false && !query) {
+          resetDeepResearchStatus();
+          return json(res, { ok: true, enabled: false, ...getDeepResearchStatus() });
+        }
+        if (!query) return error(res, 'query required — POST {enabled:true, query:"..."}', 400);
+        const r = startDeepResearch(query);
+        if (!r.ok) return error(res, r.error || 'could not start deep research', 409);
+        return json(res, { ok: true, enabled: true, ...getDeepResearchStatus() });
+      }
+      // Chat door: POST /api/chat/research {query}
+      if (pathname === '/api/chat/research' && req.method === 'POST') {
+        const body = parseJson(await parseBody(req)) as { query?: string; text?: string };
+        const query = String(body.query || body.text || '').trim();
+        if (!query) return error(res, 'query required', 400);
+        const r = startDeepResearch(query);
+        if (!r.ok) return error(res, r.error || 'could not start deep research', 409);
+        return json(res, { ok: true, started: true, ...getDeepResearchStatus() });
+      }
       if (pathname === '/api/task-loop' && req.method === 'GET') {
         return json(res, getTaskLoopStatus());
       }
@@ -5838,29 +5826,87 @@ export function startStatusServer(d: StatusDeps): void {
           projectId?: string | null; armedAt?: string | null;
           armAt?: string | null; inMinutes?: number; model?: string;
         };
-        const prev = readGoalHeartbeatConfig();
-        const intervalRaw = body.intervalMinutes !== undefined ? Number(body.intervalMinutes) : prev.intervalMinutes;
+        if (body.projectId !== undefined) {
+          const rawPid = typeof body.projectId === 'string' ? body.projectId.trim() : '';
+          if (rawPid) {
+            const pid = resolveProjectId(rawPid) || rawPid;
+            if (!getProject(pid)) return error(res, 'project not found', 404);
+            setActivePlan(pid);
+          }
+        }
+        const active = getActivePlan();
+        if (!active) return error(res, 'no active plan — load/switch a plan first', 400);
+        const prevEnabled = !!active.loop_enabled;
+        const intervalRaw = body.intervalMinutes !== undefined ? Number(body.intervalMinutes) : (Number(active.loop_interval) || 5);
         const intervalMinutes = Number.isFinite(intervalRaw)
           ? Math.min(1440, Math.max(1, Math.round(intervalRaw)))
-          : prev.intervalMinutes;
-        let armedAt = body.armedAt !== undefined ? body.armedAt : (body.armAt !== undefined ? body.armAt : prev.armedAt);
+          : 5;
+        let armedAt = body.armedAt !== undefined ? body.armedAt : (body.armAt !== undefined ? body.armAt : active.loop_armed_at);
         if (body.inMinutes !== undefined && Number.isFinite(Number(body.inMinutes))) {
           armedAt = new Date(Date.now() + Math.max(0, Number(body.inMinutes)) * 60000).toISOString();
         }
-        const cfg: GoalHeartbeatConfig = {
-          enabled: body.enabled !== undefined ? !!body.enabled : (body.armedAt || body.armAt || body.inMinutes !== undefined ? true : prev.enabled),
-          goal: typeof body.goal === 'string' ? body.goal : prev.goal,
-          intervalMinutes,
-          lastInjectedAt: prev.lastInjectedAt,
-          projectId: body.projectId !== undefined
-            ? (typeof body.projectId === 'string' && body.projectId.trim() ? body.projectId.trim() : null)
-            : prev.projectId,
-          armedAt: typeof armedAt === 'string' && armedAt.trim() ? armedAt.trim() : null,
-          model: typeof body.model === 'string' && body.model.trim() ? body.model.trim() : prev.model,
-        };
-        writeGoalHeartbeatConfig(cfg);
-        if (!cfg.enabled) stopTaskLoop('disabled'); else syncTaskLoopTask(cfg);
-        return json(res, { ok: true, ...cfg, status: getTaskLoopStatus() });
+        const enabled = body.enabled !== undefined ? !!body.enabled : (body.armedAt || body.armAt || body.inMinutes !== undefined ? true : prevEnabled);
+        if (enabled) {
+          const activeTasks = getWorkTasks().filter((t) => t.project_id === active.id);
+          if (activeTasks.length > 0 && activeTasks.every((t) => ['completed', 'cancelled', 'review'].includes(t.status))) {
+            return error(res, 'plan is complete — reopen or add tasks before starting the loop', 400);
+          }
+        }
+        const goal = typeof body.goal === 'string' ? body.goal : (active.loop_prompt || active.description || '');
+        const model = typeof body.model === 'string' && body.model.trim() ? body.model.trim() : (active.loop_model || '');
+        const armed = typeof armedAt === 'string' && armedAt.trim() ? armedAt.trim() : null;
+        updateProjectDb(active.id, {
+          loop_enabled: enabled ? 1 : 0,
+          loop_prompt: goal,
+          loop_interval: intervalMinutes,
+          loop_model: model,
+          loop_armed_at: armed,
+        });
+        if (!enabled) stopTaskLoop('disabled'); else syncTaskLoopTask();
+        return json(res, {
+          ok: true, enabled, goal, intervalMinutes, projectId: active.id,
+          armedAt: armed, model, lastInjectedAt: active.loop_armed_at || null,
+          status: getTaskLoopStatus(),
+        });
+      }
+      // ── Chamber (loaded plan) ───────────────────────────────────────────
+      // The chamber is the single plan loaded into the task loop (active=1).
+      // GET returns only that plan's OPEN tasks so the desktop voice task list
+      // mirrors the chamber (empty when no plan is loaded). POST loads a plan
+      // from the Plan tab d-pad / chat, disarmed until fired.
+      if (pathname === '/api/chamber/tasks' && req.method === 'GET') {
+        const active = getActivePlan();
+        if (!active) return json(res, { ok: true, projectId: null, name: null, goal: '', loopEnabled: false, tasks: [] });
+        const tasks = getWorkTasks()
+          .filter((t) => t.project_id === active.id && t.status !== 'completed' && t.status !== 'cancelled' && t.status !== 'done')
+          .sort((a, b) => (Number(a.position) || 0) - (Number(b.position) || 0)
+            || String(a.created_at || '').localeCompare(String(b.created_at || '')))
+          .map((t) => ({
+            id: t.id, title: t.title, status: t.status, priority: t.priority,
+            parent_id: t.parent_id || null, position: Number(t.position) || 0,
+            created_at: t.created_at || '',
+          }));
+        return json(res, {
+          ok: true,
+          projectId: active.id,
+          name: active.name,
+          goal: (active.loop_prompt || active.description || '').trim(),
+          loopEnabled: !!active.loop_enabled,
+          tasks,
+        });
+      }
+      if (pathname === '/api/chamber/load' && req.method === 'POST') {
+        const body = parseJson(await parseBody(req)) as { projectId?: string };
+        const rawPid = typeof body?.projectId === 'string' ? body.projectId.trim() : '';
+        if (!rawPid) return error(res, 'missing projectId', 400);
+        const pid = resolveProjectId(rawPid) || rawPid;
+        const project = getProject(pid);
+        if (!project) return error(res, 'project not found', 404);
+        setActivePlan(pid);
+        stopTaskLoop('plan switched');
+        const goal = (project.loop_prompt || project.description || '').trim();
+        updateProjectDb(pid, { loop_prompt: goal, loop_enabled: 0, loop_armed_at: null });
+        return json(res, { ok: true, projectId: pid, name: project.name, loaded: true });
       }
       if (pathname === '/api/alarms' && req.method === 'GET') {
         return json(res, { alarms: getUserAlarms(OWNER_JID) });
@@ -5962,14 +6008,15 @@ export function startStatusServer(d: StatusDeps): void {
           const body = parseJson(await parseBody(req)) as {
             title: string; description?: string; priority?: string;
             assigned_to?: string; due_date?: string; project_id?: string;
-            parent_id?: string | null; test_command?: string;
+            parent_id?: string | null; test_command?: string; position?: number; tools?: string[];
           };
           if (!body.title || !body.title.trim()) {
             res.writeHead(400, { 'Content-Type': 'application/json' });
             res.end(JSON.stringify({ error: 'title required' }));
             return;
           }
-          const projectId = body.project_id || PERSONAL_PROJECT_ID;
+          const activeProject = readGoalHeartbeatConfig().projectId;
+          const projectId = body.project_id || (activeProject && getProject(activeProject) ? activeProject : PERSONAL_PROJECT_ID);
           const parentId = typeof body.parent_id === 'string' && body.parent_id.trim() ? body.parent_id.trim() : null;
           if (parentId) {
             const parent = getWorkTask(parentId);
@@ -5984,6 +6031,12 @@ export function startStatusServer(d: StatusDeps): void {
               return;
             }
           }
+          const dod = normalizeDodBody(body as Record<string, any>);
+          if (!dod.ok) {
+            res.writeHead(400, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ error: dod.error }));
+            return;
+          }
           const task = createWorkTask({
             title: body.title.trim(),
             description: body.description,
@@ -5994,6 +6047,9 @@ export function startStatusServer(d: StatusDeps): void {
             project_id: projectId,
             parent_id: parentId,
             test_command: typeof body.test_command === 'string' ? body.test_command : undefined,
+            definition_of_done: dod.value,
+            position: typeof body.position === 'number' && Number.isFinite(body.position) ? body.position : undefined,
+            tools: Array.isArray(body.tools) ? body.tools.map(String) : undefined,
           });
           res.writeHead(201, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ ok: true, task }));
@@ -6009,6 +6065,32 @@ export function startStatusServer(d: StatusDeps): void {
         if (req.method === 'PUT' || req.method === 'PATCH') {
           try {
             const body = parseJson(await parseBody(req)) as Record<string, any>;
+            const dod = normalizeDodBody(body);
+            if (!dod.ok) {
+              res.writeHead(400, { 'Content-Type': 'application/json' });
+              res.end(JSON.stringify({ error: dod.error }));
+              return;
+            }
+            if (dod.value !== undefined) body.definition_of_done = dod.value;
+            delete body.definitionOfDone;
+            if (typeof body.status === 'string') body.status = normalizeTaskStatus(body.status);
+            if (body.status === 'completed') {
+              const current = getWorkTask(tid);
+              if (!current) {
+                res.writeHead(404, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({ error: 'task not found' }));
+                return;
+              }
+              const gate = verifyTaskCompletion(
+                body.definition_of_done !== undefined ? { ...current, definition_of_done: body.definition_of_done } : current,
+                typeof body.test_command === 'string' ? body.test_command : undefined,
+              );
+              if (!gate.ok) {
+                res.writeHead(409, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({ error: gate.error }));
+                return;
+              }
+            }
             const task = updateWorkTask(tid, body);
             if (!task) {
               res.writeHead(404, { 'Content-Type': 'application/json' });
@@ -6068,6 +6150,12 @@ export function startStatusServer(d: StatusDeps): void {
               return;
             }
           }
+          const dod = normalizeDodBody(body);
+          if (!dod.ok) {
+            res.writeHead(400, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ error: dod.error }));
+            return;
+          }
           const task = createWorkTask({
             title,
             description: typeof body.description === 'string' ? body.description : '',
@@ -6079,6 +6167,8 @@ export function startStatusServer(d: StatusDeps): void {
             project_id: pid,
             parent_id: parentId,
             test_command: typeof body.test_command === 'string' && body.test_command.trim() ? body.test_command.trim() : undefined,
+            definition_of_done: dod.value,
+            position: typeof body.position === 'number' && Number.isFinite(body.position) ? body.position : undefined,
           });
           res.writeHead(201, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ ok: true, task }));
@@ -6100,6 +6190,14 @@ export function startStatusServer(d: StatusDeps): void {
         if (req.method === 'PUT' || req.method === 'PATCH') {
           try {
             const body = parseJson(await parseBody(req)) as Record<string, any>;
+            const dod = normalizeDodBody(body);
+            if (!dod.ok) {
+              res.writeHead(400, { 'Content-Type': 'application/json' });
+              res.end(JSON.stringify({ error: dod.error }));
+              return;
+            }
+            if (dod.value !== undefined) body.definition_of_done = dod.value;
+            delete body.definitionOfDone;
             if (body.parent_id !== undefined) {
               const pv = typeof body.parent_id === 'string' ? body.parent_id.trim() : '';
               if (pv) {
@@ -6121,6 +6219,24 @@ export function startStatusServer(d: StatusDeps): void {
                   res.end(JSON.stringify({ error: 'parent task must be in the same project' }));
                   return;
                 }
+              }
+            }
+            if (typeof body.status === 'string') body.status = normalizeTaskStatus(body.status);
+            if (body.status === 'completed') {
+              const current = getWorkTask(tid);
+              if (!current) {
+                res.writeHead(404, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({ error: 'task not found' }));
+                return;
+              }
+              const gate = verifyTaskCompletion(
+                body.definition_of_done !== undefined ? { ...current, definition_of_done: body.definition_of_done } : current,
+                typeof body.test_command === 'string' ? body.test_command : undefined,
+              );
+              if (!gate.ok) {
+                res.writeHead(409, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({ error: gate.error }));
+                return;
               }
             }
             const task = updateWorkTask(tid, body);
@@ -6375,7 +6491,7 @@ export function startStatusServer(d: StatusDeps): void {
         }
       }
 
-      // ------- Skills mutations (container/skills/<name>/SKILL.md) -------
+      // ------- Skills mutations (data/skills/<name>/SKILL.md) -------
       if (pathname === '/api/skills' && req.method === 'POST') {
         const body = parseJson(await parseBody(req)) as any;
         const skillName = String(body?.name ?? '').trim();
@@ -6431,7 +6547,7 @@ export function startStatusServer(d: StatusDeps): void {
         );
         const skillPath = path.join(skillDir, 'SKILL.md');
         if (!fs.existsSync(skillPath)) {
-          return error(res, 'not found (or not a container skill)', 404);
+          return error(res, 'skill not found', 404);
         }
         fs.unlinkSync(skillPath);
         try {
@@ -6514,34 +6630,20 @@ export function startStatusServer(d: StatusDeps): void {
     }
   });
 
-  // WebSocket upgrade proxy for the split-pane (ttyd + noVNC).
-  // - /terminal/<folder>/ws  → ttyd (matches its --base-path)
-  // - /ws/vnc/<folder>       → websockify root
-  server.on('upgrade', (req, socket, head) => {
+  // Reject retired split-pane WebSocket paths; let real terminal upgrades pass
+  // through to the listeners below.
+  server.on('upgrade', (req, socket) => {
     try {
-      const url = new URL(req.url || '/', 'http://localhost');
-      const pathname = url.pathname;
-      const cookies = parseCookies(req.headers.cookie);
-      const token = url.searchParams.get('usersession') || cookies[PANE_COOKIE] || '';
-
-      const termWsMatch = pathname.match(/^\/terminal\/([^/]+)\/ws$/);
-      const vncWsMatch = pathname.match(/^\/ws\/vnc\/([^/]+)$/);
-      if (!termWsMatch && !vncWsMatch) {
-        // /api/terminal is handled by a separate upgrade listener (Task 19).
-        // Don't 404 it — let the next listener take it.
-        if (pathname === '/api/terminal' || pathname === '/api/opencode/pty') return;
-        socket.write('HTTP/1.1 404 Not Found\r\n\r\n');
+      const pathname = new URL(req.url || '/', 'http://localhost').pathname;
+      if (pathname === '/api/terminal' || pathname === '/api/opencode/pty') return;
+      if (/^\/terminal\/[^/]+\/ws$/.test(pathname) || /^\/ws\/vnc\/[^/]+$/.test(pathname)) {
+        socket.write('HTTP/1.1 410 Gone\r\n\r\n');
         socket.destroy();
         return;
       }
-      const folder = decodeURIComponent((termWsMatch || vncWsMatch)![1]);
-      void folder;
-      // Split-pane container proxy is removed; deny the WS upgrade.
-      socket.write('HTTP/1.1 410 Gone\r\n\r\n');
+      socket.write('HTTP/1.1 404 Not Found\r\n\r\n');
       socket.destroy();
-      return;
-    } catch (err: any) {
-      logger.warn({ err: err?.message }, 'Split-pane upgrade error');
+    } catch {
       try { socket.destroy(); } catch {}
     }
   });
@@ -6664,7 +6766,9 @@ export function startStatusServer(d: StatusDeps): void {
   // serves ONLY the bot-facing contract and 404s everything else; management
   // stays on the main port, which is never mounted on the tailnet.
   // BC-AI: loopback OpenAI surface answered by Warden chat (sender BC-AI).
-  try { startBcaiBridge(); } catch { /* optional */ }
+  if (process.env.WARDEN_DISABLE_BCAI !== '1') {
+    try { startBcaiBridge(); } catch { /* optional */ }
+  }
 
   const BOT_GATEWAY_PORT = Number(process.env.CLOUD_BOT_GATEWAY_PORT || 3201);
   const BOT_PATHS = new Set([
@@ -6787,8 +6891,7 @@ async function handleChatInterrupt(
     _req: http.IncomingMessage,
     res: http.ServerResponse
 ): Promise<void> {
-    // Container IPC mechanism removed; chat interrupts are no longer delivered
-    // via the filesystem. 410 Gone.
+    // Legacy filesystem IPC interrupt route removed. 410 Gone.
     res.writeHead(410, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ error: 'chat interrupt IPC removed' }));
 }

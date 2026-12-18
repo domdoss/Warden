@@ -8,6 +8,7 @@ import {
   STORE_DIR,
 } from './config.js';
 import { logger } from './logger.js';
+import { normalizeDefinitionOfDoneForStorage } from './definition-of-done.js';
 import {
   NewMessage,
   OWNER_JID,
@@ -135,6 +136,12 @@ function createSchema(database: Database.Database): void {
       archived INTEGER DEFAULT 0,
       archived_at TEXT,
       completed_at TEXT,
+      loop_prompt TEXT DEFAULT '',
+      loop_enabled INTEGER DEFAULT 0,
+      loop_interval INTEGER DEFAULT 5,
+      loop_model TEXT DEFAULT '',
+      loop_armed_at TEXT,
+      active INTEGER DEFAULT 0,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
@@ -156,8 +163,13 @@ function createSchema(database: Database.Database): void {
       project_id TEXT,
       parent_id TEXT,
       test_command TEXT,
+      definition_of_done TEXT DEFAULT '',
+      completion_evidence TEXT DEFAULT '',
       attempts INTEGER DEFAULT 0,
       deferred INTEGER DEFAULT 0,
+      position INTEGER DEFAULT 0,
+      tools TEXT DEFAULT '[]',
+      summary TEXT DEFAULT '',
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
       confirmed INTEGER DEFAULT 1
@@ -613,10 +625,31 @@ export function initDatabase(): void {
     // Task loop: optional shell command that must pass before the loop marks
     // the task completed, and how many times the loop has tried it.
     ['user_work_tasks', 'test_command', 'TEXT'],
+    // Evidence discipline: declared proof checklist before start + worker's
+    // reported evidence per item at completion (JSON arrays).
+    ['user_work_tasks', 'definition_of_done', "TEXT DEFAULT ''"],
+    ['user_work_tasks', 'completion_evidence', "TEXT DEFAULT ''"],
     ['user_work_tasks', 'attempts', 'INTEGER DEFAULT 0'],
     // Deferred: the loop parked this task because it needs user input; it is
     // sorted to the end and its questions are asked all at once.
     ['user_work_tasks', 'deferred', 'INTEGER DEFAULT 0'],
+    // Explicit order within a project / parent task — the task loop walks
+    // tasks in this order (subtasks before their parent).
+    ['user_work_tasks', 'position', 'INTEGER DEFAULT 0'],
+    // Dependency graph: JSON array of task ids that must be terminal before
+    // this task is runnable (layered on top of parent/child + position).
+    ['user_work_tasks', 'depends_on', "TEXT DEFAULT '[]'"],
+    // Plan/loop fields on projects: the plan IS the runnable plan (goal via
+    // loop_prompt, run state, active pointer) and each step carries the tools
+    // it needs + its short handoff summary.
+    ['projects', 'loop_prompt', "TEXT DEFAULT ''"],
+    ['projects', 'loop_enabled', 'INTEGER DEFAULT 0'],
+    ['projects', 'loop_interval', 'INTEGER DEFAULT 5'],
+    ['projects', 'loop_model', "TEXT DEFAULT ''"],
+    ['projects', 'loop_armed_at', 'TEXT'],
+    ['projects', 'active', 'INTEGER DEFAULT 0'],
+    ['user_work_tasks', 'tools', "TEXT DEFAULT '[]'"],
+    ['user_work_tasks', 'summary', "TEXT DEFAULT ''"],
     ['calendar_events', 'confirmed', 'INTEGER DEFAULT 1'],
     // Friends BBS columns added 2026-10-18: which specialists a friend can
     // route to (agent-aware asks) and a short self-description its seat set.
@@ -663,6 +696,24 @@ export function initDatabase(): void {
     db.exec(`UPDATE user_work_tasks SET status = 'pending' WHERE status IS NULL OR status IN ('', 'todo', 'open')`);
     db.exec(`UPDATE user_work_tasks SET status = 'completed' WHERE status IN ('done', 'cancelled')`);
   } catch { /* table may not exist on a very old DB — it is created above */ }
+
+  // Backfill a legacy definition-of-done checklist for tasks created before
+  // the evidence-discipline field existed. Only fills empty rows — never
+  // rewrites a declared checklist.
+  try {
+    const missing = db.prepare(
+      "SELECT id, title, test_command FROM user_work_tasks WHERE COALESCE(definition_of_done, '') = ''",
+    ).all() as Array<{ id: string; title: string; test_command: string | null }>;
+    const ins = db.prepare('UPDATE user_work_tasks SET definition_of_done = ? WHERE id = ?');
+    for (const t of missing) {
+      const cmd = String(t.test_command || '').trim();
+      const item = {
+        criterion: String(t.title || 'Task deliverable is complete and correct'),
+        proof: cmd ? `test_command: ${cmd}` : 'n/a: legacy task without a checker — owner review',
+      };
+      ins.run(JSON.stringify([item]), t.id);
+    }
+  } catch { /* table may not exist on a very old DB */ }
 
   // Ensure the OWNER_JID chat row exists so messages.chat_jid FK is satisfied.
   // The migration inserts this conditionally; on a fresh or already-migrated
@@ -1019,6 +1070,7 @@ export function getNewMessages(
       FROM messages
       WHERE timestamp > ? AND chat_jid IN (${placeholders})
         AND is_bot_message = 0 AND content NOT LIKE ?
+        AND COALESCE(channel, '') != 'ct-confirm'
         AND content != '' AND content IS NOT NULL
       ORDER BY timestamp DESC
       LIMIT ?
@@ -1136,6 +1188,7 @@ export function getMessagesSince(
       FROM messages
       WHERE chat_jid IN (${placeholders}) AND timestamp > ?
         AND is_bot_message = 0 AND content NOT LIKE ?
+        AND COALESCE(channel, '') != 'ct-confirm'
         AND content != '' AND content IS NOT NULL
         ${ideaFilter}
       ORDER BY timestamp DESC
@@ -1616,6 +1669,12 @@ export interface WorkTask {
   project_id: string | null;
   parent_id: string | null;
   test_command: string | null;
+  definition_of_done: string;
+  completion_evidence: string;
+  position: number;
+  depends_on: string;
+  tools: string;
+  summary: string;
   attempts: number;
   deferred: number;
   created_at: string;
@@ -1651,17 +1710,37 @@ export function createWorkTask(task: {
   project_id?: string;
   parent_id?: string | null;
   test_command?: string | null;
+  definition_of_done?: string | unknown[] | null;
+  position?: number;
+  tools?: string[] | string | null;
+  summary?: string;
   confirmed?: number;
 }): WorkTask {
   const id = `wtask-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
   const now = new Date().toISOString();
+  const projectId = task.project_id || null;
+  const parentId = task.parent_id || null;
+  let position: number;
+  if (typeof task.position === 'number' && Number.isFinite(task.position)) {
+    position = Math.trunc(task.position);
+  } else {
+    const row = parentId
+      ? db.prepare("SELECT COALESCE(MAX(position), -1) AS m FROM user_work_tasks WHERE COALESCE(project_id, '') = COALESCE(?, '') AND parent_id = ?").get(projectId, parentId) as { m: number } | undefined
+      : db.prepare("SELECT COALESCE(MAX(position), -1) AS m FROM user_work_tasks WHERE COALESCE(project_id, '') = COALESCE(?, '') AND (parent_id IS NULL OR parent_id = '')").get(projectId) as { m: number } | undefined;
+    position = (row?.m ?? -1) + 1;
+  }
+  const toolsJson = Array.isArray(task.tools)
+    ? JSON.stringify(task.tools.map(String))
+    : (typeof task.tools === 'string' && task.tools.trim() ? task.tools : '[]');
+  const dodJson = normalizeDefinitionOfDoneForStorage(task.definition_of_done);
   db.prepare(
-    'INSERT INTO user_work_tasks (id, title, description, notes, priority, assigned_to, created_by, due_date, project_id, parent_id, test_command, created_at, updated_at, confirmed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-  ).run(id, task.title, task.description || '', task.notes || '', task.priority || 'medium', task.assigned_to || null, task.created_by, task.due_date || null, task.project_id || null, task.parent_id || null, task.test_command || null, now, now, task.confirmed ?? 1);
+    'INSERT INTO user_work_tasks (id, title, description, notes, priority, assigned_to, created_by, due_date, project_id, parent_id, test_command, definition_of_done, completion_evidence, position, tools, summary, created_at, updated_at, confirmed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+  ).run(id, task.title, task.description || '', task.notes || '', task.priority || 'medium', task.assigned_to || null, task.created_by, task.due_date || null, projectId, parentId, task.test_command || null, dodJson, '', position, toolsJson, task.summary || '', now, now, task.confirmed ?? 1);
+  if (projectId) recalcProjectProgress(projectId);
   return getWorkTask(id)!;
 }
 
-export function updateWorkTask(taskId: string, updates: Partial<WorkTask>): WorkTask | undefined {
+export function updateWorkTask(taskId: string, updates: Partial<Omit<WorkTask, 'tools'>> & { tools?: string[] | string }): WorkTask | undefined {
   const existing = getWorkTask(taskId);
   if (!existing) return undefined;
   const fields: string[] = [];
@@ -1676,6 +1755,20 @@ export function updateWorkTask(taskId: string, updates: Partial<WorkTask>): Work
   if (updates.project_id !== undefined) { fields.push('project_id = ?'); values.push(updates.project_id); }
   if (updates.parent_id !== undefined) { fields.push('parent_id = ?'); values.push(updates.parent_id || null); }
   if (updates.test_command !== undefined) { fields.push('test_command = ?'); values.push(updates.test_command || null); }
+  if (updates.definition_of_done !== undefined) {
+    fields.push('definition_of_done = ?'); values.push(normalizeDefinitionOfDoneForStorage(updates.definition_of_done));
+  }
+  if (updates.completion_evidence !== undefined) {
+    fields.push('completion_evidence = ?'); values.push(String(updates.completion_evidence || ''));
+  }
+  if (updates.position !== undefined) { fields.push('position = ?'); values.push(Math.trunc(Number(updates.position) || 0)); }
+  if (updates.tools !== undefined) {
+    const toolsJson = Array.isArray(updates.tools)
+      ? JSON.stringify(updates.tools.map(String))
+      : (typeof updates.tools === 'string' && updates.tools.trim() ? updates.tools : '[]');
+    fields.push('tools = ?'); values.push(toolsJson);
+  }
+  if (updates.summary !== undefined) { fields.push('summary = ?'); values.push(String(updates.summary || '')); }
   if (updates.attempts !== undefined) { fields.push('attempts = ?'); values.push(updates.attempts || 0); }
   if (updates.deferred !== undefined) { fields.push('deferred = ?'); values.push(updates.deferred ? 1 : 0); }
   if (updates.confirmed !== undefined) { fields.push('confirmed = ?'); values.push(updates.confirmed ? 1 : 0); }
@@ -1735,6 +1828,12 @@ export interface Project {
   archived: number;
   archived_at: string | null;
   completed_at: string | null;
+  loop_prompt: string;
+  loop_enabled: number;
+  loop_interval: number;
+  loop_model: string;
+  loop_armed_at: string | null;
+  active: number;
   created_at: string;
   updated_at: string;
 }
@@ -1867,7 +1966,29 @@ export function resolveProjectId(idOrCode: string): string | undefined {
   const direct = db.prepare('SELECT id FROM projects WHERE id = ?').get(idOrCode) as { id: string } | undefined;
   if (direct) return direct.id;
   const byCode = db.prepare('SELECT id FROM projects WHERE project_code = ? COLLATE NOCASE').get(idOrCode) as { id: string } | undefined;
-  return byCode?.id;
+  if (byCode?.id) return byCode.id;
+  const byName = db.prepare('SELECT id FROM projects WHERE name = ? COLLATE NOCASE').get(idOrCode) as { id: string } | undefined;
+  return byName?.id;
+}
+
+/** The active plan (the one "loaded" into the loop). At most one row active. */
+export function getActivePlan(): Project | undefined {
+  return db.prepare('SELECT * FROM projects WHERE active = 1 AND archived = 0 LIMIT 1').get() as Project | undefined;
+}
+
+/** Switch the active plan: every other plan is deactivated. */
+export function setActivePlan(projectId: string): Project | undefined {
+  const project = getProject(projectId);
+  if (!project) return undefined;
+  try {
+    db.exec('BEGIN');
+    db.prepare('UPDATE projects SET active = 0 WHERE active = 1').run();
+    db.prepare('UPDATE projects SET active = 1, updated_at = ? WHERE id = ?').run(new Date().toISOString(), projectId);
+    db.exec('COMMIT');
+  } catch {
+    try { db.exec('ROLLBACK'); } catch { /* ignore */ }
+  }
+  return getProject(projectId);
 }
 
 export function createProject(data: { name: string; group_jid: string; description?: string; status?: string; due_date?: string; project_code?: string }): Project {
@@ -1881,13 +2002,13 @@ export function createProject(data: { name: string; group_jid: string; descripti
   return getProject(id)!;
 }
 
-export function updateProject(projectId: string, updates: Partial<Pick<Project, 'name' | 'description' | 'status' | 'progress' | 'due_date' | 'project_code' | 'group_jid'>>): Project | undefined {
+export function updateProject(projectId: string, updates: Partial<Pick<Project, 'name' | 'description' | 'status' | 'progress' | 'due_date' | 'project_code' | 'group_jid' | 'loop_prompt' | 'loop_enabled' | 'loop_interval' | 'loop_model' | 'loop_armed_at' | 'active'>>): Project | undefined {
   const existing = getProject(projectId);
   if (!existing) return undefined;
   const fields: string[] = [];
   const values: any[] = [];
   for (const [key, val] of Object.entries(updates)) {
-    if (val !== undefined && ['name', 'description', 'status', 'progress', 'due_date', 'project_code', 'group_jid'].includes(key)) {
+    if (val !== undefined && ['name', 'description', 'status', 'progress', 'due_date', 'project_code', 'group_jid', 'loop_prompt', 'loop_enabled', 'loop_interval', 'loop_model', 'loop_armed_at', 'active'].includes(key)) {
       fields.push(`${key} = ?`);
       values.push(val);
     }
@@ -1924,9 +2045,18 @@ export function deleteProject(projectId: string): boolean {
 
 // Recalculate progress from deliverables
 export function recalcProjectProgress(projectId: string): void {
+  // Plan progress is driven by its task tree (steps) when it has any; fall
+  // back to deliverables for legacy projects.
+  const tasks = db.prepare("SELECT status FROM user_work_tasks WHERE project_id = ?").all(projectId) as Array<{ status: string }>;
+  const relevant = tasks.filter((t) => t.status !== 'cancelled');
+  if (relevant.length > 0) {
+    const done = relevant.filter((t) => t.status === 'completed').length;
+    const progress = Math.round(done / relevant.length * 100);
+    db.prepare('UPDATE projects SET progress = ?, updated_at = ? WHERE id = ?').run(progress, new Date().toISOString(), projectId);
+    return;
+  }
   const deliverables = getProjectDeliverables(projectId);
   if (deliverables.length === 0) return;
-  // Deliverables: done = 1 point
   const delPoints = deliverables.filter(d => d.done).length;
   const progress = Math.round(delPoints / deliverables.length * 100);
   db.prepare('UPDATE projects SET progress = ?, updated_at = ? WHERE id = ?').run(progress, new Date().toISOString(), projectId);

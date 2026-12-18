@@ -230,7 +230,6 @@ export async function securityAppHasFrameServer(url?: string): Promise<boolean> 
 
 /**
  * Read an arbitrary image file from the host filesystem into vision context.
- * Lets the agent see images that live outside the container workspace.
  * Format is preserved (PNG kept as PNG, everything else JPEG).
  */
 export async function readHostImage(filePath: string): Promise<CapturedImage> {

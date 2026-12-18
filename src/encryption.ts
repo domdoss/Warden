@@ -60,32 +60,4 @@ export function decryptApiKey(
   return decrypted;
 }
 
-export function generateContainerAuthToken(userId: string): string {
-  const key = getOrCreateMasterKey();
-  const payload = Buffer.from(userId).toString('base64url');
-  const hmac = crypto
-    .createHmac('sha256', key)
-    .update(payload)
-    .digest('base64url');
-  return `${payload}.${hmac}`;
-}
 
-/**
- * Validate a container auth token and extract the userId.
- * Returns null if the token is invalid or tampered with.
- */
-export function validateContainerAuthToken(token: string): string | null {
-  const dotIdx = token.indexOf('.');
-  if (dotIdx === -1) return null;
-  const payload = token.slice(0, dotIdx);
-  const signature = token.slice(dotIdx + 1);
-  const key = getOrCreateMasterKey();
-  const expected = crypto
-    .createHmac('sha256', key)
-    .update(payload)
-    .digest('base64url');
-  if (!crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected))) {
-    return null;
-  }
-  return Buffer.from(payload, 'base64url').toString('utf8');
-}

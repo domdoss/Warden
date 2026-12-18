@@ -4,8 +4,7 @@
  * Full backup  — DB files + data/ + groups/ WARDEN.md / WARDEN.md / memory / config files
  * Incremental  — Changed workspace files (groups/**) since last incremental
  *
- * All archives are stored at BACKUP_DIR (/workspace/backups/) which is
- * OUTSIDE the project directory and never mounted into agent containers.
+ * All archives are stored at BACKUP_DIR, outside the project directory.
  */
 
 import { exec, spawn } from 'child_process';
@@ -193,7 +192,6 @@ export async function createFullBackup(): Promise<BackupMeta> {
   const PROJECT_ROOT = process.cwd();
   const srcDirs = [
     path.join(PROJECT_ROOT, 'src'),
-    path.join(PROJECT_ROOT, 'container'),
     path.join(PROJECT_ROOT, 'public'),
     path.join(PROJECT_ROOT, 'dist'),
   ];

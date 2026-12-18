@@ -4,7 +4,6 @@ import crypto from 'crypto';
 import { spawn, execFileSync } from 'node:child_process';
 
 import {
-  AGENT_TIMEOUT,
   ASSISTANT_NAME,
   DATA_DIR,
   GROUPS_DIR,
@@ -19,7 +18,11 @@ import {
   getRegisteredChannelNames,
 } from './channels/registry.js';
 import { runAgent, killCurrentAgent, cancelCurrentTurn, CallbackMap, runSubAgentBackground, runSubAgentSync, killSyncAgents, setActivityPublisher, setStreamPublisher, isForegroundTurnActive, getLiveJobs } from './agent-spawn.js';
-import { setTaskLoopDeps, handleTaskLoopUserReply, handleTaskLoopChatCommand } from './task-loop.js';
+import { setTaskLoopDeps, handleTaskLoopUserReply, handleTaskLoopChatCommand, syncTaskLoopTask, stopTaskLoop, getTaskLoopStatus } from './task-loop.js';
+import { setDeepResearchDeps, handleDeepResearchChatCommand } from './deep-research.js';
+import { readGoalHeartbeatConfig, writeGoalHeartbeatConfig } from './goal-heartbeat.js';
+import { normalizeTaskStatus, verifyTaskCompletion } from './work-task-gate.js';
+import { parseDefinitionOfDone } from './definition-of-done.js';
 import { maybeClassifyMemoryTree } from './memory-tree.js';
 import { addTrainingFlag } from './training-flags.js';
 import {
@@ -46,6 +49,8 @@ import {
   createProject,
   getProjectsByGroup,
   getProject,
+  getActivePlan,
+  setActivePlan,
   updateProject,
   archiveProject,
   completeProject,
@@ -96,6 +101,7 @@ import { computeNextRun, buildDeterministicDigest, startSchedulerLoop } from './
 import { runMemoryWriteback, marmLogEntries } from './memory-writeback.js';
 import { startCalendarSyncPoller } from './calendar-sync.js';
 import { startStatusServer, pushNotification, pushActivityLine, pushReplyStream, getCachedInboxEmails } from './status-server.js';
+import { isBcaiPlanGateActive, isBcaiPlanGateVeto, vetoBcaiPlanGate } from './openai-bridge.js';
 import { startBbsd, startBbsSsh } from './bbsd.js';
 import { startLogCap } from './log-rotator.js';
 import { Channel, NewMessage, OWNER_JID, AgentInput, ScheduledTask } from './types.js';
@@ -166,7 +172,7 @@ export { escapeXml, formatMessages } from './router.js';
  * is stored as a bot message and forwarded to every connected channel.
  *
  * Group registration, container spawning, IPC watchers, and multi-user routing
- * are gone. Task 8 will wire runAgent's callback handler for send_message /
+ * are gone. runAgent's callback handler wires send_message /
  * schedule_task / read_emails / send_email; until then, the agent's only
  * side-effect is its text output.
  */
@@ -739,32 +745,7 @@ export function buildAgentCallbacks(): CallbackMap {
       }
     },
 
-    plan_ready: async (args: any) => {
-      try {
-        // A planning turn that was already in flight when the user approved can
-        // still reach present_plan after the approval already cleared the card
-        // and set plan mode off. Writing it here would re-arm a card nothing
-        // will ever clear (the "Approve & Implement button is stuck" bug,
-        // 2026-12-10). Plan mode is the only state in which a card is valid.
-        if (getRouterState('plan') !== '1') {
-          logger.info({ planPath: String(args?.planPath || '') }, 'plan_ready ignored — plan mode is off');
-          return { ok: true, ignored: 'plan mode is off' };
-        }
-        const payload = {
-          title: typeof args?.title === 'string' ? args.title : 'Plan',
-          planPath: typeof args?.planPath === 'string' ? args.planPath : '',
-          tmpDir: typeof args?.tmpDir === 'string' ? args.tmpDir : '',
-          summary: typeof args?.summary === 'string' ? args.summary : '',
-          at: new Date().toISOString(),
-        };
-        setRouterState('plan_ready', JSON.stringify(payload));
-        logger.info({ planPath: payload.planPath }, 'plan_ready callback: plan awaiting approval');
-        pushNotification('owner', { type: 'plan_ready', message: payload.title, from: OWNER_JID });
-        return { ok: true };
-      } catch (err: any) {
-        return { ok: false, error: String(err?.message ?? err) };
-      }
-    },
+    plan_ready: async () => ({ ok: true, ignored: 'plan-author mode removed' }),
 
     schedule_task: async (args: any) => {
       try {
@@ -1186,6 +1167,13 @@ export function buildAgentCallbacks(): CallbackMap {
           due_date: typeof args?.dueDate === 'string' ? args.dueDate : undefined,
           project_code: typeof args?.projectCode === 'string' ? args.projectCode : undefined,
         });
+        // Chat-first plan loading: a plan created in plan mode is loaded into
+        // the chamber immediately (disarmed until approval/task-loop start).
+        if (getRouterState('plan') === '1') {
+          setActivePlan(project.id);
+          const desc = (project.description || '').trim();
+          if (desc) updateProject(project.id, { loop_prompt: desc, loop_enabled: 0, loop_armed_at: null });
+        }
         return { ok: true, project };
       } catch (err: any) { return { ok: false, error: String(err?.message ?? err) }; }
     },
@@ -1208,6 +1196,8 @@ export function buildAgentCallbacks(): CallbackMap {
         if (typeof args?.status === 'string') updates.status = args.status;
         if (typeof args?.dueDate === 'string') updates.due_date = args.dueDate;
         if (typeof args?.projectCode === 'string') updates.project_code = args.projectCode;
+        if (typeof args?.loopPrompt === 'string') updates.loop_prompt = args.loopPrompt;
+        if (typeof args?.goal === 'string') updates.loop_prompt = args.goal;
         const project = updateProject(resolved, updates);
         if (!project) return { ok: false, error: 'project not found' };
         return { ok: true, data: project };
@@ -1335,10 +1325,12 @@ export function buildAgentCallbacks(): CallbackMap {
         const title = typeof args?.title === 'string' ? args.title : '';
         if (!title) return { ok: false, error: 'missing title' };
         let projectId = typeof args?.projectId === 'string' ? args.projectId.trim() : '';
-        // No project given → land in the permanent Personal catch-all rather
-        // than failing. The system requires a project per task; assorted /
-        // email-driven tasks that don't fit a specific project go here.
-        if (!projectId) projectId = PERSONAL_PROJECT_ID;
+        // No project given → land in the active (switched-to) project, else
+        // the permanent Personal catch-all rather than failing.
+        if (!projectId) {
+          const active = readGoalHeartbeatConfig().projectId;
+          projectId = active && getProject(active) ? active : PERSONAL_PROJECT_ID;
+        }
         // Resolve name→id if the model passed the project name, and confirm the
         // project actually exists — an early work-management agent's retry loop created duplicates because
         // it kept re-creating projects when its task calls silently failed.
@@ -1351,6 +1343,12 @@ export function buildAgentCallbacks(): CallbackMap {
           if (!parent) return { ok: false, error: 'parent task not found' };
           if ((parent.project_id || null) !== resolved) return { ok: false, error: 'parent task must be in the same project' };
         }
+        const dodRaw = args?.definitionOfDone !== undefined ? args.definitionOfDone : args?.definition_of_done;
+        if (dodRaw === undefined || dodRaw === null || (typeof dodRaw === 'string' && !dodRaw.trim()) || (Array.isArray(dodRaw) && dodRaw.length === 0)) {
+          return { ok: false, error: 'definition_of_done is required before a task can enter the task loop: pass an array like ["<criterion> — <proof>"] (concrete proof, or "n/a: reason" when not applicable)' };
+        }
+        const dod = parseDefinitionOfDone(dodRaw);
+        if (!dod.ok) return { ok: false, error: `invalid definition_of_done: ${dod.error}` };
         const task = createWorkTask({
           title,
           description: typeof args?.description === 'string' ? args.description : '',
@@ -1363,6 +1361,9 @@ export function buildAgentCallbacks(): CallbackMap {
           test_command: typeof args?.testCommand === 'string'
             ? args.testCommand
             : (typeof args?.test_command === 'string' ? args.test_command : undefined),
+          definition_of_done: dod.json,
+          position: typeof args?.position === 'number' && Number.isFinite(args.position) ? args.position : undefined,
+          tools: Array.isArray(args?.tools) ? args.tools.map(String) : undefined,
         });
         return { ok: true, data: task };
       } catch (err: any) { return { ok: false, error: String(err?.message ?? err) }; }
@@ -1378,14 +1379,33 @@ export function buildAgentCallbacks(): CallbackMap {
         if (typeof args?.status === 'string') {
           // Canonical statuses: pending | in_progress | completed | failed.
           // Accept the old aliases the model may still emit.
-          const raw = args.status.toLowerCase();
-          updates.status = raw === 'done' || raw === 'complete' ? 'completed'
-            : raw === 'todo' || raw === 'open' ? 'pending'
-            : raw;
+          updates.status = normalizeTaskStatus(args.status);
         }
         if (typeof args?.testCommand === 'string') updates.test_command = args.testCommand;
         else if (typeof args?.test_command === 'string') updates.test_command = args.test_command;
+        const dodRaw = args?.definitionOfDone !== undefined ? args.definitionOfDone : args?.definition_of_done;
+        if (dodRaw !== undefined) {
+          if (dodRaw === null || (typeof dodRaw === 'string' && !dodRaw.trim()) || (Array.isArray(dodRaw) && dodRaw.length === 0)) {
+            return { ok: false, error: 'definition_of_done cannot be empty — declare at least one "<criterion> — <proof>" item (or "n/a: reason")' };
+          }
+          const dod = parseDefinitionOfDone(dodRaw);
+          if (!dod.ok) return { ok: false, error: `invalid definition_of_done: ${dod.error}` };
+          updates.definition_of_done = dod.json;
+        }
+        if (updates.status === 'completed') {
+          // Completion must be proven by the task's own test_command and a
+          // declared definition-of-done checklist, not self-reported prose.
+          const current = getWorkTask(taskId);
+          if (!current) return { ok: false, error: 'task not found' };
+          const gate = verifyTaskCompletion(
+            updates.definition_of_done !== undefined ? { ...current, definition_of_done: updates.definition_of_done } : current,
+            updates.test_command,
+          );
+          if (!gate.ok) return { ok: false, error: gate.error };
+        }
         if (typeof args?.priority === 'string') updates.priority = args.priority;
+        if (typeof args?.position === 'number' && Number.isFinite(args.position)) updates.position = args.position;
+        if (Array.isArray(args?.tools)) updates.tools = args.tools.map((x: any) => String(x).trim()).filter(Boolean);
         if (typeof args?.dueDate === 'string') updates.due_date = args.dueDate;
         if (typeof args?.projectId === 'string') {
           const resolved = resolveProjectId(args.projectId) || args.projectId;
@@ -1418,6 +1438,229 @@ export function buildAgentCallbacks(): CallbackMap {
         if (!taskId) return { ok: false, error: 'missing task_id' };
         const ok = deleteWorkTask(taskId);
         return ok ? { ok: true } : { ok: false, error: 'task not found' };
+      } catch (err: any) { return { ok: false, error: String(err?.message ?? err) }; }
+    },
+
+    // ─── Task loop control (the project → loop seam) ───────────────────────
+    // "Put project X in the task loop" = point the loop at that project's work
+    // tasks, carry its instructions in as the standing goal, and leave it
+    // ready to run (started explicitly via start / the desktop START button).
+    task_loop_load: async (args: any) => {
+      try {
+        const rawPid = typeof args?.projectId === 'string' ? args.projectId.trim() : '';
+        if (!rawPid) return { ok: false, error: 'missing project_id' };
+        const pid = resolveProjectId(rawPid) || rawPid;
+        const project = getProject(pid);
+        if (!project) return { ok: false, error: 'project not found' };
+        setActivePlan(pid);
+        stopTaskLoop('plan switched');
+        const goal = typeof args?.goal === 'string' && args.goal.trim()
+          ? args.goal.trim()
+          : (project.loop_prompt || project.description || '').trim();
+        updateProject(pid, { loop_prompt: goal, loop_enabled: 0, loop_armed_at: null });
+        return { ok: true, data: getTaskLoopStatus() };
+      } catch (err: any) { return { ok: false, error: String(err?.message ?? err) }; }
+    },
+    task_loop_start: async (args: any) => {
+      try {
+        let active = getActivePlan();
+        if (typeof args?.projectId === 'string' && args.projectId.trim()) {
+          const resolved = resolveProjectId(args.projectId.trim()) || args.projectId.trim();
+          if (!getProject(resolved)) return { ok: false, error: 'project not found' };
+          if (!active || active.id !== resolved) {
+            setActivePlan(resolved);
+            active = getProject(resolved);
+            if (active && !(active.loop_prompt || '').trim()) {
+              updateProject(active.id, { loop_prompt: (active.description || '').trim() });
+              active = getProject(resolved);
+            }
+          }
+        }
+        if (!active) return { ok: false, error: 'no active plan — load/switch a plan first' };
+        // Refuse to "execute" a plan that has no runnable tasks left.
+        const activeTasks = getWorkTasks().filter((t) => t.project_id === active!.id);
+        if (activeTasks.length > 0 && activeTasks.every((t) => ['completed', 'cancelled', 'review'].includes(t.status))) {
+          return { ok: false, error: 'plan is complete — reopen or add tasks before starting the loop' };
+        }
+        const patch: any = { loop_enabled: 1, loop_armed_at: null };
+        if (typeof args?.goal === 'string' && args.goal.trim()) patch.loop_prompt = args.goal.trim();
+        updateProject(active.id, patch);
+        syncTaskLoopTask();
+        return { ok: true, data: getTaskLoopStatus() };
+      } catch (err: any) { return { ok: false, error: String(err?.message ?? err) }; }
+    },
+    task_loop_stop: async (_args: any) => {
+      try {
+        stopTaskLoop('task-loop tool');
+        return { ok: true, data: getTaskLoopStatus() };
+      } catch (err: any) { return { ok: false, error: String(err?.message ?? err) }; }
+    },
+    task_loop_status: async (_args: any) => {
+      try {
+        return { ok: true, data: getTaskLoopStatus() };
+      } catch (err: any) { return { ok: false, error: String(err?.message ?? err) }; }
+    },
+    task_loop_goal: async (args: any) => {
+      try {
+        const goal = typeof args?.goal === 'string' ? args.goal.trim() : '';
+        if (!goal) return { ok: false, error: 'missing goal' };
+        const active = getActivePlan();
+        if (!active) return { ok: false, error: 'no active plan' };
+        updateProject(active.id, { loop_prompt: goal });
+        return { ok: true, data: getTaskLoopStatus() };
+      } catch (err: any) { return { ok: false, error: String(err?.message ?? err) }; }
+    },
+
+    // ─── Plan breakdown: turn a plan into an ordered nested task tree ──────
+    breakdown_plan: async (args: any) => {
+      try {
+        const active = getActivePlan();
+        const rawPid = typeof args?.projectId === 'string' ? args.projectId.trim() : '';
+        const pid = rawPid ? (resolveProjectId(rawPid) || rawPid) : active?.id;
+        if (!pid) return { ok: false, error: 'no active plan — switch/load a plan first' };
+        const project = getProject(pid);
+        if (!project) return { ok: false, error: 'plan not found' };
+        const extra = typeof args?.instructions === 'string' ? args.instructions.trim() : '';
+        const planGoal = (project.loop_prompt || project.description || '').trim();
+        if (!planGoal && !extra) return { ok: false, error: 'plan has no goal/instructions to break down' };
+        const prompt = [
+          'Break this plan into an executable, ordered task tree for the plan loop.',
+          `Plan: ${project.name} (${project.id})`,
+          `Plan goal / loop prompt:\n${planGoal}`,
+          extra ? `Extra instructions:\n${extra}` : '',
+          '',
+          'Return ONLY one JSON object:',
+          '{"steps":[{"key":"s1","parent_key":null,"title":"...","description":"Context: ...\\nObjective: ...\\nFiles: ...\\nInterfaces: ...\\nActions:\\n1. ...\\n2. ...\\nDone when: ...\\nCheck: ...\\nTools: ...","test_command":"shell command or null","definition_of_done":["criterion — proof or n/a: reason"],"tools":["Bash","Read"],"position":0}]}',
+          '- EVERY step description MUST be a self-contained mini-plan (Context, Objective, Files, Interfaces, Actions in TDD order, Done when, Check, Tools) — never a one-line summary. Executors only see the plan prompt + that step + prior summary.',
+          'Rules (writing-plans / executing-plans / TDD methodology):',
+          '- Scope check: multiple independent subsystems -> top-level sections; every task must be independently testable.',
+          '- Map files/interfaces BEFORE steps: exact paths, names/signatures, values from the plan. Fold setup/config/docs into the task whose deliverable needs them.',
+          '- Right-size tasks: parent = component/task carrying its own test cycle; subtask = ONE bite-sized action with a checkable result (TDD order where relevant: write failing test -> verify fail -> implement minimal -> verify pass -> commit).',
+          '- As many small actionable steps as needed; nest dependent steps under a parent via parent_key; subtasks run before their parent; position orders siblings (lower first) — always explicit.',
+          '- Each step runs in a FRESH context with ONLY the tools it needs — list the minimal tools for that step from: Read, Write, Edit, Glob, Grep, Bash, WebSearch, WebFetch, open_app, desktop_click, desktop_type, desktop_screenshot, task, project, calendar, email, slack, trello, youtube, documents, media, friends, bbs.',
+          '- description = the full mini-plan: Context / Objective / Files / Interfaces / Actions (numbered, TDD) / Done when / Check (command + expected) / Tools. No vague lines like "handle edge cases".',
+          '- For long-running jobs, have them write incremental progress/output files so the loop can observe progress without sleep/poll loops.',
+          '- test_command = optional shell command proving the step (null if not checkable).',
+          '- definition_of_done = REQUIRED non-empty array of checklist strings "<criterion> — <proof>" for EVERY step; proof is a concrete check/file/command observation or "n/a: reason" when a proof genuinely does not apply. The task loop refuses to start a step without it.',
+          '- If a step is pure grouping, give it no test_command; it auto-completes when its children do.',
+          '- Self-review before output: every requirement maps to a step; no vague/transcript steps; names/types consistent across steps; uncovered failure modes have a test; plan is decisions not code.',
+          '- No prose outside the JSON.',
+        ].filter(Boolean).join('\n');
+        const model = (typeof args?.model === 'string' && args.model.trim())
+          || process.env.BREAKDOWN_MODEL
+          || 'qwen4-35b-a3b-unlocked';
+        const out = await runSubAgentSync({
+          agent: 'breakdown',
+          prompt,
+          model,
+          sessionId: 'breakdown',
+          workspaceRoot: WORKSPACE_ROOT,
+          chatJid: OWNER_JID,
+          groupFolder: 'owner',
+          isMain: true,
+          timeoutMs: 10 * 60 * 1000,
+          callbacks: buildAgentCallbacks(),
+        } as any);
+        let text = String(out.content || '').trim();
+        const fence = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
+        if (fence) text = fence[1].trim();
+        let parsed: any = null;
+        try { parsed = JSON.parse(text); } catch {
+          const m = text.match(/[\[{][\s\S]*[\]}]/);
+          if (m) { try { parsed = JSON.parse(m[0]); } catch { /* ignore */ } }
+        }
+        const rawSteps: any[] = Array.isArray(parsed) ? parsed : (parsed?.steps || parsed?.tasks || []);
+        if (!Array.isArray(rawSteps) || rawSteps.length === 0) {
+          return { ok: false, error: `breakdown model returned no parseable steps: ${text.slice(0, 300)}` };
+        }
+        // Validate every step's definition_of_done BEFORE replacing/deleting the
+        // existing task tree, so a bad model response can never wipe the plan.
+        const stepDods = new WeakMap<object, string>();
+        for (const s of rawSteps) {
+          if (!s || typeof s !== 'object') continue;
+          const title = String(s.title || s.name || '').trim();
+          if (!title) continue;
+          const dod = parseDefinitionOfDone(s.definition_of_done ?? s.definitionOfDone);
+          if (!dod.ok || !dod.json) {
+            return {
+              ok: false,
+              error: `breakdown step "${title.slice(0, 80)}" needs a valid definition_of_done before tasks can be replaced: ${dod.error || 'missing checklist'}`,
+            };
+          }
+          stepDods.set(s, dod.json);
+        }
+        const replace = args?.replace !== false;
+        if (replace) {
+          for (const t of getWorkTasks().filter((t) => t.project_id === pid)) deleteWorkTask(t.id);
+        }
+        const created = new Map<string, string>();
+        const result: Array<{ id: string; title: string; parent_id: string | null; position: number; tools: string[] }> = [];
+        const remaining = [...rawSteps];
+        // Create in passes: items whose parent_key is null/already-created first.
+        for (let pass = 0; pass < 6 && remaining.length > 0; pass++) {
+          const nextPass: any[] = [];
+          for (const s of remaining) {
+            if (!s || typeof s !== 'object') continue;
+            const parentKey = s.parent_key !== undefined ? s.parent_key : s.parent;
+            const key = String(s.key ?? s.id ?? '');
+            if (parentKey !== null && parentKey !== undefined && parentKey !== '' && !created.has(String(parentKey))) {
+              // Parent might be in this batch with a later key — wait unless pass exhausted
+              if (pass < 5) { nextPass.push(s); continue; }
+            }
+            const title = String(s.title || s.name || '').trim();
+            if (!title) continue;
+            const parentId = parentKey !== null && parentKey !== undefined && parentKey !== ''
+              ? (created.get(String(parentKey)) || null) : null;
+            const tools = Array.isArray(s.tools) ? s.tools.map((x: any) => String(x).trim()).filter(Boolean) : [];
+            const position = typeof s.position === 'number' && Number.isFinite(s.position)
+              ? Math.trunc(s.position) : rawSteps.indexOf(s);
+            const task = createWorkTask({
+              title,
+              description: String(s.description || s.done_when || s.doneWhen || ''),
+              notes: '',
+              priority: ['low', 'medium', 'high', 'urgent'].includes(String(s.priority)) ? String(s.priority) : 'medium',
+              created_by: OWNER_JID,
+              project_id: pid,
+              parent_id: parentId,
+              test_command: s.test_command ? String(s.test_command) : (s.testCommand ? String(s.testCommand) : null),
+              definition_of_done: stepDods.get(s) ?? undefined,
+              position,
+              tools,
+            });
+            if (key) created.set(key, task.id);
+            if (parentId && created.get(String(parentKey))) { /* parent id recorded */ }
+            result.push({ id: task.id, title, parent_id: parentId, position, tools });
+          }
+          if (nextPass.length === remaining.length) {
+            // Orphan parents — create them at top level to avoid an infinite loop.
+            for (const s of nextPass) {
+              const title = String(s.title || s.name || '').trim();
+              if (!title) continue;
+              const tools = Array.isArray(s.tools) ? s.tools.map((x: any) => String(x).trim()).filter(Boolean) : [];
+              const position = typeof s.position === 'number' && Number.isFinite(s.position) ? Math.trunc(s.position) : rawSteps.indexOf(s);
+              const task = createWorkTask({
+                title,
+                description: String(s.description || s.done_when || s.doneWhen || ''),
+                notes: '', priority: 'medium', created_by: OWNER_JID, project_id: pid,
+                parent_id: null,
+                test_command: s.test_command ? String(s.test_command) : (s.testCommand ? String(s.testCommand) : null),
+                definition_of_done: stepDods.get(s) ?? undefined,
+                position, tools,
+              });
+              const key = String(s.key ?? s.id ?? '');
+              if (key) created.set(key, task.id);
+              result.push({ id: task.id, title, parent_id: null, position, tools });
+            }
+            break;
+          }
+          remaining.length = 0;
+          remaining.push(...nextPass);
+        }
+        // If the plan has no loop_prompt yet, seed it from the plan description.
+        if (!(project.loop_prompt || '').trim() && (project.description || '').trim()) {
+          updateProject(pid, { loop_prompt: project.description.trim() });
+        }
+        return { ok: true, data: { planId: pid, created: result.length, steps: result } };
       } catch (err: any) { return { ok: false, error: String(err?.message ?? err) }; }
     },
 
@@ -1654,9 +1897,8 @@ export function buildAgentCallbacks(): CallbackMap {
 
     // ─── Host-side image capture ───────────────────────────────────────────
     // Screenshots, webcam frames, and arbitrary host image files are captured
-    // here in the host process (which has the host display + devices),
-    // not inside the container. The container tool pushes the returned base64
-    // into its vision-context queue.
+    // here in the host process (which has the host display + devices), and the
+    // runner reads the returned base64 into its vision-context queue.
 
     desktop_screenshot: async (args: any) => {
       try {
@@ -3044,6 +3286,26 @@ async function processOwnerMessages(): Promise<void> {
   }
   if (pending.length === 0) return;
 
+  // BC-AI plan gate: an owner "no"/"cancel" in any channel within the window
+  // cancels the pending plan; consume it so the seat does not run a plan-mode
+  // turn on the veto text. (Web messages are already intercepted in
+  // /api/messages POST and stored as ct-confirm, but Telegram/phone/etc. land
+  // here.)
+  if (isBcaiPlanGateActive()) {
+    const veto = pending.find((m) =>
+      !m.is_bot_message && m.sender !== 'automation'
+      && String(m.sender_name || '') !== 'BC-AI'
+      && isBcaiPlanGateVeto(String(m.content || '')));
+    if (veto) {
+      await vetoBcaiPlanGate();
+      logger.info({ text: String(veto.content || '').slice(0, 60) }, 'BC-AI plan gate vetoed');
+      lastAgentTimestamp = veto.timestamp;
+      saveState();
+      pending = pending.filter((m) => m.timestamp > veto.timestamp);
+      if (pending.length === 0) return;
+    }
+  }
+
   // Task loop awaiting answers: if the user replied in chat, hand their text
   // to the loop (stores answers, un-defers tasks, re-arms the loop).
   try {
@@ -3054,6 +3316,11 @@ async function processOwnerMessages(): Promise<void> {
       // not rely on the seat model remembering the API).
       handleTaskLoopChatCommand(humanText);
       handleTaskLoopUserReply(humanText);
+      // Deep-research chat hook: "research X" / "deep research X" starts the
+      // pipeline as a background job (report posted on completion).
+      try { handleDeepResearchChatCommand(humanText); } catch (err) {
+        logger.warn({ err }, 'deep-research chat hook failed');
+      }
     }
   } catch (err) {
     logger.warn({ err }, 'task-loop user reply handling failed');
@@ -3171,6 +3438,14 @@ async function processOwnerMessages(): Promise<void> {
     return parts.length ? parts.join('\n\n') : undefined;
   })();
 
+  // Plan mode is automated: Vulkan authors the plan (goal + step breakdown),
+  // Atlas executes the steps. The seat runs on Vulkan in plan mode; execution
+  // workers run on Atlas (task-loop.ts). No manual model toggle.
+  const planModeOn = !!getTaskLoopStatus().enabled;
+  const seatModelRaw = planModeOn
+    ? (getRouterState('vulkan:model') || getRouterState('atlas:model') || '')
+    : (getRouterState('atlas:model') || '');
+
   const input: AgentInput = {
     prompt,
     sessionId: 'owner',
@@ -3229,8 +3504,9 @@ async function processOwnerMessages(): Promise<void> {
     // Atlas IS the chat seat; this is the model that replies and runs
     // background copies of itself (atlas:model). No fallback: the db
     // migration moved the retired orchestrator row's value here, and the
-    // runner errors loudly if it is ever empty.
-    model: (getRouterState('atlas:model') || '').replace(/^local:/, '') || undefined,
+    // runner errors loudly if it is ever empty. In plan mode the seat is
+    // overridden to Vulkan (the planner) — see seatModelRaw above.
+    model: seatModelRaw.replace(/^local:/, '') || undefined,
     vulkanModel: (getRouterState('vulkan:model') || '').replace(/^local:/, '') || undefined,
     // Supervisor (completion-verdict) model — blank inherits the Atlas model in
     // the runner. No ctx row: cloud/small models use their native window.
@@ -3257,7 +3533,7 @@ async function processOwnerMessages(): Promise<void> {
     showThinking: getRouterState('thinking')
       || getRouterState('local:thinking')
       || 'true',
-    planMode: getRouterState('plan') === '1',
+    planMode: planModeOn,
     verbose: true,
   };
 
@@ -4576,10 +4852,11 @@ async function main(): Promise<void> {
   // Standalone task-loop worker: own process + context per task (agent
   // 'task-loop' run-mode), its own model, and its own chat sender/colour.
   setTaskLoopDeps({
-    runWorker: (prompt, model) => runSubAgentSync({
+    runWorker: (prompt, model, opts) => runSubAgentSync({
       agent: 'task-loop',
       prompt,
       model,
+      tools: opts?.tools && opts.tools.length ? opts.tools : undefined,
       sessionId: 'task-loop',
       workspaceRoot: WORKSPACE_ROOT,
       chatJid: OWNER_JID,
@@ -4605,6 +4882,42 @@ async function main(): Promise<void> {
         });
       } catch (err) {
         logger.warn({ err }, 'task-loop notify failed');
+      }
+    },
+  });
+
+  // Deep-research mode worker: own process + context per subtopic (agent
+  // 'research' run-mode), trimmed research tools, own chat sender.
+  setDeepResearchDeps({
+    runWorker: (prompt, model, opts) => runSubAgentSync({
+      agent: 'research',
+      prompt,
+      model,
+      tools: opts?.tools && opts.tools.length ? opts.tools : undefined,
+      sessionId: 'research',
+      workspaceRoot: WORKSPACE_ROOT,
+      chatJid: OWNER_JID,
+      groupFolder: 'owner',
+      isMain: true,
+      timeoutMs: 30 * 60 * 1000,
+      callbacks: buildAgentCallbacks(),
+    } as any).then((r) => ({ content: r.content, exitCode: r.exitCode })),
+    notify: (text, senderName) => {
+      try {
+        const clean = String(text || '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '');
+        storeMessage({
+          id: `research-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          chat_jid: OWNER_JID,
+          sender: 'research',
+          sender_name: senderName || 'research',
+          content: clean,
+          timestamp: new Date().toISOString(),
+          is_from_me: false,
+          is_bot_message: true,
+          idea: '',
+        });
+      } catch (err) {
+        logger.warn({ err }, 'deep-research notify failed');
       }
     },
   });
