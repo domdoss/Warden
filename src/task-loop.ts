@@ -704,6 +704,8 @@ function endTaskMode(): void {
     setRouterState('task:handoff_confirmed', '0');
     setRouterState('task:proposed_project_id', '');
     setRouterState('task:proposed_project_name', '');
+    setRouterState('task:briefing', '');
+    setRouterState('task:briefing_start', '');
   } catch { /* best effort */ }
 }
 
