@@ -34,6 +34,8 @@ export interface AgentInput {
   showThinking?: boolean | string;
   /** Plan mode — read-only planning phase. Mirrors router_state `plan:<jid>`. */
   planMode?: boolean;
+  /** Task mode phase: 'briefing' | 'planning' | 'executing' | '' */
+  taskPhase?: string;
   /** Default apps: capability -> 'builtin' | 'mcp:<server>'. An MCP server named here replaces that capability's built-in tools. */
   defaultApps?: Record<string, string>;
   /** The agent's own name as set for the dash — spoken in the seat's own prompt. */
