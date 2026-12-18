@@ -3275,7 +3275,7 @@ async function updateMercurySummary(): Promise<void> {
 async function runTaskmasterPlanning(): Promise<void> {
   let workerSummary = '';
   try {
-    const since = getRouterState('task:discuss_start') || '';
+    const since = getRouterState('task:briefing_start') || '';
     const rows = getChatHistory(OWNER_JID, 200).filter((m) => {
       if (since && String(m.timestamp || '') < since) return false;
       const t = String(m.content || '').trim();
@@ -3341,7 +3341,7 @@ async function runTaskmasterPlanning(): Promise<void> {
       setRouterState('task:last_plan_sig', `${active.id}|${goal}|${tasks.map((t) => `${t.id}:${t.status}:${t.title}`).join('|')}`);
     }
   } catch { /* best effort */ }
-  setRouterState('task:phase', 'discuss');
+  setRouterState('task:phase', 'briefing');
   setRouterState('task:start_pending', '1');
   // Hand the result back to Atlas (the seat) — Atlas tells the owner.
   try {
@@ -3644,7 +3644,7 @@ async function processOwnerMessages(): Promise<void> {
     showThinking: getRouterState('thinking')
       || getRouterState('local:thinking')
       || 'true',
-    planMode: taskPhase === 'planning',
+    planMode: false,
     taskPhase,
     verbose: true,
   };
@@ -3668,7 +3668,7 @@ async function processOwnerMessages(): Promise<void> {
   // called POST /api/task-mode/plan). Run the ISOLATED Taskmaster planning
   // worker: fresh context = the discussion transcript (owner/assistant turns
   // since task mode was entered) + the current goal + task list.
-  if (taskPhase === 'discuss' && getRouterState('task:mode') === '1'
+  if (taskPhase === 'briefing' && getRouterState('task:mode') === '1'
       && getRouterState('task:phase') === 'planning') {
     await runTaskmasterPlanning();
   }
