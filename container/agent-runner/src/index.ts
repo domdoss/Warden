@@ -3807,7 +3807,7 @@ async function runSubAgentInner(
             //   max   → think every iteration (capability-gated)
             //   first → one planning pass on iteration 0 (atlas/vulkan), the old
             //           hardcoded behaviour — now a setting, not a constant.
-            // Plan mode thinks once (the planning pass), not on every tool
+            // Task mode thinks once (the planning pass), not on every tool
             // iteration — forcing think on every iteration made the model emit
             // tiny repeated "thinking" restarts instead of working.
             let subThink = TURN_THINK_MODE === 'off'
