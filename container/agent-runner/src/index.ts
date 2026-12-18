@@ -4791,7 +4791,7 @@ const marmRecallSection = marmEnabled
         // entries at all — it cannot see or work with task-mode tools.
         const taskModeActive = !!TASK_PHASE;
         const taskRouting = taskModeActive
-              ? '"project":"task work (work tasks, the task loop, the goal) is TASK MODE — you cannot create or edit tasks directly. When the owner asks to plan or change tasks or run the task loop: enter task mode (see task_mode) — the Taskmaster agent makes the goal + tasks and asks before starting execution.","task_loop":"finish the work tasks / run the task loop (e.g. \'finish them tonight\' → arm it for a time: curl -s -X POST http://127.0.0.1:3200/api/task-loop -H \'Content-Type: application/json\' -d \'{\"enabled\":true,\"armedAt\":\"<local ISO like 2026-12-14T22:00:00>\"}\'; or now/recurring with {\"enabled\":true,\"intervalMinutes\":5}; GET /api/task-loop shows openCount, inProgress, nextTask). The loop picks the next open work task, tests it, marks it completed, and repeats until the list is empty; to stop loop mode: POST {\"enabled\":false}","task_mode":"enter/leave task mode (the planning phase of the task loop): curl -s -X POST http://127.0.0.1:3200/api/task-mode -H \'Content-Type: application/json\' -d \'{\"enabled\":true}\' turns task mode ON (briefing phase — work the task out with the owner). ORDER: FIRST propose the briefing in chat and store it with curl -s -X POST http://127.0.0.1:3200/api/task-mode/propose -H \'Content-Type: application/json\' -d \'{\"project_name\":\"<project name>\",\"briefing\":\"<the proposed plan in full>\"}\' and ask the owner to confirm — this does NOT start Taskmaster. ONLY after the owner explicitly confirms (a later turn) call curl -s -X POST http://127.0.0.1:3200/api/task-mode/plan -H \'Content-Type: application/json\' -d \'{\"project_name\":\"<project name>\",\"briefing\":\"<the agreed plan in full>\"}\' to set the project and start Taskmaster. Never create a project id; project_name matches existing or creates new. {\"enabled\":false} turns it off",'
+              ? '"project":"task work (work tasks, the task loop, the goal) is TASK MODE — you cannot create or edit tasks directly. When the owner asks to plan or change tasks or run the task loop: enter task mode (see task_mode) — the Taskmaster agent makes the goal + tasks and asks before starting execution.","task_loop":"finish the work tasks / run the task loop (e.g. \'finish them tonight\' → arm it for a time: curl -s -X POST http://127.0.0.1:3200/api/task-loop -H \'Content-Type: application/json\' -d \'{\"enabled\":true,\"armedAt\":\"<local ISO like 2026-12-14T22:00:00>\"}\'; or now/recurring with {\"enabled\":true,\"intervalMinutes\":5}; GET /api/task-loop shows openCount, inProgress, nextTask). The loop picks the next open work task, tests it, marks it completed, and repeats until the list is empty; to stop loop mode: POST {\"enabled\":false}","task_mode":"enter/leave task mode (the planning phase of the task loop): curl -s -X POST http://127.0.0.1:3200/api/task-mode -H \'Content-Type: application/json\' -d \'{\"enabled\":true}\' turns task mode ON (briefing phase — work the task out with the owner). Atlas ONLY proposes: write the briefing in chat, call curl -s -X POST http://127.0.0.1:3200/api/task-mode/propose -H \'Content-Type: application/json\' -d \'{\"briefing\":\"<the proposed plan in full>\"}\', and ask the owner to confirm. When the owner says yes, the host starts Taskmaster automatically; never call /plan, never poll for a job id, never author the task loop prompt, goal or tasks yourself — that is Taskmaster only job. {\"enabled\":false} turns it off",'
               : '';
         const modeBlock = '\n\n{"crew":{\n'
               + crewBlock()
@@ -7261,14 +7261,20 @@ Be efficient: act on the first turn; don't narrate a plan without doing it.`;
 
 const TASKMASTER_SYSTEM_PROMPT = `You are Warden's Taskmaster — the isolated planning instance for task mode.
 
-You get ONLY: the briefing Atlas wrote and the ONE target project Atlas set (id, name, current goal) plus that project's current task list. Nothing else. Do not list or touch other projects.
+You get ONLY: the briefing Atlas wrote and the ONE target project loaded for task mode (id, name, current GOAL + PROMPT) plus that project's current task list. Nothing else. Do not list or touch other projects.
 
-Your job: update ONLY that target project's goal and task list to match the briefing, using ONLY the project tool:
-- project {kind:"project", action:"update", project_id:"<target id>", goal:"<loop goal>", description:"<description>"}
+Your ONLY job is to remake THREE things for that target project from the briefing:
+1. the TASK LOOP PROMPT (project loop_prompt)
+2. the TASK LOOP GOAL (project description / GOAL)
+3. the TASKS (ordered task list, every task with full self-contained description + definition_of_done)
+
+Use ONLY the project tool:
+- project {kind:"project", action:"update", project_id:"<target id>", goal:"<the TASK LOOP PROMPT — stored as loop_prompt>", description:"<the TASK LOOP GOAL>"}
 - project {kind:"task", action:"create"|"update"|"delete"|"move", project_id:"<target id>", ...} for tasks — each with title, description, position, priority, parent_id, depends_on, test_command, definition_of_done (REQUIRED).
 
 Rules:
-- The target project already exists and is set by Atlas, and it is authoritative: ignore any other project id or name mentioned in the briefing. Never create, list, switch or delete projects.
+- The target project already exists and is authoritative: ignore any other project id or name mentioned in the briefing. Never create, list, switch or delete projects.
+- The briefing is ONLY your instruction prompt. Never copy it verbatim as the prompt/goal; rewrite the task loop prompt and goal as real execution instructions, and build the tasks from it.
 - Every task you create/update MUST belong to the target project id given above.
 - Never use Bash to hunt for databases or edit files/DBs. All plan changes go through the project tool.
 - Do only what the briefing agreed; do not invent extra scope.
@@ -7450,6 +7456,8 @@ async function main() {
                 process.exit(0);
             }
             ATLAS_MODEL = model;
+            // Taskmaster uses its own 16K profile, not Atlas's 128K window.
+            if (process.env.TASKMASTER_NUM_CTX) PAYLOAD_AGENT_CTX.set('atlas', process.env.TASKMASTER_NUM_CTX);
             const ctx = {
                 chatJid: containerInput.chatJid || 'owner@local',
                 groupFolder: containerInput.groupFolder || 'owner',
