@@ -8,11 +8,9 @@
  *     as its worker body (see task-loop.ts)
  *   - chat: `research X` / `deep research X` kicks it as a background job
  *
- * Model routing (consistent with automated plan mode: Vulkan plans, Atlas
- * executes):
- *   - planner / gap review / writer: Vulkan (the capable model)
- *   - researcher workers: Atlas (the fast model) — one shared instance, N
- *     logical workers, bounded by MAX_CONCURRENT. No N model loads.
+ * Model: no routing here — the host wiring supplies the resident seat model
+ * for every pass (planner, researchers, gap review, writer). No router-state
+ * reads, no model switch, no model selection in this module.
  *
  * Output: WORKSPACE_ROOT/research/<slug>.md (+ per-subtopic notes under
  * <slug>/notes/), with inline [n] citations and a ## Sources list.
@@ -20,11 +18,14 @@
 import fs from 'fs';
 import path from 'path';
 import { logger } from './logger.js';
-import { getRouterState, setRouterState } from './db.js';
-import { OLLAMA_URL, WORKSPACE_ROOT } from './config.js';
+import { WORKSPACE_ROOT } from './config.js';
 
 export interface DeepResearchDeps {
-  runWorker(prompt: string, model: string, opts?: { tools?: string[] }): Promise<{ content: string; exitCode: number | null }>;
+  /** Researcher worker (agent-runner 'research' run-mode). The host wiring
+   *  supplies the resident seat model — deep-research does no model selection. */
+  runWorker(prompt: string, opts?: { tools?: string[] }): Promise<{ content: string; exitCode: number | null }>;
+  /** Planner / gap review / writer model call — host wiring resolves the model. */
+  chat(system: string, user: string, opts?: { format?: string; timeoutMs?: number }): Promise<string>;
   notify(text: string, senderName?: string): void;
 }
 
@@ -122,50 +123,6 @@ export function getDeepResearchStatus(): DeepResearchState {
 
 export function isDeepResearchRunning(): boolean {
   return readState().running;
-}
-
-function cleanModel(v: string | undefined | null): string {
-  return String(v || '').replace(/^local:/, '').trim();
-}
-
-/** Planner/gap/writer model — Vulkan (the capable model), with research overrides. */
-function plannerModel(): string {
-  return cleanModel(getRouterState('research:planner_model'))
-    || cleanModel(getRouterState('vulkan:model'))
-    || cleanModel(getRouterState('atlas:model'));
-}
-
-/** Researcher worker model — Atlas (the fast model), overridable. */
-function researcherModel(): string {
-  return cleanModel(getRouterState('research:model'))
-    || cleanModel(getRouterState('atlas:model'))
-    || cleanModel(getRouterState('vulkan:model'));
-}
-
-async function askLocal(
-  model: string,
-  system: string,
-  user: string,
-  opts?: { format?: string; timeoutMs?: number },
-): Promise<string> {
-  if (!model) throw new Error('deep-research: no model configured');
-  const resp = await fetch(`${OLLAMA_URL}/api/chat`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    signal: AbortSignal.timeout(opts?.timeoutMs ?? 10 * 60 * 1000),
-    body: JSON.stringify({
-      model,
-      stream: false,
-      ...(opts?.format ? { format: opts.format } : {}),
-      messages: [
-        { role: 'system', content: system },
-        { role: 'user', content: user },
-      ],
-    }),
-  });
-  if (!resp.ok) throw new Error(`deep-research: model ${model} HTTP ${resp.status}`);
-  const data = (await resp.json()) as any;
-  return String(data?.message?.content || '');
 }
 
 function parseJsonLoose(raw: string): any {
@@ -298,12 +255,11 @@ async function researchSubtopics(
   subs: ResearchSubtopic[],
   tag: string,
 ): Promise<void> {
-  const model = researcherModel();
   await runPool(subs, MAX_CONCURRENT, async (s) => {
     const notesPath = path.join(notesDir, `${tag}-${s.id}.md`);
     const prompt = researcherPrompt(query, s, notesPath);
     try {
-      const r = await deps!.runWorker(prompt, model, { tools: RESEARCHER_TOOLS });
+      const r = await deps!.runWorker(prompt, { tools: RESEARCHER_TOOLS });
       const content = String(r?.content || '').trim();
       let hadFile = false;
       try {
@@ -352,7 +308,7 @@ export async function runDeepResearch(query: string): Promise<DeepResearchState>
 
   try {
     // 1. PLAN — decompose into subtopics + queries (STORM-style coverage).
-    const planRaw = await askLocal(plannerModel(), PLAN_SYSTEM, planUser(q), { format: 'json' });
+    const planRaw = await deps.chat(PLAN_SYSTEM, planUser(q), { format: 'json' });
     const plan = parsePlan(planRaw, q);
     state.subtopics = plan.subtopics;
     state.phase = 'researching';
@@ -369,7 +325,7 @@ export async function runDeepResearch(query: string): Promise<DeepResearchState>
     state.phase = 'gap_review';
     saveStateSafe(state);
     try {
-      const gapRaw = await askLocal(plannerModel(), GAP_SYSTEM, gapUser(q, readNotes(notesDir)), { format: 'json' });
+      const gapRaw = await deps.chat(GAP_SYSTEM, gapUser(q, readNotes(notesDir)), { format: 'json' });
       const gaps = parseGaps(gapRaw);
       if (gaps.length > 0 && state.gapRound < 1) {
         state.gapRound += 1;
@@ -389,7 +345,7 @@ export async function runDeepResearch(query: string): Promise<DeepResearchState>
     // 4. WRITE — synthesize the cited report.
     state.phase = 'writing';
     saveStateSafe(state);
-    const report = await askLocal(plannerModel(), WRITER_SYSTEM, writerUser(q, plan.title, readNotes(notesDir)), {
+    const report = await deps.chat(WRITER_SYSTEM, writerUser(q, plan.title, readNotes(notesDir)), {
       timeoutMs: 15 * 60 * 1000,
     });
     let md = String(report || '').trim();
