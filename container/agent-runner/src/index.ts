@@ -58,7 +58,7 @@ const IPC_INPUT_DIR = path.join(IPC_DIR, 'input');
 const IPC_INPUT_CLOSE_SENTINEL = path.join(IPC_INPUT_DIR, '_close');
 const IPC_POLL_MS = 500;
 let interruptRequested = false;
-// Plan mode: read-only planning phase. Set per turn via applySettingsSync from
+// Task mode (planning phase): set per turn via applySettingsSync from
 // the host's `plan:<jid>` router_state. The gate lives in executeXmlTool; the
 // prompt is injected per turn (buildPlanModePrompt) because the seat's system
 // prompt is composed once per child and must not be rewritten mid-conversation.
@@ -4181,7 +4181,7 @@ interface RunnerInput {
      *  its prompt and output must NOT persist into the seat's live conversation —
      *  rolled back out of `messages` when the turn ends. Mirrors AgentInput.sideTurn. */
     sideTurn?: boolean;
-    /** Plan mode — read-only planning phase. Mirrors router_state `plan:<jid>`. */
+    /** Task mode (planning phase) — mirrors the `task:mode` router state. */
     planMode?: boolean;
     showThinking?: boolean | string;
     memoryContext?: string;

@@ -9,7 +9,7 @@ A deterministic pipeline that turns a research question into a cited markdown
 report at `~/warden/research/<slug>.md`. One pipeline, three doors:
 
 - **Research mode** (standalone): toggle -> START -> full pipeline -> report.
-- **Plan mode**: a task whose `definition_of_done` is "research report exists"
+- **Task mode**: a task whose `definition_of_done` is "research report exists"
   runs this pipeline as its worker body (report lands as the step's deliverable).
 - **Chat**: `research X` / `deep research X` starts it as a background job;
   the report is posted on completion.
