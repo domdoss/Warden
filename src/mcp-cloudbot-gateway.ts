@@ -37,9 +37,12 @@ import {
 
 const DATA_DIR = path.resolve(process.env.WARDEN_DATA_DIR || '/opt/Warden/data');
 const SECRETS_FILE = path.join(DATA_DIR, 'mcp-cloudbot-gateway-secrets.json');
-const IDENTITY_FILE = path.join(DATA_DIR, 'cloudbot-identity.json');
-// Older gateway builds persisted under this name; migrate on first load.
-const LEGACY_IDENTITY_FILE = path.join(DATA_DIR, 'cloudbot-identity-gpt.json');
+const LEGACY_IDENTITY_FILE = path.join(DATA_DIR, 'cloudbot-identity.json');
+const LEGACY_IDENTITY_GPT_FILE = path.join(DATA_DIR, 'cloudbot-identity-gpt.json');
+const IDENTITIES_DIR = path.join(DATA_DIR, 'cloudbot-identities');
+function identityFile(botId: string): string {
+    return path.join(IDENTITIES_DIR, `${botId}.json`);
+}
 
 // ── server-side plaintext key store (gpt-bridge saveGptBotSecret pattern) ────
 function loadGatewaySecrets(): Record<string, string> {
@@ -69,10 +72,14 @@ export function ensureGatewayBotKey(): string | null {
 
 // ── per-bot MCP session state (isolation) ────────────────────────────────────
 interface BotSession {
+    botId: string;
     transport: StreamableHTTPServerTransport;
     server: McpServer;
     lastSeen: number;
 }
+// Multiple concurrent MCP sessions per bot, keyed by mcp-session-id. A helper
+// that starts a fresh initialize per invocation no longer collides with the
+// previous session.
 const sessions = new Map<string, BotSession>();
 
 // Idle-session GC so a plugin that vanishes doesn't leak state.
@@ -103,21 +110,33 @@ interface GatewayIdentity {
     lastPollAt?: string;
 }
 
-function loadIdentity(): GatewayIdentity {
-    for (const p of [IDENTITY_FILE, LEGACY_IDENTITY_FILE]) {
+function loadIdentity(botId: string, bearerToken?: string, label?: string): GatewayIdentity {
+    try {
+        const rec = JSON.parse(fs.readFileSync(identityFile(botId), 'utf8'));
+        if (rec && typeof rec === 'object') return rec as GatewayIdentity;
+    } catch { /* not cached for this bot yet */ }
+    // Migrate the old single-slot file only to the bot that owns its key.
+    for (const p of [LEGACY_IDENTITY_FILE, LEGACY_IDENTITY_GPT_FILE]) {
         try {
-            const rec = JSON.parse(fs.readFileSync(p, 'utf8'));
-            if (rec && typeof rec === 'object') return rec as GatewayIdentity;
+            const rec = JSON.parse(fs.readFileSync(p, 'utf8')) as GatewayIdentity;
+            if (rec && typeof rec.key === 'string' && rec.key.startsWith(`wc_${botId}_`)) {
+                saveIdentity(rec, botId);
+                return rec;
+            }
         } catch { /* missing or corrupt */ }
+    }
+    if (bearerToken && bearerToken.startsWith(`wc_${botId}_`)) {
+        return { label: label || botId, key: bearerToken };
     }
     return {};
 }
 
-function saveIdentity(rec: GatewayIdentity): void {
-    fs.mkdirSync(path.dirname(IDENTITY_FILE), { recursive: true });
-    const tmp = `${IDENTITY_FILE}.tmp-${process.pid}`;
+function saveIdentity(rec: GatewayIdentity, botId: string): void {
+    fs.mkdirSync(IDENTITIES_DIR, { recursive: true });
+    const file = identityFile(botId);
+    const tmp = `${file}.tmp-${process.pid}`;
     fs.writeFileSync(tmp, JSON.stringify(rec, null, 2), { mode: 0o600 });
-    fs.renameSync(tmp, IDENTITY_FILE);
+    fs.renameSync(tmp, file);
 }
 
 function ensureKeypair(rec: GatewayIdentity): void {
@@ -156,7 +175,7 @@ function unseal(rec: GatewayIdentity, payload: any): any {
 }
 
 // ── the cloud-bot tool surface (mirrors dist/mcp-cloudbot-server.js) ────────
-function registerCloudBotTools(server: McpServer): void {
+function registerCloudBotTools(server: McpServer, botId: string, bearerToken: string, botLabel?: string): void {
     const BASE = process.env.WARDEN_CLOUDBOT_BASE || 'http://127.0.0.1:3200/api/cloudbot';
 
     const api = async (method: string, p: string, body: unknown, bearer?: string): Promise<any> => {
@@ -193,7 +212,7 @@ function registerCloudBotTools(server: McpServer): void {
                 const hs = expectOk(await api('POST', '/handshake', { publicKey: rec.publicKeyB64 }, bearer));
                 if (!hs?.handshakeId || !hs?.serverPublicKey) throw new Error('handshake response missing fields');
                 openSession(rec, String(hs.handshakeId), String(hs.serverPublicKey));
-                saveIdentity(rec);
+                saveIdentity(rec, botId);
             }
             return fn();
         };
@@ -222,7 +241,7 @@ function registerCloudBotTools(server: McpServer): void {
             rec.enrolledAt = new Date().toISOString();
             rec.lastPollAt = rec.enrolledAt;
             openSession(rec, String(res.handshakeId), String(res.serverPublicKey));
-            saveIdentity(rec);
+            saveIdentity(rec, botId);
             // Prove the derivation: the server seals `ack` with the same key.
             let ack: any = null;
             try { ack = unseal(rec, res.ack); } catch { /* ack optional */ }
@@ -235,13 +254,13 @@ function registerCloudBotTools(server: McpServer): void {
         inputSchema: {},
     }, async () => {
         try {
-            const rec = loadIdentity();
+            const rec = loadIdentity(botId, bearerToken, botLabel);
             if (!rec.key) throw new Error('not enrolled — call enroll first');
             ensureKeypair(rec);
             const hs = expectOk(await api('POST', '/handshake', { publicKey: rec.publicKeyB64 }, rec.key));
             if (!hs?.handshakeId || !hs?.serverPublicKey) throw new Error('handshake response missing fields');
             openSession(rec, String(hs.handshakeId), String(hs.serverPublicKey));
-            saveIdentity(rec);
+            saveIdentity(rec, botId);
             return ok(JSON.stringify({ ok: true, handshakeId: rec.handshakeId }));
         } catch (e) { return fail(e); }
     });
@@ -254,13 +273,13 @@ function registerCloudBotTools(server: McpServer): void {
         },
     }, async (p) => {
         try {
-            const rec = loadIdentity();
+            const rec = loadIdentity(botId, bearerToken, botLabel);
             await withSession(rec, String(rec.key || ''), async () => {
                 const res = expectOk(await api('POST', '/register', seal(rec, p), rec.key));
                 const plain = unseal(rec, res);
                 return plain;
             });
-            const fresh = loadIdentity();
+            const fresh = loadIdentity(botId, bearerToken, botLabel);
             return ok(JSON.stringify({ ok: true, registered: { name: p.name, model: p.model, role: p.role } }));
         } catch (e) { return fail(e); }
     });
@@ -270,15 +289,15 @@ function registerCloudBotTools(server: McpServer): void {
         inputSchema: { text: z.string().min(1).max(8000) },
     }, async ({ text }) => {
         try {
-            const rec = loadIdentity();
+            const rec = loadIdentity(botId, bearerToken, botLabel);
             const plain = await withSession(rec, String(rec.key || ''), async () => {
                 const res = expectOk(await api('POST', '/message', seal(rec, { text }), rec.key));
                 return unseal(rec, res);
             });
             // The reply window starts now — inbox only surfaces what comes after.
-            const fresh = loadIdentity();
+            const fresh = loadIdentity(botId, bearerToken, botLabel);
             fresh.lastPollAt = new Date().toISOString();
-            saveIdentity(fresh);
+            saveIdentity(fresh, botId);
             return ok(JSON.stringify(plain));
         } catch (e) { return fail(e); }
     });
@@ -288,7 +307,7 @@ function registerCloudBotTools(server: McpServer): void {
         inputSchema: {},
     }, async () => {
         try {
-            const rec = loadIdentity();
+            const rec = loadIdentity(botId, bearerToken, botLabel);
             const plain = await withSession(rec, String(rec.key || ''), async () => {
                 const since = rec.lastPollAt || new Date().toISOString();
                 const qs = new URLSearchParams({ handshakeId: String(rec.handshakeId), since });
@@ -298,12 +317,12 @@ function registerCloudBotTools(server: McpServer): void {
             // Only Warden's own answers — never the owner's chat. Advance the
             // poll cursor to the newest message timestamp so nothing repeats
             // or leaks older history to the caller.
-            const fresh = loadIdentity();
+            const fresh = loadIdentity(botId, bearerToken, botLabel);
             const list: any[] = Array.isArray(plain?.messages) ? plain.messages : [];
             const answers = list.filter((m: any) => String(m?.sender || '').startsWith('assistant'));
             const newest = list.reduce((t: string, m: any) => (String(m?.timestamp || '') > t ? String(m.timestamp) : t), String(fresh.lastPollAt || ''));
             fresh.lastPollAt = newest || fresh.lastPollAt || new Date().toISOString();
-            saveIdentity(fresh);
+            saveIdentity(fresh, botId);
             return ok(JSON.stringify(answers));
         } catch (e) { return fail(e); }
     });
@@ -313,31 +332,30 @@ function registerCloudBotTools(server: McpServer): void {
         inputSchema: {},
     }, async () => {
         try {
-            const rec = loadIdentity();
+            const rec = loadIdentity(botId, bearerToken, botLabel);
             if (!rec?.key) return ok(JSON.stringify({ enrolled: false }));
-            const botId = String(rec.key).split('_')[1] || '';
+            const ownBotId = String(rec.key).split('_')[1] || botId;
             const st = await api('GET', '/status', null);
-            const own = Array.isArray(st?.bots) ? st.bots.find((b: any) => String(b.id) === botId) : null;
-            return ok(JSON.stringify(own || { enrolled: false, botId }));
+            const own = Array.isArray(st?.bots) ? st.bots.find((b: any) => String(b.id) === ownBotId) : null;
+            return ok(JSON.stringify(own || { enrolled: false, botId: ownBotId }));
         } catch (e) { return fail(e); }
     });
 }
 
-/** Get or create the per-bot MCP session state. */
-async function getSession(botId: string): Promise<BotSession> {
-    const existing = sessions.get(botId);
-    if (existing) {
-        existing.lastSeen = Date.now();
-        return existing;
-    }
+/** Create a new isolated MCP session for this bot and register it by session id. */
+async function createSession(botId: string, bearerToken: string, botLabel?: string): Promise<BotSession> {
     const server = new McpServer({ name: 'warden-cloudbot', version: '1.0.0' });
-    registerCloudBotTools(server);
+    registerCloudBotTools(server, botId, bearerToken, botLabel);
+    let session!: BotSession;
     const transport = new StreamableHTTPServerTransport({
-        sessionIdGenerator: () => crypto.randomUUID(),
+        sessionIdGenerator: () => {
+            const id = crypto.randomUUID();
+            sessions.set(id, session);
+            return id;
+        },
         enableJsonResponse: true,
     });
-    const session: BotSession = { transport, server, lastSeen: Date.now() };
-    sessions.set(botId, session);
+    session = { botId, transport, server, lastSeen: Date.now() };
     await server.connect(transport);
     return session;
 }
@@ -363,13 +381,20 @@ export async function handleMcpCloudbotGateway(
         return;
     }
 
-    // 2. Per-bot isolation of MCP session state.
+    // 2. Per-bot isolation of MCP session state. Reuse the session named by
+    //    mcp-session-id if it belongs to this bot; otherwise create a fresh
+    //    session so a new initialize never collides with a live one.
     try {
-        const session = await getSession(bot.id);
+        const sid = String(req.headers['mcp-session-id'] || '').trim();
+        let session = sid ? sessions.get(sid) : undefined;
+        if (session && session.botId !== bot.id) session = undefined;
+        if (!session) {
+            session = await createSession(bot.id, m[1].trim(), bot.label);
+        }
         session.lastSeen = Date.now();
-        // 3. Delegate to the SDK's Streamable HTTP transport (stateful mode:
-        //    mcp-session-id selects the bot's server; initialize creates it).
         await session.transport.handleRequest(req, res);
+        const assigned = session.transport.sessionId;
+        if (assigned) sessions.set(assigned, session);
     } catch (err) {
         if (!res.headersSent) {
             res.writeHead(500, { 'Content-Type': 'application/json' });

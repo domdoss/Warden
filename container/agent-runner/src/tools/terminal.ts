@@ -49,8 +49,17 @@ registry.register({
 
         // Short grace so quick commands still return their output in-turn;
         // anything slower is backgrounded and never blocks the chat.
+        // EXCEPTION: an explicit `sleep N` wait is how an agent pauses for a job
+        // that is already running — backgrounding it after 5s returns "Still
+        // running" immediately, so the agent re-calls sleep in a loop and piles
+        // up orphan sleeps. Let a leading `sleep N` actually wait for N seconds
+        // (capped at 5 min) and then return its output.
+        const sleepMatch = cmd.match(/^\s*sleep\s+(\d+(?:\.\d+)?)(?:\s|;|$)/);
+        const graceMs = sleepMatch
+            ? Math.min(300_000, Math.max(5_000, Number(sleepMatch[1]) * 1000 + 5_000))
+            : 5000;
         const finished = await new Promise<boolean>((resolve) => {
-            const t = setTimeout(() => resolve(false), 5000);
+            const t = setTimeout(() => resolve(false), graceMs);
             child.on('close', () => { clearTimeout(t); resolve(true); });
         });
 

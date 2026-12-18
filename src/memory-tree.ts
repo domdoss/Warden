@@ -111,37 +111,6 @@ async function bigModelsLoaded(): Promise<string[]> {
   }
 }
 
-/** Ask Ollama to unload a model (keep_alive 0 — same as `ollama stop`). */
-async function unloadModel(name: string): Promise<void> {
-  try {
-    await fetch(`${OLLAMA_URL}/api/generate`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal: AbortSignal.timeout(30_000),
-      body: JSON.stringify({ model: name, keep_alive: 0 }),
-    });
-  } catch {
-    // unload request failed — the re-probe decides whether it took
-  }
-}
-
-/** Auto-dump the big models squatting in VRAM so the scan can load.
- *  Returns the models still loaded after the attempt (empty = GPU free,
- *  'ps-unreachable' = can't tell — treat as busy, never dump blind). */
-async function dumpBigModels(): Promise<string[]> {
-  let big = await bigModelsLoaded();
-  if (big.includes('ps-unreachable')) return big;
-  for (const m of big) {
-    logger.info({ model: m }, 'memory-tree: unloading big model to free VRAM');
-    await unloadModel(m);
-  }
-  if (big.length) {
-    await new Promise((r) => setTimeout(r, 2000));
-    big = await bigModelsLoaded();
-  }
-  return big;
-}
-
 interface Batch { lines: string[]; nextCursor: number }
 
 /** Read the next batch of COMPLETE log lines from the byte cursor, never
@@ -743,10 +712,6 @@ export async function runMemoryClassification(force = false): Promise<ClassifyRe
     // Idle-gated: a big model loaded means the machine is in use — stay off.
     const busy = await bigModelsLoaded();
     if (busy.length) return { ok: false, reason: 'gpu busy: ' + busy.join(','), batches: 0, facts: 0 };
-  } else {
-    // On-request (the user fired the scan): auto-dump whatever's squatting —
-    // best-effort, the run itself fails gracefully if the 30b can't load.
-    await dumpBigModels();
   }
   running = true;
   let batches = 0;

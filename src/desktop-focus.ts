@@ -88,6 +88,11 @@ interface Item {
     id: string;
     label: string;
     sub: string;
+    /** projects page depth 1: goal / prompt fields or a task row. */
+    kind?: 'goal' | 'prompt' | 'task';
+    depth?: number;
+    /** full text for editable goal/prompt items. */
+    value?: string;
 }
 
 interface TabState {
@@ -123,6 +128,9 @@ interface TabView {
     action: string;
     notice: string | null;
     composer: string | null;
+    /** projects depth 1: when goal/prompt is focused, the bottom text bar edits it. */
+    editField?: 'goal' | 'prompt' | null;
+    editValue?: string;
 }
 
 const NOTICE_MS = 60000;
@@ -476,18 +484,60 @@ async function pageCalendar(): Promise<Page> {
     };
 }
 
+/** Flatten a plan's task tree in display order (parents then their subtasks,
+ *  each level sorted by position) with a depth for indentation. */
+function flattenTaskTree(tasks: any[]): any[] {
+    const ids = new Set(tasks.map((t) => String(t.id)));
+    const byParent = new Map<string, any[]>();
+    for (const t of tasks) {
+        const pid = t.parent_id && ids.has(String(t.parent_id)) ? String(t.parent_id) : null;
+        if (!pid) continue;
+        const arr = byParent.get(pid) || [];
+        arr.push(t);
+        byParent.set(pid, arr);
+    }
+    const sortFn = (a: any, b: any) =>
+        (Number(a.position) || 0) - (Number(b.position) || 0)
+        || String(a.created_at || '').localeCompare(String(b.created_at || ''));
+    for (const arr of byParent.values()) arr.sort(sortFn);
+    const roots = tasks
+        .filter((t) => !(t.parent_id && ids.has(String(t.parent_id))))
+        .sort(sortFn);
+    const out: any[] = [];
+    const seen = new Set<string>();
+    const walk = (t: any, depth: number) => {
+        const id = String(t.id);
+        if (seen.has(id)) return;
+        seen.add(id);
+        out.push({ ...t, depth });
+        for (const k of byParent.get(id) || []) walk(k, depth + 1);
+    };
+    for (const r of roots) walk(r, 0);
+    for (const t of tasks) if (!seen.has(String(t.id))) walk(t, 0);
+    return out;
+}
+
 async function pageProjects(state: TabState): Promise<Page> {
     if ((state.depth ?? 0) >= 1 && state.projectId) {
         const detail = await fetchJson(`/api/projects/${encodeURIComponent(state.projectId)}`);
         const tasks: any[] = Array.isArray(detail?.tasks) ? detail.tasks : [];
+        const goalText = String(detail?.description || '');
+        const promptText = String(detail?.loop_prompt || detail?.goal || '');
+        const tree = flattenTaskTree(tasks);
         return {
-            items: tasks.map((t) => ({
-                id: String(t.id ?? ''),
-                label: String(t.title || 'task'),
-                sub: t.status === 'completed' ? 'done' : String(t.status || 'open'),
-            })),
+            items: [
+                { id: '__goal', label: 'GOAL', sub: oneLine(goalText).slice(0, 90) || '(not set)', kind: 'goal', value: goalText },
+                { id: '__prompt', label: 'PROMPT', sub: oneLine(promptText).slice(0, 90) || '(not set)', kind: 'prompt', value: promptText },
+                ...tree.map((t) => ({
+                    id: String(t.id ?? ''),
+                    label: '  '.repeat(Number(t.depth) || 0) + String(t.title || 'task'),
+                    sub: t.status === 'completed' ? 'done' : String(t.status || 'open'),
+                    kind: 'task' as const,
+                    depth: Number(t.depth) || 0,
+                })),
+            ],
             modes: ['TOGGLE', 'BACK'],
-            title: String(detail?.name || 'tasks'),
+            title: String(detail?.name || 'plan'),
         };
     }
     const d = await fetchJson('/api/projects');
@@ -496,10 +546,10 @@ async function pageProjects(state: TabState): Promise<Page> {
         items: projects.map((p) => ({
             id: String(p.id ?? ''),
             label: String(p.name || 'project'),
-            sub: [String(p.status || '—'), p.progress !== undefined ? `${p.progress}%` : null]
+            sub: [String(p.status || '—'), p.progress !== undefined ? `${p.progress}%` : null, p.active ? 'LOADED' : null]
                 .filter(Boolean).join(' · '),
         })),
-        modes: ['OPEN', 'STATUS', 'DONE'],
+        modes: ['OPEN', 'LOAD', 'STATUS', 'DONE'],
         title: 'projects',
     };
 }
@@ -612,11 +662,20 @@ function actionLabel(tab: string, page: Page, mode: number, state: TabState): st
     }
     if (tab === 'automations') return verb === 'RUN' ? `run ${item.label}` : `turn ${item.sub.split(' · ')[0] === 'on' ? 'off' : 'on'} ${item.label}`;
     if (verb === 'BACK') return 'back to projects';
-    if (verb === 'TOGGLE' && tab === 'projects') return `toggle ${item.label}`;
+    if (tab === 'projects' && item.kind === 'goal') return 'edit GOAL in bottom bar';
+    if (tab === 'projects' && item.kind === 'prompt') return 'edit PROMPT in bottom bar';
+    if (verb === 'TOGGLE' && tab === 'projects') return `toggle ${item.label.trim()}`;
     // Not 64: a calendar title is routinely longer, and the desktop wraps the
     // label itself — truncating here is what produced "…Actually Shi".
     const line = `${verb.toLowerCase()} ${item.label}`;
     return line.length > 160 ? `${line.slice(0, 159)}…` : line;
+}
+
+function editFieldsFor(tab: string, state: TabState, items: Item[], index: number): { editField: 'goal' | 'prompt' | null; editValue: string } {
+    if (tab !== 'projects' || (state.depth ?? 0) < 1) return { editField: null, editValue: '' };
+    const item = items[index];
+    if (!item || (item.kind !== 'goal' && item.kind !== 'prompt')) return { editField: null, editValue: '' };
+    return { editField: item.kind, editValue: String(item.value || '') };
 }
 
 async function buildView(tab: string): Promise<TabView> {
@@ -639,6 +698,7 @@ async function buildView(tab: string): Promise<TabView> {
         action: actionLabel(tab, page, mode, { ...state, index }),
         notice: state.notice && Date.now() - (state.noticeAt ?? 0) < NOTICE_MS ? state.notice : null,
         composer: state.composer,
+        ...editFieldsFor(tab, state, page.items, index),
     };
 }
 
@@ -668,6 +728,7 @@ function lightView(tab: string): TabView | null {
         action: actionLabel(tab, page, mode, { ...state, index }),
         notice: state.notice && Date.now() - (state.noticeAt ?? 0) < NOTICE_MS ? state.notice : null,
         composer: state.composer,
+        ...editFieldsFor(tab, state, page.items, index),
     };
 }
 
@@ -894,20 +955,35 @@ async function actProjects(tab: TabState, item: Item, verb: string): Promise<Act
     }
     if (!item) return { ok: false, message: 'nothing selected' };
 
-    if (verb === 'OPEN') {
+    if (item.kind === 'goal' || item.kind === 'prompt') {
+        // The bottom text bar edits the selected goal/prompt (see /api/desktop/focus/edit).
+        return { ok: true, message: `${String(item.kind).toUpperCase()} — type in the bottom bar to edit` };
+    }
+
+    if (verb === 'OPEN' && (tab.depth ?? 0) === 0) {
         tab.depth = 1;
         tab.projectId = item.id;
         tab.index = 0;
         tab.mode = 0;
-        return { ok: true, message: `tasks of ${item.label}`, invalidate: true };
+        return { ok: true, message: `plan of ${item.label}`, invalidate: true };
     }
 
-    if (verb === 'TOGGLE') {
+    if (verb === 'LOAD' && (tab.depth ?? 0) === 0) {
+        // Load this plan into the chamber (active plan) — disarmed until fired.
+        const r = await postJson('/api/chamber/load', { projectId: item.id });
+        if (!r || r.error) return { ok: false, message: `load failed: ${r?.error ?? 'error'}` };
+        return { ok: true, message: `loaded ${item.label}`, invalidate: true };
+    }
+
+    if (verb === 'TOGGLE' && item.kind === 'task') {
         // Task rows: done ⟷ open. Recalculates project progress server-side.
         const next = item.sub === 'done' ? 'pending' : 'completed';
         const r = await putJson(`/api/work-tasks/${encodeURIComponent(item.id)}`, { status: next });
         if (!r || r.error) return { ok: false, message: `task update failed: ${r?.error ?? 'error'}` };
-        return { ok: true, message: `${next} · ${item.label}`, invalidate: true };
+        return { ok: true, message: `${next} · ${item.label.trim()}`, invalidate: true };
+    }
+    if ((tab.depth ?? 0) >= 1) {
+        return { ok: false, message: 'select a task to toggle, or GOAL/PROMPT to edit in the bottom bar' };
     }
 
     let status: string;
@@ -1200,6 +1276,32 @@ export async function handleDesktopFocusRequest(
         writeStore(store);
         invalidate(tab);
         writeJson(res, 200, { ...(await buildView(tab)), ok: result.ok, message: result.message });
+        return true;
+    }
+
+    // Manual edit of the focused GOAL / PROMPT from the bottom text input bar.
+    if (req.method === 'POST' && pathname === '/api/desktop/focus/edit') {
+        const body = await readBody(req, readBodyFn).catch(() => ({}));
+        const tab = String(body?.tab || 'projects');
+        if (tab !== 'projects') return writeError(res, 'edit is only supported for projects'), true;
+        const field = String(body?.field || '').toLowerCase();
+        if (field !== 'goal' && field !== 'prompt') return writeError(res, 'field must be goal or prompt'), true;
+        const text = typeof body?.text === 'string' ? body.text : null;
+        if (text === null) return writeError(res, 'text is required'), true;
+        const store = readStore();
+        const state = store[tab] ?? blank();
+        const pid = state.projectId || null;
+        if (!pid) return writeError(res, 'no plan selected'), true;
+        // Plan GOAL lives in description; PROMPT lives in loop_prompt.
+        const patch = field === 'goal' ? { description: text } : { loop_prompt: text };
+        const r = await putJson(`/api/projects/${encodeURIComponent(pid)}`, patch);
+        if (!r || r.error) return writeError(res, r?.error || 'plan update failed'), true;
+        state.notice = `${field} saved`;
+        state.noticeAt = Date.now();
+        store[tab] = state;
+        writeStore(store);
+        invalidate(tab);
+        writeJson(res, 200, { ...(await buildView(tab)), ok: true, message: state.notice });
         return true;
     }
 

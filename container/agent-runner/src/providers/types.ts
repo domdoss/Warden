@@ -12,7 +12,9 @@ export interface ChatRequest {
     stream?: boolean;
     options?: Record<string, any>;
     keep_alive?: number;
-    think?: boolean;
+    /** true/false, or an effort word (e.g. "xhigh") — the shim translates the
+     *  string to reasoning_effort for Qwen-family templates. */
+    think?: boolean | string;
     /** Ollama structured-outputs JSON schema (passed as the `format` field).
      *  When set, the model's output is grammar-constrained to this schema. */
     format?: Record<string, any>;

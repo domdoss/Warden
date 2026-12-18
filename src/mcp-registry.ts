@@ -13,6 +13,9 @@ export interface McpServerConfig {
   // server that already speaks MCP natively over HTTP, e.g. a browser
   // extension's local endpoint. 'sse' is the older two-endpoint transport.
   url?: string;
+  /** sse/http only: extra request headers sent on every request,
+   * e.g. { "Authorization": "Bearer <key>" } for bearer-authed servers. */
+  headers?: Record<string, string>;
   transport: 'stdio' | 'sse' | 'http';
   enabled: boolean;
   /** Optional component: never connected at boot — the agent-runner dials it

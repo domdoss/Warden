@@ -8,9 +8,9 @@
  * every enabled server, then dispatches tool calls to the owning client.
  *
  * This module is self-contained: it does not import from the host-side
- * `src/mcp-registry.ts` (the agent-runner runs in a container with its own
- * node_modules and cannot reach the host source tree). The McpServerConfig
- * shape is duplicated here and kept structurally identical.
+ * `src/mcp-registry.ts` (the agent-runner is a separate process with its own
+ * module graph). The McpServerConfig shape is duplicated here and kept
+ * structurally identical.
  */
 
 import fs from 'fs';
@@ -32,6 +32,7 @@ export type McpServerConfig =
       enabled: boolean;
       description?: string;
       lazy?: boolean;
+      headers?: Record<string, string>;
     }
   | {
       name: string;
@@ -40,6 +41,7 @@ export type McpServerConfig =
       enabled: boolean;
       description?: string;
       lazy?: boolean;
+      headers?: Record<string, string>;
     }
   | {
       name: string;
@@ -52,6 +54,7 @@ export type McpServerConfig =
       enabled: boolean;
       description?: string;
       lazy?: boolean;
+      headers?: Record<string, string>;
     };
 
 /** A tool exposed by an external MCP server. */
@@ -101,13 +104,17 @@ export class ExternalMcpClient {
     this.client = client;
 
     if (this.config.transport === 'sse') {
-      const transport = new SSEClientTransport(new URL(this.config.url));
+      const transport = new SSEClientTransport(new URL(this.config.url), {
+        requestInit: { headers: this.config.headers },
+      });
       this.transport = transport;
       await client.connect(transport);
     } else if (this.config.transport === 'http') {
       const serverUrl: string = this.config.url;
       const connectHttp = async () => {
-        const transport = new StreamableHTTPClientTransport(new URL(serverUrl));
+        const transport = new StreamableHTTPClientTransport(new URL(serverUrl), {
+          requestInit: { headers: this.config.headers },
+        });
         this.transport = transport;
         await client.connect(transport);
       };

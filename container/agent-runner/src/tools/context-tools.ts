@@ -20,11 +20,11 @@ registry.register({
         globalThis._clearContextRequested = true;
         // Tell the HOST to record the clear boundary (sets atlas:context_clear_at,
         // which gates <chat_history> on the next turn). Without this the host re-injects
-        // pre-clear turns every turn — the in-container reset alone isn't enough.
+        // pre-clear turns every turn — the runner-local reset alone isn't enough.
         try {
             await writeCallbackAsync('clear_context', { reason: args?.reason, chatJid: context?.chatJid }, 10000);
         } catch (err: any) {
-            // Non-fatal: the in-container clear (flag above) still happens. The host
+            // Non-fatal: the runner-local clear (flag above) still happens. The host
             // boundary just won't move this turn, so old history may resurface until
             // the next New Thought / idle clear.
             globalThis._clearContextRequested = true;
