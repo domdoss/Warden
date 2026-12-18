@@ -1163,7 +1163,7 @@ const LOOP_START_RE =
   /\b(?:run|start|enable|begin|resume|turn\s+on|kick\s+off|fire\s+up)\b[^.\n]{0,40}\b(?:task\s+|nudge\s+)?loop(?:\s+mode)?\b/i;
 const LOOP_GO_RE = /\b(?:task\s+|nudge\s+)?loop(?:\s+mode)?\s*(?:on|go|start|run)\b(?!\s+(?:your|its|their|our)\b)/i;
 const FINISH_TASKS_RE =
-  /\b(?:finish|do|work|clear|complete|knock\s+out|burn\s+down)\b[^.\n]{0,30}\b(?:the\s+|my\s+|open\s+|all\s+)?(?:tasks?|task\s+list|backlog)\b/i;
+  /\b(?:finish|do|work|clear|complete|knock\s+out|burn\s+down)\b[^.\n]{0,30}\b(?:the\s+|my\s+|open\s+|all\s+)?(?:tasks?|task\s+list|backlog)\b(?!\s+mode)/i;
 const FINISH_THEM_RE = /\bfinish\s+(?:them|these|those)\b/i;
 
 /** Parse a simple arm time from chat ("at 9pm", "tonight", "in 30 minutes"). */
@@ -1202,7 +1202,7 @@ function parseArmTime(text: string): { iso: string | null; note: string } {
 // Task mode = the planning phase: the seat runs on Vulkan to author the goal
 // + tasks; it flips off automatically once the plan exists. Execution is a
 // separate, explicit action (handleTaskLoopChatCommand / START button).
-const TASK_MODE_ON_RE = /\b(?:enter|start|turn\s+on|enable|switch\s+(?:in)?to|go\s+(?:in)?to|begin)\s+(?:the\s+)?(?:task|plan)\s+mode\b|\b(?:the\s+)?(?:task|plan)\s+mode\s*(?:on|go|start|begin)\b/i;
+const TASK_MODE_ON_RE = /\b(?:enter|start|turn\s+on|enable|switch\s+(?:in)?to|go\s+(?:in)?to|begin|do|use|open)\s+(?:the\s+)?(?:task|plan)\s+mode\b|\b(?:the\s+)?(?:task|plan)\s+mode\s*(?:on|go|start|begin|again)\b/i;
 const TASK_MODE_OFF_RE = /\b(?:exit|leave|stop|end|turn\s+off|disable|cancel)\s+(?:the\s+)?(?:task|plan)\s+mode\b|\b(?:the\s+)?(?:task|plan)\s+mode\s*(?:off|stop|end)\b/i;
 
 /** Deterministic chat hook for task mode (planning phase). Returns true when

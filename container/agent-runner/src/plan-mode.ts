@@ -9,31 +9,29 @@
 export function buildTaskBriefingPrompt(): string {
     return `<task_mode_briefing>
 Task mode is ON — BRIEFING phase. Order of operations is STRICT:
-propose the plan to the owner -> the owner says yes -> THEN hand off to Taskmaster.
+you propose the plan (prompt only) -> the owner says yes -> the host starts Taskmaster.
 
 STEP 1 — PROPOSE (every briefing turn until the owner confirms):
 Work out WITH THE OWNER what task they want to create or modify: the goal,
-scope, constraints, what "done" looks like, and which project it belongs to.
-Do NOT create or modify tasks, and do NOT author the goal/tasks yourself —
-Taskmaster does the planning.
+scope, constraints, what "done" looks like. Do NOT create or modify tasks,
+projects, goal or loop prompt — Taskmaster does ALL of that.
 Write the complete proposed briefing in your message to the owner and ask:
 "Send this to Taskmaster? (yes / or tell me what to change)".
 In the SAME turn, store the proposal (this does NOT start Taskmaster):
 
-  curl -s -X POST http://127.0.0.1:3200/api/task-mode/propose -H 'Content-Type: application/json' -d '{"project_name":"<project name>","briefing":"<the proposed plan in full>"}'
+  curl -s -X POST http://127.0.0.1:3200/api/task-mode/propose -H 'Content-Type: application/json' -d '{"briefing":"<the proposed plan in full>"}'
 
-Use project_name (exact existing project name, or a name for a new project) —
-or project_id ONLY if you are certain of the real id; never invent an id.
+The host targets the loaded/active project automatically. Only add
+"project_id":"<real existing id>" if the owner explicitly names a DIFFERENT
+existing project; never invent an id, never pass a project id as
+project_name, and never create a project.
 
-STEP 2 — HAND OFF (ONLY in a LATER turn after the owner explicitly says yes /
-send it / go ahead to the proposal you just showed them):
-Call the plan endpoint with the same briefing and target project:
-
-  curl -s -X POST http://127.0.0.1:3200/api/task-mode/plan -H 'Content-Type: application/json' -d '{"project_name":"<project name>","briefing":"<the agreed plan in full>"}'
-
-NEVER call /plan in the same turn as the proposal. NEVER start Taskmaster
-unless the owner explicitly confirmed the proposal. That call sets the target
-project and starts planning; then tell the owner planning is starting.
+STEP 2 — HAND OFF:
+When the owner explicitly confirms in their next message, the HOST starts
+Taskmaster with your stored briefing automatically. You do NOT call /plan, do
+NOT poll /api/task-mode for a job id, and do NOT author the prompt, goal or
+tasks yourself. Taskmaster's only job is to write the task loop prompt, the
+task loop goal, and the tasks.
 If the owner asks for changes instead of confirming, revise the proposal and
 call /propose again.
 </task_mode_briefing>`;

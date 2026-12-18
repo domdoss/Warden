@@ -5787,6 +5787,24 @@ export function startStatusServer(d: StatusDeps): void {
         setRouterState('task:briefing', '');
         setRouterState('task:briefing_start', '');
       };
+      // Resolve the handoff target: explicit id, then existing project name/id,
+      // else the loaded/active project. NEVER creates a project.
+      const resolveHandoffTarget = (rawPid: string, rawName: string): { target?: ReturnType<typeof getActivePlan>; error?: string } => {
+        if (rawPid) {
+          const pid = resolveProjectId(rawPid) || rawPid;
+          const p = getProject(pid);
+          return p ? { target: p } : { error: `project not found: ${rawPid}` };
+        }
+        if (rawName) {
+          const byId = getProject(resolveProjectId(rawName) || rawName);
+          if (byId) return { target: byId };
+          const lc = rawName.toLowerCase();
+          const match = getProjectsByGroup(OWNER_JID).find((p) => String(p.name || '').trim().toLowerCase() === lc);
+          return match ? { target: match } : { error: `project not found: ${rawName}` };
+        }
+        const active = getActivePlan();
+        return active ? { target: active } : { error: 'no active project — load a plan first' };
+      };
       // Briefing PROPOSAL: Atlas stores the proposed plan + target project in
       // chat, WITHOUT starting Taskmaster. Taskmaster only starts from /plan
       // after the owner explicitly confirms (host marks task:handoff_confirmed).
@@ -5806,13 +5824,14 @@ export function startStatusServer(d: StatusDeps): void {
           rawName = String(body?.project_name || body?.projectName || body?.project || '').trim();
         } catch { /* no body */ }
         if (!briefing) return error(res, 'briefing is required', 400);
-        if (!rawPid && !rawName) return error(res, 'target project is required — pass project_id or project_name', 400);
-        if (briefing) setRouterState('task:briefing', briefing);
-        setRouterState('task:proposed_project_id', rawPid);
-        setRouterState('task:proposed_project_name', rawName);
+        const resolved = resolveHandoffTarget(rawPid, rawName);
+        if (!resolved.target) return error(res, resolved.error || 'project not found', 400);
+        setRouterState('task:briefing', briefing);
+        setRouterState('task:proposed_project_id', resolved.target.id);
+        setRouterState('task:proposed_project_name', resolved.target.name);
         setRouterState('task:briefing_pending', '1');
         setRouterState('task:handoff_confirmed', '0');
-        return json(res, { ok: true, proposed: true, phase: 'briefing', briefingChars: briefing.length, projectId: rawPid || undefined, projectName: rawName || undefined });
+        return json(res, { ok: true, proposed: true, phase: 'briefing', briefingChars: briefing.length, projectId: resolved.target.id, projectName: resolved.target.name });
       }
       // Briefing -> planning: Atlas hands over BOTH the briefing and the target
       // project. The target project is set here, BEFORE Taskmaster runs, so
@@ -5841,27 +5860,9 @@ export function startStatusServer(d: StatusDeps): void {
           rawPid = (getRouterState('task:proposed_project_id') || '').trim();
           rawName = (getRouterState('task:proposed_project_name') || '').trim();
         }
-        let target: ReturnType<typeof getActivePlan>;
-        let created = false;
-        if (rawPid) {
-          const pid = resolveProjectId(rawPid) || rawPid;
-          target = getProject(pid);
-          if (!target) return error(res, `project not found: ${rawPid} — Atlas must pass a real project (project_id or project_name)`, 400);
-        } else if (rawName) {
-          const all = getProjectsByGroup(OWNER_JID);
-          const lc = rawName.toLowerCase();
-          target = all.find((p) => String(p.name || '').trim().toLowerCase() === lc);
-          if (!target) {
-            target = createProject({ name: rawName, group_jid: OWNER_JID, description: briefing.slice(0, 2000) });
-            created = true;
-          }
-        } else {
-          return error(res, 'target project not set in the proposal — propose with project_id or project_name first', 400);
-        }
-        if (created) {
-          const desc = (target.description || '').trim();
-          updateProjectDb(target.id, { loop_prompt: desc || briefing.slice(0, 2000), loop_enabled: 0, loop_armed_at: null });
-        }
+        const resolved = resolveHandoffTarget(rawPid, rawName);
+        if (!resolved.target) return error(res, resolved.error || 'project not found', 400);
+        const target = resolved.target;
         setActivePlan(target.id);
         setRouterState('task:project_id', target.id);
         if (briefing) setRouterState('task:briefing', briefing);

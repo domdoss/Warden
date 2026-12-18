@@ -3319,7 +3319,8 @@ async function runTaskmasterPlanning(): Promise<void> {
       return;
     }
     targetIdFinal = active.id;
-    const goal = (active.loop_prompt || active.description || '').trim();
+    const goal = (active.description || '').trim();
+    const loopPrompt = (active.loop_prompt || '').trim();
     const tasks = getWorkTasks().filter((t) => t.project_id === active.id);
     const taskLines = tasks
       .sort((a, b) => (Number(a.position) || 0) - (Number(b.position) || 0))
@@ -3331,13 +3332,13 @@ async function runTaskmasterPlanning(): Promise<void> {
       briefing ? '# Briefing from Atlas (the agreed plan)' : '# Briefing (owner ↔ Atlas)',
       briefing || transcript || '(no briefing captured)',
       '',
-      '# Target project (set by Atlas — the ONLY project you may change; ignore any other project id/name in the briefing)',
-      `ID: ${active.id}\nName: ${active.name}\nGoal (loop_prompt): ${goal}`,
+      '# Target project (the ONLY project you may change; ignore any other project id/name in the briefing)',
+      `ID: ${active.id}\nName: ${active.name}\nGOAL (description): ${goal}\nPROMPT (loop_prompt): ${loopPrompt}`,
       '',
       `# Current tasks in this project (${tasks.length})`,
       taskLines || '(none)',
       '',
-      'Apply the briefing to THIS project only: update its loop goal and create/update every agreed task in it. Report what changed.',
+      'Apply the briefing to THIS project only. Your job: (1) rewrite the task loop PROMPT (loop_prompt), (2) rewrite the task loop GOAL (description), (3) create/update every agreed task. The briefing is only your instruction prompt — do not copy it verbatim as the prompt or goal. Report what changed.',
     ].join('\n');
 
     const snapTarget = (): string => {
@@ -3471,27 +3472,69 @@ async function processOwnerMessages(): Promise<void> {
     const humanMsgs = pending.filter((m) => !m.is_bot_message && m.sender !== 'automation');
     if (humanMsgs.length > 0) {
       const humanText = humanMsgs.map((m) => m.content || '').join('\n');
-      // Chat command to disable loop mode even when away (deterministic — does
-      // not rely on the seat model remembering the API).
-      handleTaskLoopChatCommand(humanText);
-      handleTaskLoopUserReply(humanText);
+      // Task mode chat hook FIRST: a task-mode command ("enter task mode",
+      // "lets do task mode again", "stop task mode") must never fall through
+      // to the task-loop chat command and start the loop. Entering task mode
+      // starts the BRIEFING phase; Atlas proposes, owner approves, then Atlas
+      // hands off via POST /api/task-mode/plan.
+      let taskModeHandled = false;
+      try { taskModeHandled = handleTaskModeChatCommand(humanText); } catch (err) {
+        logger.warn({ err }, 'task mode chat hook failed');
+      }
+      if (!taskModeHandled) {
+        // Chat command to disable/start loop mode even when away
+        // (deterministic — does not rely on the seat model remembering the API).
+        handleTaskLoopChatCommand(humanText);
+        handleTaskLoopUserReply(humanText);
+      }
       // Deep-research chat hook: "research X" / "deep research X" starts the
       // pipeline as a background job (report posted on completion).
       try { handleDeepResearchChatCommand(humanText); } catch (err) {
         logger.warn({ err }, 'deep-research chat hook failed');
       }
-      // Task mode chat hook: "task mode on" / "enter task mode" (and off).
-      // Entering task mode starts the BRIEFING phase (Atlas proposes, owner
-      // approves, then Atlas hands off via POST /api/task-mode/plan).
-      try { handleTaskModeChatCommand(humanText); } catch (err) {
-        logger.warn({ err }, 'task mode chat hook failed');
-      }
-      // Briefing handoff gate: only an explicit owner confirmation AFTER a
-      // stored proposal unlocks /api/task-mode/plan (and therefore Taskmaster).
+      // Briefing handoff: an explicit owner confirmation AFTER a stored
+      // proposal starts Taskmaster directly from the host — no Atlas turn, no
+      // job-id polling, no /plan call. The briefing is ONLY the prompt handed
+      // to Taskmaster; the target project is the loaded/active one.
       if (getRouterState('task:mode') === '1' && getRouterState('task:phase') === 'briefing') {
         const confirmed = BRIEFING_CONFIRM_RE.test(humanText.trim())
           && getRouterState('task:briefing_pending') === '1';
-        setRouterState('task:handoff_confirmed', confirmed ? '1' : '0');
+        if (confirmed) {
+          const rawPid = (getRouterState('task:proposed_project_id') || '').trim();
+          const target = rawPid ? getProject(rawPid) : getActivePlan();
+          if (target) {
+            setActivePlan(target.id);
+            setRouterState('task:project_id', target.id);
+            setRouterState('task:phase', 'planning');
+            setRouterState('task:start_pending', '0');
+            setRouterState('task:last_plan_sig', '');
+            setRouterState('task:briefing_pending', '0');
+            setRouterState('task:handoff_confirmed', '0');
+            setRouterState('task:proposed_project_id', '');
+            setRouterState('task:proposed_project_name', '');
+            lastAgentTimestamp = pending[pending.length - 1]!.timestamp;
+            saveState();
+            try {
+              storeMessage({
+                id: `taskmaster-start-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+                chat_jid: OWNER_JID,
+                sender: 'task-loop',
+                sender_name: 'task-loop',
+                content: 'TASKMASTER ▶ planning — authoring the task loop prompt, goal and tasks now.',
+                timestamp: new Date().toISOString(),
+                is_from_me: false,
+                is_bot_message: true,
+                idea: '',
+              });
+            } catch { /* best effort */ }
+            logger.info({ projectId: target.id, briefingChars: (getRouterState('task:briefing') || '').length }, 'briefing confirmed — host starts Taskmaster');
+            await runTaskmasterPlanning();
+            return;
+          }
+          logger.warn({ rawPid }, 'briefing confirmed but target project not found — not handing off');
+        } else {
+          setRouterState('task:handoff_confirmed', '0');
+        }
       }
       // A bare confirmation ("yes"/"start") after the task-mode prompt starts
       // the loop exactly like the START button: no seat turn, no chat reply.
