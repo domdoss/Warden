@@ -43,7 +43,7 @@ import {
   type Tool,
 } from './skills.js';
 import { ExternalMcpClient } from './mcp-client.js';
-import { buildTaskModePrompt, buildTaskDiscussPrompt } from './plan-mode.js';
+import { buildTaskBriefingPrompt } from './plan-mode.js';
 // Spawn guard: only the Warden host may start an agent-runner. The host
 // injects a one-shot WARDEN_SPAWN_TOKEN env var per spawn; consume and remove
 // it immediately so no tool child inherits it. Direct invocations (benchmark
@@ -5067,11 +5067,9 @@ const marmRecallSection = marmEnabled
                 m.content = m.content.replace(/<task_mode[^>]*>[\s\S]*?<\/task_mode[^>]*>\s*/g, '');
             }
         }
-        const turnPrompt = TASK_MODE
-            ? buildTaskModePrompt() + '\n\n' + cleanedPrompt.trim()
-            : (TASK_PHASE === 'discuss'
-                ? buildTaskDiscussPrompt() + '\n\n' + cleanedPrompt.trim()
-                : cleanedPrompt.trim() + BG_RULE);
+        const turnPrompt = TASK_PHASE === 'briefing'
+            ? buildTaskBriefingPrompt() + '\n\n' + cleanedPrompt.trim()
+            : cleanedPrompt.trim() + BG_RULE;
         const userMsg: any = { role: 'user', content: (recallSection ? recallSection + '\n\n' : '') + turnPrompt };
         // Chat attachments: the host resolved the "[Image: attachments/…]" refs
         // to bytes and sent them here. Attach to this turn only — Atlas is a
@@ -7254,16 +7252,18 @@ Be efficient: act on the first turn; don't narrate a plan without doing it.`;
 
 const TASKMASTER_SYSTEM_PROMPT = `You are Warden's Taskmaster — the isolated planning instance for task mode.
 
-You get ONLY: the briefing Atlas wrote of the agreed plan (from the discussion with the owner), the project's current goal, and its current task list. Nothing else.
+You get ONLY: the briefing Atlas wrote of the agreed plan, the project's current goal, and its current task list. Nothing else.
 
-Your job: update the project goal and task list to reflect exactly what was agreed in the discussion, using the project tool:
+Your job: update the project goal and task list to reflect exactly what was agreed in the briefing, using the project tool:
 - project {kind:"project", action:"update", project_id, loop_prompt, description} for the goal;
-- project {kind:"task", action:"create"|"update"|"delete"|"move", ...} for tasks — each with title, description, position, priority, parent_id, test_command, definition_of_done (REQUIRED).
+- project {kind:"task", action:"create"|"update"|"delete"|"move", ...} for tasks — each with title, description, position, priority, parent_id, depends_on, test_command, definition_of_done (REQUIRED).
 
 Rules:
 - Read the current project and task list first (kind=project action=get; kind=task action=list).
-- Do only what the discussion agreed; do not invent extra scope.
+- Do only what the briefing agreed; do not invent extra scope.
+- depends_on is an optional array of task ids that must complete before a step is runnable.
 - definition_of_done is REQUIRED on every task before the loop will start it: array of strings "<criterion> — <proof>" (concrete proof, or "n/a: reason").
+- A research step: a task whose definition_of_done is "research report on X exists" runs the deep-research pipeline as its worker body.
 - Reply with one short line summarizing what changed. No markdown plan files.`;
 
 async function main() {

@@ -1214,10 +1214,10 @@ export function handleTaskModeChatCommand(text: string): boolean {
   if (TASK_MODE_ON_RE.test(t)) {
     if (!cur) {
       setRouterState('task:mode', '1');
-      setRouterState('task:phase', 'discuss');
+      setRouterState('task:phase', 'briefing');
       setRouterState('task:start_pending', '0');
       setRouterState('task:last_plan_sig', '');
-      setRouterState('task:discuss_start', new Date().toISOString());
+      setRouterState('task:briefing_start', new Date().toISOString());
       setRouterState('task:briefing', '');
       if (deps) deps.notify('TASK MODE on', 'task-loop');
     }
