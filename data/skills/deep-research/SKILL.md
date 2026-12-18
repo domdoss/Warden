@@ -53,8 +53,7 @@ The `web-research` skill is the citation/triangulation layer:
 2. ...
 ```
 
-## Model routing
+## Model
 
-- Planner / gap review / writer: Vulkan (the capable model).
-- Researcher workers: Atlas (the fast model), one shared instance, N logical
-  workers in parallel.
+- No model selection: every pass (planner, researchers, gap review, writer)
+  runs on the seat's resident model — no model switch.
