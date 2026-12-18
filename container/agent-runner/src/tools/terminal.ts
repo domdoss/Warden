@@ -18,7 +18,7 @@ registry.register({
         // When task mode is off, block all task-work endpoints (loop, plan
         // handoff, project/chat-plan) but still allow the bare mode toggle so
         // Atlas can activate task mode when the owner asks.
-        if (!isTaskModeActive() && /\bapi\/(?:task-loop|chat\/plan|task-mode\/(?:propose|plan)|plan-mode\/(?:propose|plan))\b/.test(cmd)) {
+        if (!isTaskModeActive() && /\bapi\/(?:chat\/plan|task-mode\/(?:propose|plan)|plan-mode\/(?:propose|plan))\b/.test(cmd)) {
             return 'Error: task mode is off — task-work endpoints are not available.';
         }
         if (/\brm\b.*-[a-zA-Z]*[rf].*(\s+\*|\s+\.\/\*|\s+\/\s*$)/.test(cmd)) {
