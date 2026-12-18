@@ -3528,6 +3528,11 @@ async function runSubAgentInner(
     // tokens or running shell. These are generous (real tasks finish well inside them).
     const WALL_CLOCK_MS = 3 * 60 * 60 * 1000;  // 3 h hard time budget (supervisor + orchestrator steer/stop long before this)
     const HARD_CEILING = 500;              // absolute loop cap even when "unlimited"
+    // Taskmaster / any no-tool sub-agent: its streamed content IS the final
+    // answer (e.g. the JSON plan), never "narration without action". Disable
+    // the tool-oriented guards (silence aborts, narration nudge, intent nudge,
+    // degenerate punctuation guard) so they can't kill a long JSON response.
+    const noToolAgent = !Array.isArray(tools) || tools.length === 0;
     const cap = maxIterations > 0 ? maxIterations : HARD_CEILING;
     const deadline = Date.now() + WALL_CLOCK_MS;
     // Per-agent reference library: the operator drops instructions + reference material into
@@ -3689,6 +3694,7 @@ async function runSubAgentInner(
         let gotFirstChunk = false;
         const resetSilence = () => {
             if (silenceTimer) clearTimeout(silenceTimer);
+            if (noToolAgent) return; // no silence aborts for no-tool agents
             // Snapshot phase/armedAt at ARMING time — gotFirstChunk flips to true
             // on the arming call itself, so reading it at fire time mislabels a
             // 300s pre-first-token abort as a 120s post-first-chunk one.
@@ -3752,7 +3758,7 @@ async function runSubAgentInner(
             // and thinking is exempt — only CONTENT counts. Abort the stream,
             // inject an act-now nudge, and the catch retries the iteration
             // immediately. Capped per run so a prose-happy model can't ping-pong.
-            if (!streamToolCallSeen && !narrationFired && iterContent.length > NARRATION_MAX_CHARS
+            if (!noToolAgent && !streamToolCallSeen && !narrationFired && iterContent.length > NARRATION_MAX_CHARS
                 && narrationNudges < NARRATION_MAX_NUDGES && !abortFlag?.aborted) {
                 narrationFired = true;
                 narrationNudges++;
@@ -4038,7 +4044,7 @@ async function runSubAgentInner(
                 // orchestrator as an ERROR — it was being relayed as ✅ success and
                 // the orchestrator confirmed never-done work to the user.
                 const alnum = (content.match(/[a-zA-Z0-9]/g) || []).length;
-                if (content.length >= 8 && alnum / content.length < 0.3) {
+                if (!noToolAgent && content.length >= 8 && alnum / content.length < 0.3) {
                     log(`[${agentName}] Degenerate output (${content.length} chars, ${alnum} alphanumeric) — reporting failure instead of relaying it`);
                     return {
                         content: `Error: the ${agentName} sub-agent produced degenerate output ("${content.slice(0, 40)}") and did NOT complete the task. Likely cause: sub-agent model or context misconfigured (model=${model}, num_ctx=${getNumCtx(model, ctxOverride)}). Tell the user the task failed — do not claim success.`,
@@ -4056,7 +4062,7 @@ async function runSubAgentInner(
                 // promise that NAMES a file it will write (SUB_INTENT_FILE_WRITE_RE)
                 // is nudged regardless of length or fences — the deliverable of a
                 // file task lives on disk, never in the reply text.
-                if (cap > 1 && subIntentNudges < SUB_INTENT_MAX_NUDGES && i + 1 < cap) {
+                if (!noToolAgent && cap > 1 && subIntentNudges < SUB_INTENT_MAX_NUDGES && i + 1 < cap) {
                     const subIntentMatch = content.match(SUB_INTENT_RE);
                     const fileWritePromise = SUB_INTENT_FILE_WRITE_RE.test(content);
                     if (subIntentMatch && !content.trim().endsWith('?')
