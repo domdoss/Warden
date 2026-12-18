@@ -1014,6 +1014,7 @@ export function runAgent(input: AgentRunInput): Promise<AgentOutput> {
             irisCtx: process.env.IRIS_NUM_CTX || '',
             artemisCtx: process.env.ARTEMIS_NUM_CTX || '',
             vulkanCtx: process.env.VULKAN_NUM_CTX || '',
+            taskmasterCtx: process.env.TASKMASTER_NUM_CTX || '',
             atlasKeepAlive: process.env.ATLAS_KEEP_ALIVE || '',
             toolcallKeepAlive: process.env.TOOLCALL_KEEP_ALIVE || '',
           }),

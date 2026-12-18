@@ -1791,6 +1791,7 @@ async function handleSettings(res: http.ServerResponse): Promise<void> {
     // a blank row means the built-in default applies.
     maxOutputTokens: getRouterState('local:max_output_tokens') || '',
     vulkanModel: getRouterState('vulkan:model') || '',
+    taskmasterModel: getRouterState('taskmaster:model') || '',
     // Which model runs the plan-mode planning stage: atlas (default) or vulkan.
     planModel: (getRouterState('plan:model') || 'atlas') === 'vulkan' ? 'vulkan' : 'atlas',
     // One-tap escalation: while on, Atlas (the chat/background seat) runs the
@@ -1847,6 +1848,7 @@ async function handleSettings(res: http.ServerResponse): Promise<void> {
     irisCtx: toolcallCtx,
     artemisCtx: getRouterState('local:artemis_ctx') || '',
     vulkanCtx: getRouterState('local:vulkan_ctx') || '',
+    taskmasterCtx: getRouterState('local:taskmaster_ctx') || '',
     // Sentry ctx: real per-agent key (local:sentry_ctx), inheriting the
     // Atlas ctx for display (the runner falls back the same way).
     sentryCtx: getRouterState('local:sentry_ctx') || getRouterState('local:atlas_ctx'),
@@ -1945,6 +1947,9 @@ async function handleSettingsSave(
   }
   if (body.vulkanModel !== undefined) {
     setRouterState('vulkan:model', String(body.vulkanModel || ''));
+  }
+  if (body.taskmasterModel !== undefined) {
+    setRouterState('taskmaster:model', String(body.taskmasterModel || ''));
   }
   if (body.planModel !== undefined) {
     // Plan-stage model: 'vulkan' hands the whole plan-mode planning stage to
@@ -2139,6 +2144,9 @@ async function handleSettingsSave(
   if (body.vulkanCtx !== undefined) {
     setRouterState('local:vulkan_ctx', String(body.vulkanCtx || ''));
   }
+  if (body.taskmasterCtx !== undefined) {
+    setRouterState('local:taskmaster_ctx', String(body.taskmasterCtx || ''));
+  }
   if (body.sentryCtx !== undefined) {
     // Sentry ctx is its own wire (local:sentry_ctx).
     setRouterState('local:sentry_ctx', String(body.sentryCtx || ''));
@@ -2191,7 +2199,7 @@ async function handleSettingsSave(
     body.irisModel !== undefined || body.artemisModel !== undefined ||
     body.sentryModel !== undefined ||
     body.irisCtx !== undefined || body.artemisCtx !== undefined ||
-    body.vulkanCtx !== undefined ||
+    body.vulkanCtx !== undefined || body.taskmasterModel !== undefined || body.taskmasterCtx !== undefined ||
     body.atlasModel !== undefined || body.atlasCtx !== undefined ||
     body.sentryCtx !== undefined ||
     body.councilSkepticModel !== undefined ||
@@ -5751,18 +5759,30 @@ export function startStatusServer(d: StatusDeps): void {
       // done here: the task loop only runs when the owner says so in chat or
       // hits START (/api/task-loop). GET state; POST {enabled}|{toggle}.
       const taskModeNow = () => getRouterState('task:mode') === '1';
-      const planModelNow = () => 'vulkan';    // planning model (automated)
-      const planExecModelNow = () => 'atlas'; // execution model (automated)
+      const taskPhaseNow = () => getRouterState('task:phase') || (taskModeNow() ? 'planning' : '');
+      const planModelNow = () => getRouterState('taskmaster:model') || getRouterState('vulkan:model') || 'taskmaster';
+      const planExecModelNow = () => 'atlas';
+      const enableTaskMode = () => {
+        setRouterState('task:mode', '1');
+        setRouterState('task:phase', 'planning');
+        setRouterState('task:start_pending', '0');
+        setRouterState('task:last_plan_sig', '');
+      };
+      const disableTaskMode = () => {
+        setRouterState('task:mode', '0');
+        setRouterState('task:phase', '');
+        setRouterState('task:start_pending', '0');
+      };
       if ((pathname === '/api/task-mode' || pathname === '/api/plan-mode') && req.method === 'GET') {
-        return json(res, { ok: true, enabled: taskModeNow(), taskMode: taskModeNow(), model: planModelNow(), execModel: planExecModelNow(), automated: true });
+        return json(res, { ok: true, enabled: taskModeNow(), taskMode: taskModeNow(), phase: taskPhaseNow(), model: planModelNow(), execModel: planExecModelNow(), automated: true });
       }
       if ((pathname === '/api/task-mode' || pathname === '/api/plan-mode') && (req.method === 'POST' || req.method === 'PUT')) {
         const body = parseJson(await parseBody(req)) as { enabled?: boolean; toggle?: boolean };
         const cur = taskModeNow();
         const want = body.enabled !== undefined ? !!body.enabled : (body.toggle === true ? !cur : cur);
-        if (want !== cur) setRouterState('task:mode', want ? '1' : '0');
+        if (want !== cur) { if (want) enableTaskMode(); else disableTaskMode(); }
         const enabled = taskModeNow();
-        return json(res, { ok: true, enabled, planMode: enabled, taskMode: enabled, model: planModelNow(), execModel: planExecModelNow(), automated: true });
+        return json(res, { ok: true, enabled, planMode: enabled, taskMode: enabled, phase: taskPhaseNow(), model: planModelNow(), execModel: planExecModelNow(), automated: true });
       }
       // Dashboard / chat pill compatibility: POST /api/chat/plan {planMode} uses
       // the same task-mode toggle.
@@ -5770,9 +5790,9 @@ export function startStatusServer(d: StatusDeps): void {
         const body = parseJson(await parseBody(req)) as { planMode?: boolean };
         const cur = taskModeNow();
         const want = body.planMode !== undefined ? !!body.planMode : !cur;
-        if (want !== cur) setRouterState('task:mode', want ? '1' : '0');
+        if (want !== cur) { if (want) enableTaskMode(); else disableTaskMode(); }
         const enabled = taskModeNow();
-        return json(res, { ok: true, planMode: enabled, enabled, taskMode: enabled, model: planModelNow(), execModel: planExecModelNow(), automated: true });
+        return json(res, { ok: true, planMode: enabled, enabled, taskMode: enabled, phase: taskPhaseNow(), model: planModelNow(), execModel: planExecModelNow(), automated: true });
       }
       // Deep-research mode — parallel to plan mode (standalone door). GET state;
       // POST {enabled, query} or {query} starts a run; {enabled:false} clears a
@@ -5847,7 +5867,14 @@ export function startStatusServer(d: StatusDeps): void {
           loop_model: model,
           loop_armed_at: armed,
         });
-        if (!enabled) stopTaskLoop('disabled'); else syncTaskLoopTask();
+        if (!enabled) stopTaskLoop('disabled');
+        else {
+          if (getRouterState('task:mode') === '1') {
+            setRouterState('task:phase', 'executing');
+            setRouterState('task:start_pending', '0');
+          }
+          syncTaskLoopTask();
+        }
         return json(res, {
           ok: true, enabled, goal, intervalMinutes, projectId: active.id,
           armedAt: armed, model, lastInjectedAt: active.loop_armed_at || null,

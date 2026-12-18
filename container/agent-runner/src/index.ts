@@ -907,6 +907,7 @@ function applySettingsSync(data: any) {
     if (data.irisCtx !== undefined) process.env.IRIS_NUM_CTX = data.irisCtx ? String(data.irisCtx) : '';
     if (data.artemisCtx !== undefined) process.env.ARTEMIS_NUM_CTX = data.artemisCtx ? String(data.artemisCtx) : '';
     if (data.vulkanCtx !== undefined) process.env.VULKAN_NUM_CTX = data.vulkanCtx ? String(data.vulkanCtx) : '';
+    if (data.taskmasterCtx !== undefined) process.env.TASKMASTER_NUM_CTX = data.taskmasterCtx ? String(data.taskmasterCtx) : '';
     // Per-agent keep_alive overrides (-1 = resident, 300 = 5 min). The host
     // seeds ATLAS_KEEP_ALIVE='-1' (the seat stays resident); toolcall stays
     // unset → runner defaults to 300.
@@ -3007,6 +3008,7 @@ function subAgentSilenceMs(agentName: string): number {
 // the seat's, so pick the right override.
 function seatCtxOverride(_model?: string): string {
     if ((globalThis as any)._sessionId === 'mercury') return process.env.MERCURY_NUM_CTX || '';
+    if (TASK_MODE) return process.env.TASKMASTER_NUM_CTX || process.env.ATLAS_NUM_CTX || '';
     return process.env.ATLAS_NUM_CTX || '';
 }
 
