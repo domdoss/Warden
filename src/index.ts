@@ -17,7 +17,7 @@ import {
   getChannelFactory,
   getRegisteredChannelNames,
 } from './channels/registry.js';
-import { runAgent, killCurrentAgent, cancelCurrentTurn, CallbackMap, runSubAgentBackground, runSubAgentSync, killSyncAgents, setActivityPublisher, setStreamPublisher, isForegroundTurnActive, getLiveJobs } from './agent-spawn.js';
+import { runAgent, killCurrentAgent, cancelCurrentTurn, CallbackMap, runSubAgentBackground, runSubAgentSync, killSyncAgents, setActivityPublisher, setStreamPublisher, isForegroundTurnActive, getLiveJobs, touchAgentStatus } from './agent-spawn.js';
 import { setTaskLoopDeps, handleTaskLoopUserReply, syncTaskLoopTask, stopTaskLoop, getTaskLoopStatus } from './task-loop.js';
 import { setDeepResearchDeps, handleDeepResearchChatCommand } from './deep-research.js';
 import { readGoalHeartbeatConfig, writeGoalHeartbeatConfig } from './goal-heartbeat.js';
@@ -3368,7 +3368,13 @@ async function runTaskmasterPlanning(): Promise<void> {
     beforePlanSnap = snapTarget();
     const model = (getRouterState('taskmaster:model') || '').replace(/^local:/, '').trim();
     logger.info({ model, briefingChars: briefing.length, transcriptChars: transcript.length, tasks: tasks.length }, 'task mode: running isolated Taskmaster planning');
-    const r = await runSubAgentSync({
+    const tmStatus = () => touchAgentStatus('taskmaster', 'planning — authoring task loop prompt, goal and tasks', 0);
+    tmStatus();
+    const tmHeartbeat = setInterval(tmStatus, 3000);
+    if (typeof (tmHeartbeat as any).unref === 'function') (tmHeartbeat as any).unref();
+    let r: any;
+    try {
+      r = await runSubAgentSync({
       agent: 'taskmaster',
       prompt,
       model,
@@ -3377,9 +3383,12 @@ async function runTaskmasterPlanning(): Promise<void> {
       chatJid: OWNER_JID,
       groupFolder: 'owner',
       isMain: true,
-      timeoutMs: 20 * 60 * 1000,
-      callbacks: buildAgentCallbacks(),
-    } as any);
+        timeoutMs: 20 * 60 * 1000,
+        callbacks: buildAgentCallbacks(),
+      } as any);
+    } finally {
+      clearInterval(tmHeartbeat);
+    }
     const rawPlanText = String(r.content || '').trim();
     workerSummary = rawPlanText.slice(0, 1200);
     logger.info({ exitCode: r.exitCode, chars: rawPlanText.length }, 'task mode: Taskmaster planning finished');

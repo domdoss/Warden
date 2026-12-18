@@ -644,6 +644,24 @@ export function pushAgentStatus(phase: string, label: string, jobs = 0): void {
   });
 }
 
+/** Update the newest matching status entry's timestamp (or append one) so a
+ *  long-running isolated worker stays visible on the status pill without
+ *  flooding the progress ring. */
+export function touchAgentStatus(phase: string, label: string, jobs = 0): void {
+  const trimmed = (label || '').trim();
+  if (!trimmed) return;
+  const last = progressHistory[progressHistory.length - 1];
+  if (last && last.kind === 'status' && last.phase === phase && last.label === trimmed) {
+    last.ts = Date.now();
+    last.jobs = jobs;
+    return;
+  }
+  progressHistory.push({ ts: Date.now(), kind: 'status', phase, label: trimmed.slice(0, 240), jobs });
+  if (progressHistory.length > PROGRESS_MAX) {
+    progressHistory.splice(0, progressHistory.length - PROGRESS_MAX);
+  }
+}
+
 export function getLiveStatus() {
   return { ...liveStatus };
 }
