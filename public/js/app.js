@@ -5636,11 +5636,7 @@
         const rows = (g.services || []).map(s => {
           const ports = (s.ports || []).length ? ' · :' + s.ports.join(', :') : '';
           const meta = esc(s.kind || '') + (s.unit ? ' · ' + esc(s.unit) : '') + esc(ports);
-          const blocked = !!(s.meta && s.meta.visualsBlocked);
-          const actions = (s.actions || []).filter(a => {
-            if (s.kind === 'ct-wrapper') return (a === 'block' && !blocked) || (a === 'unblock' && blocked);
-            return true;
-          }).map(a => {
+          const actions = (s.actions || []).map(a => {
             const isDanger = a === 'stop' || a === 'restart' || a === 'disable' || a === 'block';
             const btnCls = 'btn btn-sm ' + (a === 'block' ? 'btn-danger' : (a === 'unblock' ? 'btn-primary' : (isDanger ? 'btn-ghost' : 'btn-ghost')));
             return '<button class="' + btnCls + '" data-service-action="' + escAttr(a) + '" data-service-id="' + escAttr(s.id) + '" data-service-name="' + escAttr(s.name) + '">' + esc(serviceActionLabel(a)) + '</button>';

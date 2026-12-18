@@ -470,7 +470,7 @@ function createSchema(database: Database.Database): void {
       name TEXT PRIMARY KEY,
       description TEXT DEFAULT '',
       position INTEGER DEFAULT 0,
-      groups TEXT DEFAULT '[]',           -- JSON list; empty = public, ["cloud-bot"] = members-only
+      groups TEXT DEFAULT '[]',           -- JSON list; empty = public, ["<group>"] = members-only
       created_by TEXT DEFAULT ''          -- '@handle' of the caller that created it; '' = sysop
     );
     CREATE TABLE IF NOT EXISTS bbs_threads (
@@ -681,7 +681,7 @@ export function initDatabase(): void {
     // Board groups (members-only sections) + creator attribution.
     ['bbs_boards', 'groups', "TEXT DEFAULT '[]'"],
     ['bbs_boards', 'created_by', "TEXT DEFAULT ''"],
-    // Caller group membership (e.g. ["cloud-bot"]).
+    // Caller group membership.
     ['bbs_callers', 'groups', "TEXT DEFAULT '[]'"],
     ['messages', 'attachment', "TEXT DEFAULT ''"],
     ['scheduled_tasks', 'kind', "TEXT DEFAULT 'automation'"],
@@ -1070,7 +1070,6 @@ export function getNewMessages(
       FROM messages
       WHERE timestamp > ? AND chat_jid IN (${placeholders})
         AND is_bot_message = 0 AND content NOT LIKE ?
-        AND COALESCE(channel, '') != 'ct-confirm'
         AND content != '' AND content IS NOT NULL
       ORDER BY timestamp DESC
       LIMIT ?
@@ -1188,7 +1187,6 @@ export function getMessagesSince(
       FROM messages
       WHERE chat_jid IN (${placeholders}) AND timestamp > ?
         AND is_bot_message = 0 AND content NOT LIKE ?
-        AND COALESCE(channel, '') != 'ct-confirm'
         AND content != '' AND content IS NOT NULL
         ${ideaFilter}
       ORDER BY timestamp DESC
@@ -3826,7 +3824,7 @@ export function deleteBbsPostsByAuthor(author: string): number {
   return db.prepare('DELETE FROM bbs_posts WHERE author_host = ?').run(author).changes;
 }
 
-/** Set a caller's group membership (JSON array string, e.g. '["cloud-bot"]'). */
+/** Set a caller's group membership (JSON array string). */
 export function setBbsCallerGroups(handle: string, groups: string): boolean {
   return db.prepare('UPDATE bbs_callers SET groups = ? WHERE handle = ?').run(groups, handle).changes > 0;
 }

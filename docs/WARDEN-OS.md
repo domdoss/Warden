@@ -44,7 +44,6 @@ screen's current page is stored per output name.
 |---|---|---|
 | `3200` | `warden.service` (Node) | The Warden API + dashboard. Binds `0.0.0.0`; management endpoints check `isLocal` |
 | `3201` | same process | **Cloud-bot gateway**, loopback; the only thing mounted on the tailnet (`tailscale serve`). Serves only the bot contract |
-| `1234` | same process | **Cloud Bot bridge** — an OpenAI/Ollama-compatible "engine" whose answers come from Warden (see §6) |
 | `8080` | Strata engine (`python3.12`) | Local seat model server, OpenAI-compatible (`/v1/chat/completions`, `/metrics`) |
 | `11434` | Ollama | Model store / embeddings / mercury |
 | `11435` | `shim.service` | Ollama-compatible front for llama.cpp + Strata |
@@ -104,28 +103,7 @@ mounted on the 3201 gateway.
 
 ---
 
-## 6. Cloud Bot bridge (`:1234`)
-
-cloudtokens' `ct-agent` shares a "model" by calling an OpenAI-compatible
-engine on loopback. Warden occupies the LM-Studio slot (`:1234`) so the model it
-finds — `cloud-bot` — is **Warden itself**:
-
-- `GET /v1/models` → `cloud-bot`
-- `POST /v1/chat/completions` (and Ollama `/api/chat`) → the prompt is posted
-  into Warden chat with `sender_name: Cloud Bot` on `owner@local`; the bridge waits
-  for Warden's reply and returns it in the caller's shape.
-
-So community users talk to Warden (context, memory, tools), and in chat the
-exchange reads `Cloud Bot → Warden`. It is chat only: no host access.
-
-ct-agent install: `~/.cloudtokens/bin/ct-agent enroll CODE --model cloud-bot`.
-It probes `11434` (Ollama) first, then `1234`; if Ollama is up it validates the
-model against Ollama and rejects `cloud-bot`, so enrollment must see the bridge
-first (pause Ollama, or enroll with an Ollama model and repoint the config).
-
----
-
-## 7. Agents and models
+## 6. Agents and models
 
 | Agent | Role | Model (current) |
 |---|---|---|
@@ -221,5 +199,4 @@ size comes from `Layout` hints on its representation.
   serve's loopback source cannot expose `/api/settings`, `/api/sudo`, or key
   retrieval.
 - Cloud bots: sealed payloads, no exec, single-use invites, rotating QR.
-- Cloud Bot: loopback only, chat only.
 - `aion*` services are disabled (aion.service crash-looped on a missing uvicorn).
