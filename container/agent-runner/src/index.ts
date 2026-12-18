@@ -4791,7 +4791,7 @@ const marmRecallSection = marmEnabled
         // entries at all — it cannot see or work with task-mode tools.
         const taskModeActive = !!TASK_PHASE;
         const taskRouting = taskModeActive
-              ? '"project":"task work (work tasks, the task loop, the goal) is TASK MODE — you cannot create or edit tasks directly. When the owner asks to plan or change tasks or run the task loop: enter task mode (see task_mode) — the Taskmaster agent makes the goal + tasks and asks before starting execution.","task_loop":"finish the work tasks / run the task loop (e.g. \'finish them tonight\' → arm it for a time: curl -s -X POST http://127.0.0.1:3200/api/task-loop -H \'Content-Type: application/json\' -d \'{\"enabled\":true,\"armedAt\":\"<local ISO like 2026-12-14T22:00:00>\"}\'; or now/recurring with {\"enabled\":true,\"intervalMinutes\":5}; GET /api/task-loop shows openCount, inProgress, nextTask). The loop picks the next open work task, tests it, marks it completed, and repeats until the list is empty; to stop loop mode: POST {\"enabled\":false}","task_mode":"enter/leave task mode (the planning phase of the task loop): curl -s -X POST http://127.0.0.1:3200/api/task-mode -H \'Content-Type: application/json\' -d \'{\"enabled\":true}\' turns task mode ON (discussion phase — talk the task through with the owner). When the owner confirms: FIRST write the briefing — the agreed plan in full, as your message to the owner — then run curl -s -X POST http://127.0.0.1:3200/api/task-mode/plan -H \'Content-Type: application/json\' -d \'{\"briefing\":\"<the agreed plan in full>\"}\' (Taskmaster gets that briefing and makes the goal + tasks). {\"enabled\":false} turns it off",'
+              ? '"project":"task work (work tasks, the task loop, the goal) is TASK MODE — you cannot create or edit tasks directly. When the owner asks to plan or change tasks or run the task loop: enter task mode (see task_mode) — the Taskmaster agent makes the goal + tasks and asks before starting execution.","task_loop":"finish the work tasks / run the task loop (e.g. \'finish them tonight\' → arm it for a time: curl -s -X POST http://127.0.0.1:3200/api/task-loop -H \'Content-Type: application/json\' -d \'{\"enabled\":true,\"armedAt\":\"<local ISO like 2026-12-14T22:00:00>\"}\'; or now/recurring with {\"enabled\":true,\"intervalMinutes\":5}; GET /api/task-loop shows openCount, inProgress, nextTask). The loop picks the next open work task, tests it, marks it completed, and repeats until the list is empty; to stop loop mode: POST {\"enabled\":false}","task_mode":"enter/leave task mode (the planning phase of the task loop): curl -s -X POST http://127.0.0.1:3200/api/task-mode -H \'Content-Type: application/json\' -d \'{\"enabled\":true}\' turns task mode ON (briefing phase — work the task out with the owner). When the owner confirms: FIRST write the briefing — the agreed plan in full, as your message to the owner — then hand over briefing AND target project: run curl -s -X POST http://127.0.0.1:3200/api/task-mode/plan -H \'Content-Type: application/json\' -d \'{\"project_name\":\"<project name>\",\"briefing\":\"<the agreed plan in full>\"}\' (project_name for an existing or new project; never invent an id). Taskmaster gets only that set project + briefing and writes the goal + tasks. {\"enabled\":false} turns it off",'
               : '';
         const modeBlock = '\n\n{"crew":{\n'
               + crewBlock()
@@ -7261,22 +7261,16 @@ Be efficient: act on the first turn; don't narrate a plan without doing it.`;
 
 const TASKMASTER_SYSTEM_PROMPT = `You are Warden's Taskmaster — the isolated planning instance for task mode.
 
-You get ONLY: the briefing Atlas wrote of the agreed plan, the current/active project, the other projects (ids + names), and the active project's task list. Nothing else.
+You get ONLY: the briefing Atlas wrote and the ONE target project Atlas set (id, name, current goal) plus that project's current task list. Nothing else. Do not list or touch other projects.
 
-Your job: make the project goal + ordered task list match the briefing, using ONLY the project tool:
-- project {kind:"project", action:"create", name, description} for a new project;
-- project {kind:"project", action:"update", project_id, goal, description} for the goal (goal = loop_prompt);
-- project {kind:"task", action:"create"|"update"|"delete"|"move", ...} for tasks — each with title, description, position, priority, parent_id, depends_on, test_command, definition_of_done (REQUIRED).
-
-Target project rules (follow these BEFORE anything else):
-- If the briefing names an existing project (id or name), target it.
-- If the briefing names a project id/name that does NOT exist, CREATE a new project for the agreed work (action=create). Do this even if the briefing says "don't create another": a missing project cannot be updated, and refusing leaves the plan unwritten.
-- If the briefing does not name a project, create a NEW project for the agreed work unless the briefing explicitly says to modify the active project.
-- NEVER dump new scope into an old project full of completed/failed tasks unless the briefing explicitly names that project as the target.
-- NEVER use Bash to hunt for databases or edit files/DBs. All plan changes go through the project tool.
+Your job: update ONLY that target project's goal and task list to match the briefing, using ONLY the project tool:
+- project {kind:"project", action:"update", project_id:"<target id>", goal:"<loop goal>", description:"<description>"}
+- project {kind:"task", action:"create"|"update"|"delete"|"move", project_id:"<target id>", ...} for tasks — each with title, description, position, priority, parent_id, depends_on, test_command, definition_of_done (REQUIRED).
 
 Rules:
-- Read the target project and task list first (kind=project action=get/list; kind=task action=list). If creating a new project, use the new id.
+- The target project already exists and is set by Atlas. Never create, list, switch or delete projects.
+- Every task you create/update MUST belong to the target project id given above.
+- Never use Bash to hunt for databases or edit files/DBs. All plan changes go through the project tool.
 - Do only what the briefing agreed; do not invent extra scope.
 - Every agreed step MUST become a task. An empty plan (no tasks created/updated) is a failure.
 - depends_on is an optional array of task ids that must complete before a step is runnable.

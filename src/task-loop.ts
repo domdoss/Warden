@@ -699,6 +699,7 @@ function endTaskMode(): void {
     setRouterState('task:phase', '');
     setRouterState('task:start_pending', '0');
     setRouterState('task:last_plan_sig', '');
+    setRouterState('task:project_id', '');
   } catch { /* best effort */ }
 }
 
@@ -1219,6 +1220,7 @@ export function handleTaskModeChatCommand(text: string): boolean {
       setRouterState('task:last_plan_sig', '');
       setRouterState('task:briefing_start', new Date().toISOString());
       setRouterState('task:briefing', '');
+      setRouterState('task:project_id', '');
       if (deps) deps.notify('TASK MODE on', 'task-loop');
     }
     return true;

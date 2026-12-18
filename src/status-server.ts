@@ -5769,26 +5769,60 @@ export function startStatusServer(d: StatusDeps): void {
         setRouterState('task:last_plan_sig', '');
         setRouterState('task:briefing_start', new Date().toISOString());
         setRouterState('task:briefing', '');
+        setRouterState('task:project_id', '');
       };
       const disableTaskMode = () => {
         setRouterState('task:mode', '0');
         setRouterState('task:phase', '');
         setRouterState('task:start_pending', '0');
+        setRouterState('task:project_id', '');
       };
-      // Discuss -> planning: the seat calls this when the owner has confirmed
-      // what task to create/modify (or proposed and they confirmed).
+      // Briefing -> planning: Atlas hands over BOTH the briefing and the target
+      // project. The target project is set here, BEFORE Taskmaster runs, so
+      // Taskmaster sees only that one project + the briefing — no guessing.
       if ((pathname === '/api/task-mode/plan' || pathname === '/api/plan-mode/plan') && (req.method === 'POST' || req.method === 'PUT')) {
         if (getRouterState('task:mode') !== '1') return error(res, 'task mode is not on', 400);
         let briefing = '';
+        let rawPid = '';
+        let rawName = '';
         try {
-          const body = parseJson(await parseBody(req)) as { briefing?: string };
+          const body = parseJson(await parseBody(req)) as {
+            briefing?: string; project_id?: string; projectId?: string;
+            project_name?: string; projectName?: string; project?: string;
+          };
           briefing = String(body?.briefing || '').trim();
+          rawPid = String(body?.project_id || body?.projectId || '').trim();
+          rawName = String(body?.project_name || body?.projectName || body?.project || '').trim();
         } catch { /* no body */ }
+        let target: ReturnType<typeof getActivePlan>;
+        let created = false;
+        if (rawPid) {
+          const pid = resolveProjectId(rawPid) || rawPid;
+          target = getProject(pid);
+          if (!target) return error(res, `project not found: ${rawPid} — Atlas must pass a real project (project_id or project_name)`, 400);
+        } else if (rawName) {
+          const all = getProjectsByGroup(OWNER_JID);
+          const lc = rawName.toLowerCase();
+          target = all.find((p) => String(p.name || '').trim().toLowerCase() === lc);
+          if (!target) {
+            target = createProject({ name: rawName, group_jid: OWNER_JID, description: briefing.slice(0, 2000) });
+            created = true;
+          }
+        } else {
+          target = getActivePlan();
+          if (!target) return error(res, 'target project not set — pass project_id or project_name with the briefing', 400);
+        }
+        if (created) {
+          const desc = (target.description || '').trim();
+          updateProjectDb(target.id, { loop_prompt: desc || briefing.slice(0, 2000), loop_enabled: 0, loop_armed_at: null });
+        }
+        setActivePlan(target.id);
+        setRouterState('task:project_id', target.id);
         if (briefing) setRouterState('task:briefing', briefing);
         setRouterState('task:phase', 'planning');
         setRouterState('task:start_pending', '0');
         setRouterState('task:last_plan_sig', '');
-        return json(res, { ok: true, phase: 'planning', taskMode: true, briefingChars: briefing.length });
+        return json(res, { ok: true, phase: 'planning', taskMode: true, projectId: target.id, projectName: target.name, briefingChars: briefing.length });
       }
       if ((pathname === '/api/task-mode' || pathname === '/api/plan-mode') && req.method === 'GET') {
         return json(res, { ok: true, enabled: taskModeNow(), taskMode: taskModeNow(), phase: taskPhaseNow(), model: planModelNow(), execModel: planExecModelNow(), automated: true });
