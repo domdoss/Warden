@@ -1465,6 +1465,7 @@ export function buildAgentCallbacks(): CallbackMap {
     task_loop_start: async (args: any) => {
       try {
         if (getRouterState('task:mode') !== '1') return { ok: false, error: 'task mode is off — enter task mode first' };
+        if (getRouterState('task:start_pending') !== '1' && getRouterState('task:phase') !== 'executing') return { ok: false, error: 'task loop cannot start until planning is finished and confirmed' };
         let active = getActivePlan();
         if (typeof args?.projectId === 'string' && args.projectId.trim()) {
           const resolved = resolveProjectId(args.projectId.trim()) || args.projectId.trim();

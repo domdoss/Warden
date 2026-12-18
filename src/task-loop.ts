@@ -1162,8 +1162,6 @@ const LOOP_OFF_RE = /\bloop(?:\s+mode)?\s*(?:off|stop|disabled?|paused?)\b/i;
 const LOOP_START_RE =
   /\b(?:run|start|enable|begin|resume|turn\s+on|kick\s+off|fire\s+up)\b[^.\n]{0,40}\b(?:task\s+|nudge\s+)?loop(?:\s+mode)?\b/i;
 const LOOP_GO_RE = /\b(?:task\s+|nudge\s+)?loop(?:\s+mode)?\s*(?:on|go|start|run)\b(?!\s+(?:your|its|their|our)\b)/i;
-const FINISH_TASKS_RE =
-  /\b(?:finish|do|work|clear|complete|knock\s+out|burn\s+down)\b[^.\n]{0,30}\b(?:the\s+|my\s+|open\s+|all\s+)?(?:tasks?|task\s+list|backlog)\b(?!\s+mode)/i;
 const FINISH_THEM_RE = /\bfinish\s+(?:them|these|those)\b/i;
 
 /** Parse a simple arm time from chat ("at 9pm", "tonight", "in 30 minutes"). */
@@ -1273,6 +1271,11 @@ export function handleTaskLoopChatCommand(text: string): boolean {
     }
   }
 
+  // Task mode owns its own execution boundary. No generic chat loop command
+  // (start/finish/stop/arm) may touch the task loop while task mode is active —
+  // execution only starts from the explicit post-plan confirmation / START.
+  if (getRouterState('task:mode') === '1') return false;
+
   const isStop = LOOP_DISABLE_RE.test(t) || LOOP_OFF_RE.test(t);
   if (isStop) {
     if (!cfg.enabled && !st.awaitingInput && !st.busy) return false;
@@ -1292,7 +1295,7 @@ export function handleTaskLoopChatCommand(text: string): boolean {
   // don't mistake it for a start/arm command.
   if (st.awaitingInput) return false;
 
-  const isStart = LOOP_START_RE.test(t) || LOOP_GO_RE.test(t) || FINISH_TASKS_RE.test(t) || FINISH_THEM_RE.test(t);
+  const isStart = LOOP_START_RE.test(t) || LOOP_GO_RE.test(t) || FINISH_THEM_RE.test(t);
   if (!isStart) return false;
 
   setRouterState('task:start_pending', '0');
