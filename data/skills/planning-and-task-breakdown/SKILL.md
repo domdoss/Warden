@@ -21,7 +21,7 @@ Decompose work into small, verifiable tasks with explicit acceptance criteria. G
 
 ## The Planning Process
 
-### Step 1: Enter Plan Mode
+### Step 1: Enter Task Mode
 
 Before writing any code, operate in read-only mode:
 

@@ -620,13 +620,13 @@
     const sendLabel = $('btnSendLabel');
     const btn = $('btnPlanMode');
     if (pill) {
-      pill.textContent = STATE.planMode ? 'Plan · read-only' : 'Plan';
+      pill.textContent = STATE.planMode ? 'Task mode' : 'Task';
       pill.classList.toggle('active', STATE.planMode);
     }
     if (btn) btn.classList.toggle('btn-plan-on', STATE.planMode);
     if (banner) banner.style.display = STATE.planMode ? '' : 'none';
     if (input) input.placeholder = STATE.planMode ? 'Describe what you want to plan…' : 'Message Warden';
-    if (sendLabel) sendLabel.textContent = STATE.planMode ? 'Plan' : 'Send';
+    if (sendLabel) sendLabel.textContent = STATE.planMode ? 'Task' : 'Send';
   }
 
   function renderPlanReadyCard() {
