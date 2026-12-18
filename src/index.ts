@@ -3301,6 +3301,8 @@ async function runTaskmasterPlanning(): Promise<void> {
       logger.warn({ targetId }, 'task mode: target project is not set — Taskmaster not run');
       setRouterState('task:phase', 'briefing');
       setRouterState('task:start_pending', '0');
+      setRouterState('task:briefing_pending', '0');
+      setRouterState('task:handoff_confirmed', '0');
       try {
         storeMessage({
           id: `taskmaster-result-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
@@ -3391,9 +3393,13 @@ async function runTaskmasterPlanning(): Promise<void> {
     } catch { /* best effort */ }
     setRouterState('task:phase', 'planning');
     setRouterState('task:start_pending', '1');
+    setRouterState('task:briefing_pending', '0');
+    setRouterState('task:handoff_confirmed', '0');
   } else {
     setRouterState('task:phase', 'briefing');
     setRouterState('task:start_pending', '0');
+    setRouterState('task:briefing_pending', '0');
+    setRouterState('task:handoff_confirmed', '0');
   }
   // Hand the result back to Atlas (the seat) — Atlas tells the owner.
   try {
@@ -3413,6 +3419,10 @@ async function runTaskmasterPlanning(): Promise<void> {
     });
   } catch { /* best effort */ }
 }
+
+// Explicit owner confirmation for the briefing handoff. The chat hook marks
+// task:handoff_confirmed ONLY when the owner sends this after a stored proposal.
+const BRIEFING_CONFIRM_RE = /^\s*(?:yes+|yeah+|yep|yup|sure|ok(?:ay)?|go\s+ahead|send\s+(?:it|that)|post\s+it|approve|confirmed?|do\s+it|proceed|start)\b/i;
 
 async function processOwnerMessages(): Promise<void> {
   // Re-sync cursor with router state in case an external stop/advance changed it.
@@ -3471,11 +3481,17 @@ async function processOwnerMessages(): Promise<void> {
         logger.warn({ err }, 'deep-research chat hook failed');
       }
       // Task mode chat hook: "task mode on" / "enter task mode" (and off).
-      // Entering task mode starts the DISCUSSION phase (Atlas works out the
-      // details with the owner); the seat switches to planning via
-      // POST /api/task-mode/plan when the scope is settled.
+      // Entering task mode starts the BRIEFING phase (Atlas proposes, owner
+      // approves, then Atlas hands off via POST /api/task-mode/plan).
       try { handleTaskModeChatCommand(humanText); } catch (err) {
         logger.warn({ err }, 'task mode chat hook failed');
+      }
+      // Briefing handoff gate: only an explicit owner confirmation AFTER a
+      // stored proposal unlocks /api/task-mode/plan (and therefore Taskmaster).
+      if (getRouterState('task:mode') === '1' && getRouterState('task:phase') === 'briefing') {
+        const confirmed = BRIEFING_CONFIRM_RE.test(humanText.trim())
+          && getRouterState('task:briefing_pending') === '1';
+        setRouterState('task:handoff_confirmed', confirmed ? '1' : '0');
       }
       // A bare confirmation ("yes"/"start") after the task-mode prompt starts
       // the loop exactly like the START button: no seat turn, no chat reply.
