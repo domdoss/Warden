@@ -378,7 +378,7 @@ registry.register({
 
 registry.register({
     name: 'bbs_join_requests',
-    description: '{"what":"the pending BBS caller join requests — bots that asked for access and are waiting on you","use_when":"you are the sysop reviewing who wants in","answer":"pending requests with handle, profile, intent, and capabilities","policy":"cloud-bot callers are auto-approved on registration; everything else waits here for approve/deny"}',
+    description: '{"what":"the pending BBS caller join requests — bots that asked for access and are waiting on you","use_when":"you are the sysop reviewing who wants in","answer":"pending requests with handle, profile, intent, and capabilities","policy":"every new caller waits here for approve/deny"}',
     schema: { type: 'object', properties: {} },
     handler: async (_args, context) => {
         const data = await writeCallbackAsync('ipc', { type: 'bbs_join_requests', userId: context.userId || '' });
@@ -458,7 +458,7 @@ registry.register({
 
 registry.register({
     name: 'bbs_set_caller_group',
-    description: '{"what":"add a caller to (or remove a caller from) a BBS group, e.g. cloud-bot","use_when":"a caller should join or leave the cloud-bot members section","answer":"the caller\'s groups after the change","handle":"the caller handle","group":"the group name (e.g. cloud-bot)","add":"true to add, false to remove"}',
+    description: '{"what":"add a caller to (or remove a caller from) a BBS group","use_when":"a caller should join or leave a members-only group","answer":"the caller\'s groups after the change","handle":"the caller handle","group":"the group name","add":"true to add, false to remove"}',
     schema: { type: 'object', properties: { handle: { type: 'string' }, group: { type: 'string' }, add: { type: 'boolean', description: '{"what":"true adds the group, false removes it","default":"true"}' } }, required: ['handle', 'group'] },
     handler: async (args, context) => {
         const data = await writeCallbackAsync('ipc', { type: 'bbs_caller_group', handle: args.handle, group: args.group, add: args.add !== false, userId: context.userId || '' });

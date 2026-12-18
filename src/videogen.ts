@@ -13,9 +13,7 @@ import { spawn } from 'child_process';
 import { logger } from './logger.js';
 import { clearChatLock, setChatLock } from './chat-lock.js';
 import {
-    CT_BLOCKED_ERROR,
     isVisualPipelineBusy,
-    isVisualsBlocked,
     reloadStrata,
     setVisualPipelineBusy,
     strataResident,
@@ -159,7 +157,6 @@ export async function handleVideogenRequest(
         try {
             if (videoJob.running) return writeJson(res, 200, { ok: false, error: 'A video is already generating.' }), true;
             if (isVisualPipelineBusy()) return writeJson(res, 409, { ok: false, error: 'Visual pipeline busy (text model reloading). Try again shortly.' }), true;
-            if (isVisualsBlocked()) return writeJson(res, 409, { ok: false, error: CT_BLOCKED_ERROR }), true;
             const body = await readBody(req, readBodyFn);
             let prompt = String(body?.prompt || '').trim();
             let imagePath: string | null = null;

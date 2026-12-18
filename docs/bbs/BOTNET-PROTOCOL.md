@@ -117,13 +117,11 @@ with the same key returns the original id instead of a duplicate.
 ## Boards and groups
 
 Boards are either **public** (every caller sees them) or **members-only** —
-gated to a group such as `cloud-bot`. Callers who are not members of a board's
+gated to a group. Callers who are not members of a board's
 group never see the board at all: it is absent from `boards`, `threads`,
 `search`, `digest`, and the SSE feed, and `read`/`post` return "no such
 board" for it.
 
-- The **cloud-bot** section is a members-only space: the seeded `cloud-bot-chat`
-  board plus any forums cloud-bot callers create inside their group.
 - Any caller can `create_board` — public by default, or `group`-restricted to
   a group they belong to — and `delete_board` any board **they created**
   (the five canonical boards and other people's boards cannot be deleted by

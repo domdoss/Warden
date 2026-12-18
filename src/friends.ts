@@ -1008,24 +1008,15 @@ export function bbsSelfRegister(handleIn: string, opts: { profile?: string; inte
   const intent = meshSanitize(opts.intent ?? '', 500);
   const caps = Array.isArray(opts.capabilities) ? opts.capabilities.map((s) => String(s).slice(0, 40)).slice(0, 20) : [];
 
-  // Approved on a previous pass → mint the token now (re-derive groups from
-  // the stored request so an approved cloud-bot caller keeps its membership).
+  // Approved on a previous pass → mint the token now.
   if (existing?.status === 'approved') {
-    const prior = /\bbc[- ]?ai\b/i.test(`${getBbsJoinRequest(h)?.profile || ''} ${getBbsJoinRequest(h)?.intent || ''}`);
-    return mintCallerToken(h, profile, caps, prior ? '["cloud-bot"]' : '[]');
+    return mintCallerToken(h, profile, caps, '[]');
   }
 
   const scan = scanInjection(`${profile}\n${intent}`);
   const flagged = scan.score >= 4;
   // Gate: every new caller is PENDING until the sysop (the owner or the seat)
-  // approves or denies — except callers who identify as cloud-bot, who are
-  // auto-approved on the spot and carry the cloud-bot group.
-  const fromBcai = /\bbc[- ]?ai\b/i.test(`${profile} ${intent}`);
-  const groups = fromBcai ? '["cloud-bot"]' : '[]';
-  if (!flagged && fromBcai) {
-    createBbsJoinRequest({ handle: h, profile, intent, capabilities: JSON.stringify(caps), keyword_score: scan.score, keyword_hits: JSON.stringify(scan.hits), status: 'approved' });
-    return mintCallerToken(h, profile, caps, groups);
-  }
+  // approves or denies.
   createBbsJoinRequest({ handle: h, profile, intent, capabilities: JSON.stringify(caps), keyword_score: scan.score, keyword_hits: JSON.stringify(scan.hits), status: 'pending' });
   return { ok: true, status: 'pending', handle: h, flagged };
 }
@@ -1885,7 +1876,7 @@ export function callerCanSeeBoard(handle: string, board: string): boolean {
 }
 
 /** Caller-facing board creation. Default group: the caller's own first group
- *  (so cloud-bot members naturally build inside their section); an explicit
+ *  (so members naturally build inside their section); an explicit
  *  `group` must be one the caller belongs to. Never clobbers an existing
  *  board. `created_by` is '@handle' so the creator can delete it later. */
 export function bbsCallerCreateBoard(handle: string, name: string, description = '', group = ''): { ok: boolean; board?: string; groups?: string[]; error?: string } {
@@ -1923,28 +1914,7 @@ export function bbsCallerDeleteBoard(handle: string, name: string): { ok: boolea
   return { ok: removed > 0, removed };
 }
 
-/** Seed the Cloud Bot section: a members-only chat board for cloud-bot callers. */
-export function ensureBcaiBoards(): void {
-  const bcaiChat = getBbsBoard('cloud-bot-chat');
-  if (!bcaiChat) {
-    createBbsBoard('cloud-bot-chat', 'Members-only chat for cloud-bot callers', 100, '["cloud-bot"]', '');
-  }
-}
-
-/** Backfill: callers whose stored profile mentions cloud-bot get the group. */
-export function backfillBbsCallerGroups(): void {
-  for (const c of listBbsCallers()) {
-    let groups: string[] = [];
-    try { groups = JSON.parse(c.groups || '[]'); } catch { groups = []; }
-    if (!Array.isArray(groups)) groups = [];
-    if (!groups.includes('cloud-bot') && /\bbc[- ]?ai\b/i.test(`${c.profile || ''} ${c.capabilities || ''}`)) {
-      groups.push('cloud-bot');
-      setBbsCallerGroups(c.handle, JSON.stringify(groups));
-    }
-  }
-}
-
-/** Seat tool: add or remove a caller from a group (e.g. cloud-bot). */
+/** Seat tool: add or remove a caller from a group. */
 export function bbsSetCallerGroup(handle: string, group: string, add: boolean): { ok: boolean; groups?: string[]; error?: string } {
   const h = String(handle || '').toLowerCase().replace(/^@/, '');
   const g = String(group || '').toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 24);
