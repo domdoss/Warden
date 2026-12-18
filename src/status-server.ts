@@ -1791,7 +1791,6 @@ async function handleSettings(res: http.ServerResponse): Promise<void> {
     // a blank row means the built-in default applies.
     maxOutputTokens: getRouterState('local:max_output_tokens') || '',
     vulkanModel: getRouterState('vulkan:model') || '',
-    taskmasterModel: getRouterState('taskmaster:model') || '',
     // Which model runs the plan-mode planning stage: atlas (default) or vulkan.
     planModel: (getRouterState('plan:model') || 'atlas') === 'vulkan' ? 'vulkan' : 'atlas',
     // One-tap escalation: while on, Atlas (the chat/background seat) runs the
@@ -1848,7 +1847,6 @@ async function handleSettings(res: http.ServerResponse): Promise<void> {
     irisCtx: toolcallCtx,
     artemisCtx: getRouterState('local:artemis_ctx') || '',
     vulkanCtx: getRouterState('local:vulkan_ctx') || '',
-    taskmasterCtx: getRouterState('local:taskmaster_ctx') || '',
     // Sentry ctx: real per-agent key (local:sentry_ctx), inheriting the
     // Atlas ctx for display (the runner falls back the same way).
     sentryCtx: getRouterState('local:sentry_ctx') || getRouterState('local:atlas_ctx'),
@@ -1947,9 +1945,6 @@ async function handleSettingsSave(
   }
   if (body.vulkanModel !== undefined) {
     setRouterState('vulkan:model', String(body.vulkanModel || ''));
-  }
-  if (body.taskmasterModel !== undefined) {
-    setRouterState('taskmaster:model', String(body.taskmasterModel || ''));
   }
   if (body.planModel !== undefined) {
     // Plan-stage model: 'vulkan' hands the whole plan-mode planning stage to
@@ -2144,9 +2139,6 @@ async function handleSettingsSave(
   if (body.vulkanCtx !== undefined) {
     setRouterState('local:vulkan_ctx', String(body.vulkanCtx || ''));
   }
-  if (body.taskmasterCtx !== undefined) {
-    setRouterState('local:taskmaster_ctx', String(body.taskmasterCtx || ''));
-  }
   if (body.sentryCtx !== undefined) {
     // Sentry ctx is its own wire (local:sentry_ctx).
     setRouterState('local:sentry_ctx', String(body.sentryCtx || ''));
@@ -2199,7 +2191,7 @@ async function handleSettingsSave(
     body.irisModel !== undefined || body.artemisModel !== undefined ||
     body.sentryModel !== undefined ||
     body.irisCtx !== undefined || body.artemisCtx !== undefined ||
-    body.vulkanCtx !== undefined || body.taskmasterModel !== undefined || body.taskmasterCtx !== undefined ||
+    body.vulkanCtx !== undefined ||
     body.atlasModel !== undefined || body.atlasCtx !== undefined ||
     body.sentryCtx !== undefined ||
     body.councilSkepticModel !== undefined ||
@@ -5759,128 +5751,18 @@ export function startStatusServer(d: StatusDeps): void {
       // done here: the task loop only runs when the owner says so in chat or
       // hits START (/api/task-loop). GET state; POST {enabled}|{toggle}.
       const taskModeNow = () => getRouterState('task:mode') === '1';
-      const taskPhaseNow = () => getRouterState('task:phase') || (taskModeNow() ? 'planning' : '');
-      const planModelNow = () => getRouterState('taskmaster:model') || getRouterState('vulkan:model') || 'taskmaster';
-      const planExecModelNow = () => 'atlas';
-      const enableTaskMode = () => {
-        setRouterState('task:mode', '1');
-        setRouterState('task:phase', 'briefing');
-        setRouterState('task:start_pending', '0');
-        setRouterState('task:last_plan_sig', '');
-        setRouterState('task:briefing_start', new Date().toISOString());
-        setRouterState('task:briefing', '');
-        setRouterState('task:project_id', '');
-        setRouterState('task:briefing_pending', '0');
-        setRouterState('task:proposed_project_id', '');
-        setRouterState('task:proposed_project_name', '');
-      };
-      const disableTaskMode = () => {
-        setRouterState('task:mode', '0');
-        setRouterState('task:phase', '');
-        setRouterState('task:start_pending', '0');
-        setRouterState('task:project_id', '');
-        setRouterState('task:briefing_pending', '0');
-        setRouterState('task:proposed_project_id', '');
-        setRouterState('task:proposed_project_name', '');
-        setRouterState('task:briefing', '');
-        setRouterState('task:briefing_start', '');
-      };
-      // Resolve the handoff target: explicit id, then existing project name/id,
-      // else the loaded/active project. NEVER creates a project.
-      const resolveHandoffTarget = (rawPid: string, rawName: string): { target?: ReturnType<typeof getActivePlan>; error?: string } => {
-        if (rawPid) {
-          const pid = resolveProjectId(rawPid) || rawPid;
-          const p = getProject(pid);
-          return p ? { target: p } : { error: `project not found: ${rawPid}` };
-        }
-        if (rawName) {
-          const byId = getProject(resolveProjectId(rawName) || rawName);
-          if (byId) return { target: byId };
-          const lc = rawName.toLowerCase();
-          const match = getProjectsByGroup(OWNER_JID).find((p) => String(p.name || '').trim().toLowerCase() === lc);
-          return match ? { target: match } : { error: `project not found: ${rawName}` };
-        }
-        const active = getActivePlan();
-        return active ? { target: active } : { error: 'no active project — load a plan first' };
-      };
-      // Briefing PROPOSAL: Atlas stores the proposed plan + target project in
-      // chat, WITHOUT starting Taskmaster. Taskmaster only starts from /plan
-      // after the owner explicitly confirms (host marks task:handoff_confirmed).
-      if ((pathname === '/api/task-mode/propose' || pathname === '/api/plan-mode/propose') && (req.method === 'POST' || req.method === 'PUT')) {
-        if (getRouterState('task:mode') !== '1') return error(res, 'task mode is not on', 400);
-        if (getRouterState('task:phase') !== 'briefing') return error(res, 'not in briefing phase', 400);
-        let briefing = '';
-        let rawPid = '';
-        let rawName = '';
-        try {
-          const body = parseJson(await parseBody(req)) as {
-            briefing?: string; project_id?: string; projectId?: string;
-            project_name?: string; projectName?: string; project?: string;
-          };
-          briefing = String(body?.briefing || '').trim();
-          rawPid = String(body?.project_id || body?.projectId || '').trim();
-          rawName = String(body?.project_name || body?.projectName || body?.project || '').trim();
-        } catch { /* no body */ }
-        if (!briefing) return error(res, 'briefing is required', 400);
-        const resolved = resolveHandoffTarget(rawPid, rawName);
-        if (!resolved.target) return error(res, resolved.error || 'project not found', 400);
-        setRouterState('task:briefing', briefing);
-        setRouterState('task:proposed_project_id', resolved.target.id);
-        setRouterState('task:proposed_project_name', resolved.target.name);
-        setRouterState('task:briefing_pending', '1');
-        return json(res, { ok: true, proposed: true, phase: 'briefing', briefingChars: briefing.length, projectId: resolved.target.id, projectName: resolved.target.name });
-      }
-      // Briefing -> planning: Atlas hands over BOTH the briefing and the target
-      // project. The target project is set here, BEFORE Taskmaster runs, so
-      // Taskmaster sees only that one project + the briefing — no guessing.
-      if ((pathname === '/api/task-mode/plan' || pathname === '/api/plan-mode/plan') && (req.method === 'POST' || req.method === 'PUT')) {
-        if (getRouterState('task:mode') !== '1') return error(res, 'task mode is not on', 400);
-        if (getRouterState('task:briefing_pending') !== '1') {
-          return error(res, 'no proposed briefing — Atlas must call /api/task-mode/propose first', 400);
-        }
-        let briefing = '';
-        let rawPid = '';
-        let rawName = '';
-        try {
-          const body = parseJson(await parseBody(req)) as {
-            briefing?: string; project_id?: string; projectId?: string;
-            project_name?: string; projectName?: string; project?: string;
-          };
-          briefing = String(body?.briefing || '').trim();
-          rawPid = String(body?.project_id || body?.projectId || '').trim();
-          rawName = String(body?.project_name || body?.projectName || body?.project || '').trim();
-        } catch { /* no body */ }
-        // Fall back to the stored proposal from /propose so the handoff uses
-        // exactly what the owner approved even if Atlas omits fields.
-        if (!briefing) briefing = (getRouterState('task:briefing') || '').trim();
-        if (!rawPid && !rawName) {
-          rawPid = (getRouterState('task:proposed_project_id') || '').trim();
-          rawName = (getRouterState('task:proposed_project_name') || '').trim();
-        }
-        const resolved = resolveHandoffTarget(rawPid, rawName);
-        if (!resolved.target) return error(res, resolved.error || 'project not found', 400);
-        const target = resolved.target;
-        setActivePlan(target.id);
-        setRouterState('task:project_id', target.id);
-        if (briefing) setRouterState('task:briefing', briefing);
-        setRouterState('task:phase', 'planning');
-        setRouterState('task:start_pending', '0');
-        setRouterState('task:last_plan_sig', '');
-        setRouterState('task:briefing_pending', '0');
-        setRouterState('task:proposed_project_id', '');
-        setRouterState('task:proposed_project_name', '');
-        return json(res, { ok: true, phase: 'planning', taskMode: true, projectId: target.id, projectName: target.name, briefingChars: briefing.length });
-      }
+      const planModelNow = () => 'vulkan';    // planning model (automated)
+      const planExecModelNow = () => 'atlas'; // execution model (automated)
       if ((pathname === '/api/task-mode' || pathname === '/api/plan-mode') && req.method === 'GET') {
-        return json(res, { ok: true, enabled: taskModeNow(), taskMode: taskModeNow(), phase: taskPhaseNow(), model: planModelNow(), execModel: planExecModelNow(), automated: true });
+        return json(res, { ok: true, enabled: taskModeNow(), taskMode: taskModeNow(), model: planModelNow(), execModel: planExecModelNow(), automated: true });
       }
       if ((pathname === '/api/task-mode' || pathname === '/api/plan-mode') && (req.method === 'POST' || req.method === 'PUT')) {
         const body = parseJson(await parseBody(req)) as { enabled?: boolean; toggle?: boolean };
         const cur = taskModeNow();
         const want = body.enabled !== undefined ? !!body.enabled : (body.toggle === true ? !cur : cur);
-        if (want !== cur) { if (want) enableTaskMode(); else disableTaskMode(); }
+        if (want !== cur) setRouterState('task:mode', want ? '1' : '0');
         const enabled = taskModeNow();
-        return json(res, { ok: true, enabled, planMode: enabled, taskMode: enabled, phase: taskPhaseNow(), model: planModelNow(), execModel: planExecModelNow(), automated: true });
+        return json(res, { ok: true, enabled, planMode: enabled, taskMode: enabled, model: planModelNow(), execModel: planExecModelNow(), automated: true });
       }
       // Dashboard / chat pill compatibility: POST /api/chat/plan {planMode} uses
       // the same task-mode toggle.
@@ -5888,9 +5770,9 @@ export function startStatusServer(d: StatusDeps): void {
         const body = parseJson(await parseBody(req)) as { planMode?: boolean };
         const cur = taskModeNow();
         const want = body.planMode !== undefined ? !!body.planMode : !cur;
-        if (want !== cur) { if (want) enableTaskMode(); else disableTaskMode(); }
+        if (want !== cur) setRouterState('task:mode', want ? '1' : '0');
         const enabled = taskModeNow();
-        return json(res, { ok: true, planMode: enabled, enabled, taskMode: enabled, phase: taskPhaseNow(), model: planModelNow(), execModel: planExecModelNow(), automated: true });
+        return json(res, { ok: true, planMode: enabled, enabled, taskMode: enabled, model: planModelNow(), execModel: planExecModelNow(), automated: true });
       }
       // Deep-research mode — parallel to plan mode (standalone door). GET state;
       // POST {enabled, query} or {query} starts a run; {enabled:false} clears a
@@ -5929,17 +5811,6 @@ export function startStatusServer(d: StatusDeps): void {
           projectId?: string | null; armedAt?: string | null;
           armAt?: string | null; inMinutes?: number; model?: string;
         };
-        // Task loop execution belongs ONLY after Taskmaster planning is done and
-        // confirmed (task:start_pending=1) or already executing. In briefing or
-        // while planning is still unpaid, the loop cannot be started/armed at all.
-        if (body.enabled !== false) {
-          const tmOn = getRouterState('task:mode') === '1';
-          const phase = getRouterState('task:phase') || '';
-          if (!tmOn) return error(res, 'task mode is off — enter task mode first', 403);
-          if (getRouterState('task:start_pending') !== '1' && phase !== 'executing') {
-            return error(res, 'task loop cannot start during briefing/planning — finish planning and confirm first', 403);
-          }
-        }
         if (body.projectId !== undefined) {
           const rawPid = typeof body.projectId === 'string' ? body.projectId.trim() : '';
           if (rawPid) {
@@ -5976,14 +5847,7 @@ export function startStatusServer(d: StatusDeps): void {
           loop_model: model,
           loop_armed_at: armed,
         });
-        if (!enabled) stopTaskLoop('disabled');
-        else {
-          if (getRouterState('task:mode') === '1') {
-            setRouterState('task:phase', 'executing');
-            setRouterState('task:start_pending', '0');
-          }
-          syncTaskLoopTask();
-        }
+        if (!enabled) stopTaskLoop('disabled'); else syncTaskLoopTask();
         return json(res, {
           ok: true, enabled, goal, intervalMinutes, projectId: active.id,
           armedAt: armed, model, lastInjectedAt: active.loop_armed_at || null,

@@ -1156,18 +1156,6 @@
       </div>
 
       <div class="setting-card">
-        <h3>Taskmaster — task-mode planner</h3>
-        <div class="hint">The seat for task mode (planning phase): authors and revises the goal + task list.</div>
-        <div class="setting-row"><label>Taskmaster</label>
-          <select class="select" id="sTaskmaster">${orchHtml}</select>
-        </div>
-        <div class="setting-row"><label>Taskmaster ctx</label>
-          <select class="select small" id="sTaskmasterCtx">${buildCtxOptions(d.taskmasterCtx)}</select>
-          <span class="dim mono" style="font-size:10px">common values; blank = model default</span>
-        </div>
-      </div>
-
-      <div class="setting-card">
         <h3>Vulkan — reinforcements</h3>
         <div class="hint">The step-up Atlas escalates to when a task needs more.</div>
         <div class="setting-row"><label>Vulkan</label>
@@ -1601,8 +1589,6 @@
     };
     setSelect('sArtemis', (d.artemisModel || '').replace(/^local:/, ''));
     setSelect('sVulkan', (d.vulkanModel || '').replace(/^local:/, ''));
-    setSelect('sTaskmaster', (d.taskmasterModel || '').replace(/^local:/, ''));
-    setSelect('sTaskmasterCtx', d.taskmasterCtx || '');
     setSelect('sToolcallModel', (d.ollamaChatModel || '').replace(/^local:/, ''));
     setSelect('sToolcallCtx', d.subagentCtx || '');
     setSelect('sDrivingForce', d.drivingForce || '');
@@ -1885,8 +1871,6 @@
       const body = {
         artemisModel: stripLocal($('sArtemis').value),
         vulkanModel: stripLocal($('sVulkan').value),
-        taskmasterModel: stripLocal($('sTaskmaster').value),
-        taskmasterCtx: $('sTaskmasterCtx').value,
         escalateVulkan: $('sEscalateVulkan') ? $('sEscalateVulkan').checked : false,
         // While escalation is on, atlas:model IS the Vulkan model (set by the
         // escalate flag). Sending the dropdown's stale value would overwrite it
