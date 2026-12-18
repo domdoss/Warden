@@ -381,7 +381,7 @@ WallpaperItem {
                                     var ph = String(statusPill.prog.phase || "");
                                     var lbl = root.shortText(String(statusPill.prog.label || "")
                                         .replace(/^[^A-Za-z0-9]+\s*/, ""), 46);
-                                    if (["iris", "mercury", "vulkan", "sentry", "artemis", "council"].indexOf(ph) >= 0)
+                                    if (["iris", "mercury", "vulkan", "sentry", "artemis", "council", "taskmaster"].indexOf(ph) >= 0)
                                         return ph + " · " + (lbl || "working");
                                     if (ph === "tool") return "atlas · " + (lbl || "running a tool");
                                     var u = root.lastUser || {};
