@@ -5929,17 +5929,6 @@ export function startStatusServer(d: StatusDeps): void {
           projectId?: string | null; armedAt?: string | null;
           armAt?: string | null; inMinutes?: number; model?: string;
         };
-        // Task loop execution belongs ONLY after Taskmaster planning is done and
-        // confirmed (task:start_pending=1) or already executing. In briefing or
-        // while planning is still unpaid, the loop cannot be started/armed at all.
-        if (body.enabled !== false) {
-          const tmOn = getRouterState('task:mode') === '1';
-          const phase = getRouterState('task:phase') || '';
-          if (!tmOn) return error(res, 'task mode is off — enter task mode first', 403);
-          if (getRouterState('task:start_pending') !== '1' && phase !== 'executing') {
-            return error(res, 'task loop cannot start during briefing/planning — finish planning and confirm first', 403);
-          }
-        }
         if (body.projectId !== undefined) {
           const rawPid = typeof body.projectId === 'string' ? body.projectId.trim() : '';
           if (rawPid) {
