@@ -3666,11 +3666,12 @@ async function processOwnerMessages(): Promise<void> {
   setRouterState('agent:processing', 'false');
   // Task mode: the seat flipped briefing -> planning during this turn (it
   // called POST /api/task-mode/plan). Run the ISOLATED Taskmaster planning
-  // worker: fresh context = the discussion transcript (owner/assistant turns
-  // since task mode was entered) + the current goal + task list.
+  // worker in the BACKGROUND — the seat's reply ("Planning is starting…")
+  // must go out now, not wait ~10 min for Taskmaster to finish. Its result
+  // returns to Atlas later via the hidden prompt.
   if (taskPhase === 'briefing' && getRouterState('task:mode') === '1'
       && getRouterState('task:phase') === 'planning') {
-    await runTaskmasterPlanning();
+    void runTaskmasterPlanning();
   }
 
   if (output.userStopped) {
