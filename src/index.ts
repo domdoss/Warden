@@ -3278,6 +3278,7 @@ async function updateMercurySummary(): Promise<void> {
 async function runTaskmasterPlanning(): Promise<void> {
   let workerSummary = '';
   let beforePlanSnap = '';
+  let targetIdFinal = '';
   try {
     const since = getRouterState('task:briefing_start') || '';
     const rows = getChatHistory(OWNER_JID, 200).filter((m) => {
@@ -3294,15 +3295,33 @@ async function runTaskmasterPlanning(): Promise<void> {
       .map((m) => `${Number(m.is_bot_message) ? 'Atlas' : 'Owner'}: ${String(m.content || '').trim()}`)
       .join('\n\n');
 
-    const active = getActivePlan();
-    const goal = (active?.loop_prompt || active?.description || '').trim();
-    const tasks = active ? getWorkTasks().filter((t) => t.project_id === active.id) : [];
+    const targetId = (getRouterState('task:project_id') || '').trim();
+    const active = targetId ? getProject(targetId) : getActivePlan();
+    if (!active) {
+      logger.warn({ targetId }, 'task mode: target project is not set — Taskmaster not run');
+      setRouterState('task:phase', 'briefing');
+      setRouterState('task:start_pending', '0');
+      try {
+        storeMessage({
+          id: `taskmaster-result-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          chat_jid: OWNER_JID,
+          sender: 'automation',
+          sender_name: 'Taskmaster',
+          content: `Taskmaster did not run: no target project was set in the handoff. Do NOT say a plan was authored. Tell the owner the briefing failed to name a real project and ask them to retry.`,
+          timestamp: new Date().toISOString(),
+          is_from_me: true,
+          is_bot_message: false,
+          idea: 'scheduled',
+        });
+      } catch { /* best effort */ }
+      return;
+    }
+    targetIdFinal = active.id;
+    const goal = (active.loop_prompt || active.description || '').trim();
+    const tasks = getWorkTasks().filter((t) => t.project_id === active.id);
     const taskLines = tasks
       .sort((a, b) => (Number(a.position) || 0) - (Number(b.position) || 0))
       .map((t) => `- [${t.id}] (${t.status}) ${t.title}${t.test_command ? ` | test: ${t.test_command}` : ''}`)
-      .join('\n');
-    const projectLines = getProjectsByGroup(OWNER_JID)
-      .map((p) => `- [${p.id}]${p.active ? ' (ACTIVE)' : ''} ${p.name}`)
       .join('\n');
 
     const briefing = (getRouterState('task:briefing') || '').trim();
@@ -3310,25 +3329,26 @@ async function runTaskmasterPlanning(): Promise<void> {
       briefing ? '# Briefing from Atlas (the agreed plan)' : '# Briefing (owner ↔ Atlas)',
       briefing || transcript || '(no briefing captured)',
       '',
-      '# Active project (only target it if the briefing says so)',
-      active ? `ID: ${active.id}\nName: ${active.name}\nGoal (loop_prompt): ${goal}` : '(no active project)',
+      '# Target project (set by Atlas — the ONLY project you may change)',
+      `ID: ${active.id}\nName: ${active.name}\nGoal (loop_prompt): ${goal}`,
       '',
-      '# All projects',
-      projectLines || '(none)',
-      '',
-      `# Active project tasks (${tasks.length})`,
+      `# Current tasks in this project (${tasks.length})`,
       taskLines || '(none)',
       '',
-      'Apply the briefing: create a new project when the briefing targets one that does not exist (or asks for new work), set the loop goal, and create/update every agreed task. Report what changed.',
+      'Apply the briefing to THIS project only: update its loop goal and create/update every agreed task in it. Report what changed.',
     ].join('\n');
 
-    beforePlanSnap = (() => {
+    const snapTarget = (): string => {
       try {
-        const ps = getProjectsByGroup(OWNER_JID).map((p) => `${p.id}:${p.active ? 1 : 0}:${p.name}:${p.loop_prompt || ''}:${p.description || ''}`).sort().join('||');
-        const ts = getWorkTasks().map((t) => `${t.id}:${t.project_id}:${t.status}:${t.title}:${t.definition_of_done || ''}:${Number(t.position) || 0}`).sort().join('||');
+        const pr = getProject(active.id);
+        const ps = pr ? `${pr.id}:${pr.name}:${pr.loop_prompt || ''}:${pr.description || ''}` : '';
+        const ts = getWorkTasks().filter((t) => t.project_id === active.id)
+          .map((t) => `${t.id}:${t.status}:${t.title}:${t.definition_of_done || ''}:${Number(t.position) || 0}:${t.description || ''}`)
+          .sort().join('||');
         return ps + '###' + ts;
       } catch { return ''; }
-    })();
+    };
+    beforePlanSnap = snapTarget();
     const model = (getRouterState('taskmaster:model') || '').replace(/^local:/, '').trim();
     logger.info({ model, briefingChars: briefing.length, transcriptChars: transcript.length, tasks: tasks.length }, 'task mode: running isolated Taskmaster planning');
     const r = await runSubAgentSync({
@@ -3350,18 +3370,19 @@ async function runTaskmasterPlanning(): Promise<void> {
   }
 
   // CHANGE CHECK: never claim "Plan authored" unless Taskmaster actually
-  // changed a project/task row. (A briefing pointing at a missing project once
-  // made Taskmaster write nothing while Atlas reported success.)
+  // changed the SET target project or its tasks.
   let planChanged = false;
   try {
-    const ps = getProjectsByGroup(OWNER_JID).map((p) => `${p.id}:${p.active ? 1 : 0}:${p.name}:${p.loop_prompt || ''}:${p.description || ''}`).sort().join('||');
-    const ts = getWorkTasks().map((t) => `${t.id}:${t.project_id}:${t.status}:${t.title}:${t.definition_of_done || ''}:${Number(t.position) || 0}`).sort().join('||');
-    const afterPlanSnap = ps + '###' + ts;
-    planChanged = afterPlanSnap !== beforePlanSnap;
+    const pr = getProject(targetIdFinal);
+    const ps = pr ? `${pr.id}:${pr.name}:${pr.loop_prompt || ''}:${pr.description || ''}` : '';
+    const ts = getWorkTasks().filter((t) => t.project_id === targetIdFinal)
+      .map((t) => `${t.id}:${t.status}:${t.title}:${t.definition_of_done || ''}:${Number(t.position) || 0}:${t.description || ''}`)
+      .sort().join('||');
+    planChanged = (ps + '###' + ts) !== beforePlanSnap;
   } catch { /* best effort */ }
   if (planChanged) {
     try {
-      const active = getActivePlan();
+      const active = getProject(targetIdFinal);
       const goal = (active?.loop_prompt || active?.description || '').trim();
       const tasks = active ? getWorkTasks().filter((t) => t.project_id === active.id) : [];
       if (active && goal && tasks.length > 0) {
