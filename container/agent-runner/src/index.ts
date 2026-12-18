@@ -3856,7 +3856,7 @@ async function runSubAgentInner(
                 messages,
                 tools: iterTools,
                 options: {
-                    num_predict: maxOutput('subagent'), temperature, num_ctx: resolvedCtx,
+                    num_predict: noToolAgent ? Math.max(maxOutput('subagent'), 28672) : maxOutput('subagent'), temperature, num_ctx: resolvedCtx,
                     ...qwenSampling(model, subThink), ...graniteSampling(model),
                     // Iris (the granite-3B toolcall model) runs on CPU on purpose.
                     // It only emits short JSON tool calls, so CPU is fast enough,
