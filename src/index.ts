@@ -3273,6 +3273,7 @@ async function updateMercurySummary(): Promise<void> {
  * back to Atlas + ask whether to start.
  */
 async function runTaskmasterPlanning(): Promise<void> {
+  let workerSummary = '';
   try {
     const since = getRouterState('task:discuss_start') || '';
     const rows = getChatHistory(OWNER_JID, 200).filter((m) => {
@@ -3325,6 +3326,7 @@ async function runTaskmasterPlanning(): Promise<void> {
       timeoutMs: 20 * 60 * 1000,
       callbacks: buildAgentCallbacks(),
     } as any);
+    workerSummary = String(r.content || '').trim().slice(0, 1200);
     logger.info({ exitCode: r.exitCode }, 'task mode: Taskmaster planning finished');
   } catch (err) {
     logger.warn({ err }, 'task mode: Taskmaster planning failed');
@@ -3341,7 +3343,20 @@ async function runTaskmasterPlanning(): Promise<void> {
   } catch { /* best effort */ }
   setRouterState('task:phase', 'discuss');
   setRouterState('task:start_pending', '1');
-  try { await deliverReply('Plan authored. Want me to start it? (yes / hit START)'); } catch { /* best effort */ }
+  // Hand the result back to Atlas (the seat) — Atlas tells the owner.
+  try {
+    storeMessage({
+      id: `taskmaster-result-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      chat_jid: OWNER_JID,
+      sender: 'automation',
+      sender_name: 'Taskmaster',
+      content: `Taskmaster finished the plan update.${workerSummary ? ` Summary: ${workerSummary}` : ''} Report to the owner what changed and ask whether to start it (yes / hit START).`,
+      timestamp: new Date().toISOString(),
+      is_from_me: true,
+      is_bot_message: false,
+      idea: 'scheduled',
+    });
+  } catch { /* best effort */ }
 }
 
 async function processOwnerMessages(): Promise<void> {
@@ -5038,6 +5053,21 @@ async function main(): Promise<void> {
     notify: (text, senderName) => {
       try {
         const clean = String(text || '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '');
+        if (clean.startsWith('DEEP RESEARCH ✓')) {
+          // Final result goes back to Atlas (the seat) — Atlas reports it.
+          storeMessage({
+            id: `research-done-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+            chat_jid: OWNER_JID,
+            sender: 'automation',
+            sender_name: 'Research',
+            content: `${clean} Report the result to the owner (path/summary).`,
+            timestamp: new Date().toISOString(),
+            is_from_me: true,
+            is_bot_message: false,
+            idea: 'scheduled',
+          });
+          return;
+        }
         storeMessage({
           id: `research-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
           chat_jid: OWNER_JID,
