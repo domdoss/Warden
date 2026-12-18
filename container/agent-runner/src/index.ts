@@ -5051,6 +5051,17 @@ const marmRecallSection = marmEnabled
         // Background rule rides at the END of every user turn — an instruction,
         // not a check: how to start work that outlasts the turn.
         const BG_RULE = '\n\n[bg-rule: work that outlasts this turn — minutes of browsing, a multi-step build, any batch — call atlas_background({task:"<what the user wants done>"}) FIRST, then reply with the job id it returns. That call is how background work starts.]';
+        // Earlier turns keep the task-mode prompt block they were sent with
+        // (<task_mode_discuss> from the discussion phase, etc). When the phase
+        // flips, the stale block in history kept the model answering for the
+        // OLD phase ("it's in the discussion phase right now…" during
+        // planning). Strip every past task-mode block so only this turn's is
+        // in context.
+        for (const m of messages as any[]) {
+            if (m && m.role === 'user' && typeof m.content === 'string' && m.content.includes('<task_mode')) {
+                m.content = m.content.replace(/<task_mode[^>]*>[\s\S]*?<\/task_mode[^>]*>\s*/g, '');
+            }
+        }
         const turnPrompt = TASK_MODE
             ? buildTaskModePrompt() + '\n\n' + cleanedPrompt.trim()
             : (TASK_PHASE === 'discuss'
