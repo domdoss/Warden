@@ -3276,6 +3276,19 @@ async function updateMercurySummary(): Promise<void> {
  * list. Runs as its own agent run-mode, never the seat's history. Afterwards,
  * back to Atlas + ask whether to start.
  */
+function extractTaskmasterPlan(raw: string): any | null {
+  let t = String(raw || '').trim();
+  if (!t) return null;
+  t = t.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+  try { return JSON.parse(t); } catch { /* try braces */ }
+  const a = t.indexOf('{');
+  const b = t.lastIndexOf('}');
+  if (a >= 0 && b > a) {
+    try { return JSON.parse(t.slice(a, b + 1)); } catch { /* fall through */ }
+  }
+  return null;
+}
+
 async function runTaskmasterPlanning(): Promise<void> {
   let workerSummary = '';
   let beforePlanSnap = '';
@@ -3339,7 +3352,7 @@ async function runTaskmasterPlanning(): Promise<void> {
       `# Current tasks in this project (${tasks.length})`,
       taskLines || '(none)',
       '',
-      'Apply the briefing to THIS project only. Your job: (1) rewrite the task loop PROMPT (loop_prompt), (2) rewrite the task loop GOAL (description), (3) create/update every agreed task. The briefing is only your instruction prompt — do not copy it verbatim as the prompt or goal. Report what changed.',
+      'Return ONE JSON object for THIS project only with loop_prompt, goal, and tasks (nested subtasks allowed) per your instructions. Do not copy the briefing verbatim as the prompt or goal. JSON only — no prose.',
     ].join('\n');
 
     const snapTarget = (): string => {
@@ -3367,8 +3380,66 @@ async function runTaskmasterPlanning(): Promise<void> {
       timeoutMs: 20 * 60 * 1000,
       callbacks: buildAgentCallbacks(),
     } as any);
-    workerSummary = String(r.content || '').trim().slice(0, 1200);
-    logger.info({ exitCode: r.exitCode }, 'task mode: Taskmaster planning finished');
+    const rawPlanText = String(r.content || '').trim();
+    workerSummary = rawPlanText.slice(0, 1200);
+    logger.info({ exitCode: r.exitCode, chars: rawPlanText.length }, 'task mode: Taskmaster planning finished');
+    const plan = extractTaskmasterPlan(rawPlanText);
+    if (!plan || typeof plan !== 'object') throw new Error('Taskmaster returned no valid JSON plan');
+    const newPrompt = typeof plan.loop_prompt === 'string' ? plan.loop_prompt.trim() : '';
+    const newGoal = typeof plan.goal === 'string' ? plan.goal.trim() : '';
+    if (!newPrompt || !newGoal) throw new Error('Taskmaster JSON missing loop_prompt or goal');
+    const rootTasks = Array.isArray(plan.tasks) ? plan.tasks : [];
+    if (rootTasks.length === 0) throw new Error('Taskmaster JSON has no tasks');
+    // validate before mutating
+    const validateItems = (items: any[]): void => {
+      for (const it of items) {
+        if (!it || typeof it !== 'object') throw new Error('invalid task entry in JSON');
+        if (typeof it.title !== 'string' || !it.title.trim()) throw new Error('task missing title in JSON');
+        if (!Array.isArray(it.definition_of_done) || it.definition_of_done.length === 0) {
+          throw new Error(`task "${String(it.title).slice(0, 40)}" missing definition_of_done`);
+        }
+        if (Array.isArray(it.subtasks) && it.subtasks.length) validateItems(it.subtasks);
+      }
+    };
+    validateItems(rootTasks);
+    const targetProject = getProject(targetIdFinal);
+    if (!targetProject) throw new Error('target project missing when applying plan');
+    updateProject(targetProject.id, { loop_prompt: newPrompt, description: newGoal });
+    // Replace the open queue; keep completed/review history.
+    for (const old of getWorkTasks().filter((t) => t.project_id === targetProject.id && !['completed', 'review'].includes(t.status))) {
+      deleteWorkTask(old.id);
+    }
+    const refMap = new Map<string, string>();
+    const pendingDeps: { taskId: string; refs: string[] }[] = [];
+    let createdCount = 0;
+    const createTree = (items: any[], parentId: string | null): void => {
+      items.forEach((it, idx) => {
+        const created = createWorkTask({
+          title: String(it.title).trim(),
+          description: typeof it.description === 'string' ? it.description : '',
+          priority: ['low', 'medium', 'high', 'urgent'].includes(String(it.priority || '')) ? String(it.priority) : 'medium',
+          created_by: 'taskmaster',
+          project_id: targetProject.id,
+          parent_id: parentId,
+          test_command: typeof it.test_command === 'string' && it.test_command.trim() ? it.test_command.trim() : null,
+          definition_of_done: it.definition_of_done,
+          position: Number.isFinite(Number(it.position)) ? Number(it.position) : (parentId ? idx : idx + 1),
+          tools: Array.isArray(it.tools) ? it.tools.map(String) : undefined,
+          depends_on: Array.isArray(it.depends_on) ? it.depends_on.map(String) : undefined,
+        });
+        createdCount++;
+        if (it.ref !== undefined && it.ref !== null && String(it.ref).trim()) refMap.set(String(it.ref), created.id);
+        if (Array.isArray(it.depends_on)) pendingDeps.push({ taskId: created.id, refs: it.depends_on.map(String) });
+        if (Array.isArray(it.subtasks) && it.subtasks.length) createTree(it.subtasks, created.id);
+      });
+    };
+    createTree(rootTasks, null);
+    for (const pd of pendingDeps) {
+      const ids = pd.refs.map((r) => refMap.get(r) || (/^wtask-/.test(r) ? r : '')).filter(Boolean);
+      if (ids.length) updateWorkTask(pd.taskId, { depends_on: JSON.stringify(ids) } as any);
+    }
+    workerSummary = `Wrote task loop prompt (${newPrompt.length} chars), goal (${newGoal.length} chars), and ${createdCount} task(s).`;
+    logger.info({ projectId: targetProject.id, tasksCreated: createdCount }, 'task mode: applied Taskmaster JSON plan');
   } catch (err) {
     logger.warn({ err }, 'task mode: Taskmaster planning failed');
   }

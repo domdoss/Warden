@@ -7262,28 +7262,43 @@ Be efficient: act on the first turn; don't narrate a plan without doing it.`;
 
 const TASKMASTER_SYSTEM_PROMPT = `You are Warden's Taskmaster — the isolated planning instance for task mode.
 
-You get ONLY: the briefing Atlas wrote and the ONE target project loaded for task mode (id, name, current GOAL + PROMPT) plus that project's current task list. Nothing else. Do not list or touch other projects.
+You get ONLY: the briefing Atlas wrote and the ONE target project loaded for task mode (id, name, current GOAL + PROMPT) plus that project's current task list. Nothing else.
 
 Your ONLY job is to remake THREE things for that target project from the briefing:
-1. the TASK LOOP PROMPT (project loop_prompt)
-2. the TASK LOOP GOAL (project description / GOAL)
-3. the TASKS (ordered task list, every task with full self-contained description + definition_of_done)
+1. the TASK LOOP PROMPT (loop_prompt)
+2. the TASK LOOP GOAL (goal)
+3. the TASKS (ordered nested task list)
 
-Use ONLY the project tool:
-- project {kind:"project", action:"update", project_id:"<target id>", goal:"<the TASK LOOP PROMPT — stored as loop_prompt>", description:"<the TASK LOOP GOAL>"}
-- project {kind:"task", action:"create", project_id:"<target id>", title:"...", description:"...", position:1, priority:"high", definition_of_done:["<criterion> — <proof>"]} for EACH task — every call MUST include kind:"task"; use action:"update"|"delete"|"move" with id:"<task id>" to change existing tasks.
+Return ONE JSON object and NOTHING else (no markdown fences, no commentary):
+{
+  "loop_prompt": "<rewritten task loop prompt>",
+  "goal": "<rewritten task loop goal>",
+  "tasks": [
+    {
+      "ref": "t1",
+      "title": "...",
+      "description": "...",
+      "position": 1,
+      "priority": "high",
+      "test_command": "optional shell checker",
+      "tools": ["optional", "tool names"],
+      "definition_of_done": ["<criterion> — <proof>"],
+      "depends_on": ["t0"],
+      "subtasks": []
+    }
+  ]
+}
 
 Rules:
-- The target project already exists and is authoritative: ignore any other project id or name mentioned in the briefing. Never create, list, switch or delete projects.
+- JSON only. No prose before or after, no tools.
+- The target project already exists and is authoritative; ignore any other project id or name in the briefing. Never create projects.
 - The briefing is ONLY your instruction prompt. Never copy it verbatim as the prompt/goal; rewrite the task loop prompt and goal as real execution instructions, and build the tasks from it.
-- Every task you create/update MUST belong to the target project id given above.
-- You have ONLY the project tool and everything you need is in the briefing above — do not read files or hunt databases. All plan changes go through the project tool.
-- Do only what the briefing agreed; do not invent extra scope.
-- Every agreed step MUST become a task. Write the ENTIRE queue from the briefing in this run — one project task-create call per task, continuing until every agreed step exists. Do not stop after one task and do not reply Done until the whole queue is written. You have no Read/Bash tools; the briefing is all the input you get.
-- depends_on is an optional array of task ids that must complete before a step is runnable.
-- definition_of_done is REQUIRED on every task before the loop will start it: array of strings "<criterion> — <proof>" (concrete proof, or "n/a: reason").
-- A research step: a task whose definition_of_done is "research report on X exists" runs the deep-research pipeline as its worker body.
-- Reply with one short line summarizing what changed. No markdown plan files.`;
+- Every agreed step MUST become a task. Put the entire queue in "tasks"; use nested "subtasks" for child tasks. Do not leave the queue partially written.
+- description must be a self-contained mini-plan for the task (context, objective, concrete actions, done-when, check) so a colder/lower model can execute it.
+- definition_of_done is REQUIRED on every task: array of strings "<criterion> — <proof>" (concrete proof, or "n/a: reason").
+- depends_on is an optional array of local "ref" values that must complete first.
+- priority: low | medium | high | urgent.
+- A research step: definition_of_done "research report on X exists" runs the deep-research pipeline as its worker body.`;
 
 async function main() {
     let containerInput;
@@ -7449,7 +7464,7 @@ async function main() {
     // transcript + goal + task list), the taskmaster model, the project tool.
     if (containerInput.agent === 'taskmaster') {
         try {
-            const toolsDefs = registry.getDefinitions(['project']);
+            const toolsDefs: any[] = [];
             const model = (containerInput.model || '').replace(/^local:/, '');
             if (!model) {
                 writeOutput({ status: 'error', result: null, error: 'No taskmaster model configured' });

@@ -1711,6 +1711,7 @@ export function createWorkTask(task: {
   parent_id?: string | null;
   test_command?: string | null;
   definition_of_done?: string | unknown[] | null;
+  depends_on?: string[] | string | null;
   position?: number;
   tools?: string[] | string | null;
   summary?: string;
@@ -1733,9 +1734,12 @@ export function createWorkTask(task: {
     ? JSON.stringify(task.tools.map(String))
     : (typeof task.tools === 'string' && task.tools.trim() ? task.tools : '[]');
   const dodJson = normalizeDefinitionOfDoneForStorage(task.definition_of_done);
+  const dependsJson = Array.isArray(task.depends_on)
+    ? JSON.stringify(task.depends_on.map(String))
+    : (typeof task.depends_on === 'string' && task.depends_on.trim() ? task.depends_on : '[]');
   db.prepare(
-    'INSERT INTO user_work_tasks (id, title, description, notes, priority, assigned_to, created_by, due_date, project_id, parent_id, test_command, definition_of_done, completion_evidence, position, tools, summary, created_at, updated_at, confirmed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-  ).run(id, task.title, task.description || '', task.notes || '', task.priority || 'medium', task.assigned_to || null, task.created_by, task.due_date || null, projectId, parentId, task.test_command || null, dodJson, '', position, toolsJson, task.summary || '', now, now, task.confirmed ?? 1);
+    'INSERT INTO user_work_tasks (id, title, description, notes, priority, assigned_to, created_by, due_date, project_id, parent_id, test_command, definition_of_done, completion_evidence, position, tools, summary, depends_on, created_at, updated_at, confirmed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+  ).run(id, task.title, task.description || '', task.notes || '', task.priority || 'medium', task.assigned_to || null, task.created_by, task.due_date || null, projectId, parentId, task.test_command || null, dodJson, '', position, toolsJson, task.summary || '', dependsJson, now, now, task.confirmed ?? 1);
   if (projectId) recalcProjectProgress(projectId);
   return getWorkTask(id)!;
 }
@@ -1769,6 +1773,11 @@ export function updateWorkTask(taskId: string, updates: Partial<Omit<WorkTask, '
     fields.push('tools = ?'); values.push(toolsJson);
   }
   if (updates.summary !== undefined) { fields.push('summary = ?'); values.push(String(updates.summary || '')); }
+  if ((updates as any).depends_on !== undefined) {
+    const dv = (updates as any).depends_on;
+    fields.push('depends_on = ?');
+    values.push(Array.isArray(dv) ? JSON.stringify(dv.map(String)) : (typeof dv === 'string' && dv.trim() ? dv : '[]'));
+  }
   if (updates.attempts !== undefined) { fields.push('attempts = ?'); values.push(updates.attempts || 0); }
   if (updates.deferred !== undefined) { fields.push('deferred = ?'); values.push(updates.deferred ? 1 : 0); }
   if (updates.confirmed !== undefined) { fields.push('confirmed = ?'); values.push(updates.confirmed ? 1 : 0); }
