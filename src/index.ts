@@ -3665,14 +3665,12 @@ async function processOwnerMessages(): Promise<void> {
   agentProcessing = false;
   setRouterState('agent:processing', 'false');
   // Task mode: the seat flipped briefing -> planning during this turn (it
-  // called POST /api/task-mode/plan). Run the ISOLATED Taskmaster planning
-  // worker in the BACKGROUND — the seat's reply ("Planning is starting…")
-  // must go out now, not wait ~10 min for Taskmaster to finish. Its result
-  // returns to Atlas later via the hidden prompt.
-  if (taskPhase === 'briefing' && getRouterState('task:mode') === '1'
-      && getRouterState('task:phase') === 'planning') {
-    void runTaskmasterPlanning();
-  }
+  // called POST /api/task-mode/plan). The seat's reply goes out FIRST; THEN
+  // the isolated Taskmaster planning runs — blocking, because the system
+  // halts around Taskmaster so there is no OOM. Its result returns to Atlas
+  // afterwards via the hidden prompt.
+  const taskmasterPending = taskPhase === 'briefing' && getRouterState('task:mode') === '1'
+      && getRouterState('task:phase') === 'planning';
 
   if (output.userStopped) {
     if (!lastCancelWasUserStop) {
@@ -3729,6 +3727,7 @@ async function processOwnerMessages(): Promise<void> {
     if (turnError) {
       logger.warn({ error: turnError }, 'Agent turn errored — delivering the failure to the chat');
       await deliverReply(`No reply was generated — the turn failed with: ${turnError}`.slice(0, 300));
+      if (taskmasterPending) await runTaskmasterPlanning();
       return;
     }
     if (output.error) {
@@ -3737,10 +3736,12 @@ async function processOwnerMessages(): Promise<void> {
         'Agent returned no text + an error',
       );
     }
+    if (taskmasterPending) await runTaskmasterPlanning();
     return;
   }
 
   await deliverReply(text);
+  if (taskmasterPending) await runTaskmasterPlanning();
 
   // Mercury compaction runs on the 2s poll loop (maybeScheduleMercury in
   // startMessageLoop): after mercury:turns user turns, or after
