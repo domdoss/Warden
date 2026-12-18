@@ -4887,12 +4887,14 @@ async function main(): Promise<void> {
   });
 
   // Deep-research mode worker: own process + context per subtopic (agent
-  // 'research' run-mode), trimmed research tools, own chat sender.
+  // 'research' run-mode), trimmed research tools, own chat sender. Every pass
+  // runs on the seat's model (the resident one) — deep-research does no model
+  // selection of its own and never switches models.
   setDeepResearchDeps({
-    runWorker: (prompt, model, opts) => runSubAgentSync({
+    runWorker: (prompt, opts) => runSubAgentSync({
       agent: 'research',
       prompt,
-      model,
+      model: seatModelSettings().model,
       tools: opts?.tools && opts.tools.length ? opts.tools : undefined,
       sessionId: 'research',
       workspaceRoot: WORKSPACE_ROOT,
@@ -4902,6 +4904,27 @@ async function main(): Promise<void> {
       timeoutMs: 30 * 60 * 1000,
       callbacks: buildAgentCallbacks(),
     } as any).then((r) => ({ content: r.content, exitCode: r.exitCode })),
+    chat: async (system, user, opts) => {
+      const model = seatModelSettings().model || '';
+      if (!model) throw new Error('deep-research: no seat model configured');
+      const resp = await fetch(`${OLLAMA_URL}/api/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: AbortSignal.timeout(opts?.timeoutMs ?? 10 * 60 * 1000),
+        body: JSON.stringify({
+          model,
+          stream: false,
+          ...(opts?.format ? { format: opts.format } : {}),
+          messages: [
+            { role: 'system', content: system },
+            { role: 'user', content: user },
+          ],
+        }),
+      });
+      if (!resp.ok) throw new Error(`deep-research: model ${model} HTTP ${resp.status}`);
+      const data = (await resp.json()) as any;
+      return String(data?.message?.content || '');
+    },
     notify: (text, senderName) => {
       try {
         const clean = String(text || '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '');
