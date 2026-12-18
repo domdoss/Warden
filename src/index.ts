@@ -3266,27 +3266,28 @@ async function updateMercurySummary(): Promise<void> {
  * If any are present, build an AgentInput and call runAgent().
  */
 /**
- * Isolated Taskmaster planning: fresh context = the AGREED PLAN (the last
- * Atlas message in the discussion — the handoff the owner approved) + the
- * current goal + the current task list. Runs as its own agent run-mode, never
- * the seat's history. Afterwards, back to Atlas + ask whether to start.
+ * Isolated Taskmaster planning: fresh context = the DISCUSSION TRANSCRIPT
+ * (all owner/assistant turns since task mode was entered — the back-and-forth
+ * itself, no handoff message needed) + the current goal + the current task
+ * list. Runs as its own agent run-mode, never the seat's history. Afterwards,
+ * back to Atlas + ask whether to start.
  */
 async function runTaskmasterPlanning(): Promise<void> {
   try {
-    // The agreed plan = the last Atlas message (assistant turn) — the handoff
-    // the owner reviewed and confirmed. (Skip task-loop/automation notices.)
-    const rows = getChatHistory(OWNER_JID, 50);
-    let agreedPlan = '';
-    for (let i = rows.length - 1; i >= 0; i--) {
-      const m = rows[i];
-      if (!Number(m.is_bot_message)) continue;
-      const sender = String((m as any).sender_name || '').toLowerCase();
-      if (sender.includes('task-loop') || sender.includes('alarm') || sender.includes('automation')) continue;
+    const since = getRouterState('task:discuss_start') || '';
+    const rows = getChatHistory(OWNER_JID, 200).filter((m) => {
+      if (since && String(m.timestamp || '') < since) return false;
       const t = String(m.content || '').trim();
-      if (!t || /^TASK MODE\b/.test(t) || /^Task mode:/.test(t)) continue;
-      agreedPlan = t;
-      break;
-    }
+      if (!t) return false;
+      if (/^TASK MODE\b/.test(t)) return false;
+      if (/^Task mode:/.test(t)) return false;
+      const sender = String((m as any).sender_name || '').toLowerCase();
+      if (sender === 'task-loop' || sender.includes('alarm')) return false;
+      return true;
+    });
+    const transcript = rows
+      .map((m) => `${Number(m.is_bot_message) ? 'Atlas' : 'Owner'}: ${String(m.content || '').trim()}`)
+      .join('\n\n');
 
     const active = getActivePlan();
     const goal = (active?.loop_prompt || active?.description || '').trim();
@@ -3297,8 +3298,8 @@ async function runTaskmasterPlanning(): Promise<void> {
       .join('\n');
 
     const prompt = [
-      '# Agreed plan (owner + Atlas)',
-      agreedPlan || '(no agreed plan captured)',
+      '# Discussion (owner ↔ Atlas)',
+      transcript || '(no discussion captured)',
       '',
       '# Current project',
       active ? `Name: ${active.name}\nGoal (loop_prompt): ${goal}` : '(no active project)',
@@ -3306,11 +3307,11 @@ async function runTaskmasterPlanning(): Promise<void> {
       `# Current tasks (${tasks.length})`,
       taskLines || '(none)',
       '',
-      'Update the project goal and task list to reflect exactly the agreed plan above.',
+      'Update the project goal and task list to reflect exactly what was agreed in the discussion above.',
     ].join('\n');
 
     const model = (getRouterState('taskmaster:model') || '').replace(/^local:/, '').trim();
-    logger.info({ model, planChars: agreedPlan.length, tasks: tasks.length }, 'task mode: running isolated Taskmaster planning');
+    logger.info({ model, transcriptChars: transcript.length, tasks: tasks.length }, 'task mode: running isolated Taskmaster planning');
     const r = await runSubAgentSync({
       agent: 'taskmaster',
       prompt,
