@@ -7276,7 +7276,7 @@ Rules:
 - The target project already exists and is authoritative: ignore any other project id or name mentioned in the briefing. Never create, list, switch or delete projects.
 - The briefing is ONLY your instruction prompt. Never copy it verbatim as the prompt/goal; rewrite the task loop prompt and goal as real execution instructions, and build the tasks from it.
 - Every task you create/update MUST belong to the target project id given above.
-- Never use Bash to hunt for databases or edit files/DBs. All plan changes go through the project tool.
+- You have ONLY the project tool and everything you need is in the briefing above — do not read files or hunt databases. All plan changes go through the project tool.
 - Do only what the briefing agreed; do not invent extra scope.
 - Every agreed step MUST become a task. An empty plan (no tasks created/updated) is a failure.
 - depends_on is an optional array of task ids that must complete before a step is runnable.
@@ -7448,7 +7448,7 @@ async function main() {
     // transcript + goal + task list), the taskmaster model, the project tool.
     if (containerInput.agent === 'taskmaster') {
         try {
-            const toolsDefs = registry.getDefinitions(['project', 'Read', 'Bash']);
+            const toolsDefs = registry.getDefinitions(['project']);
             const model = (containerInput.model || '').replace(/^local:/, '');
             if (!model) {
                 writeOutput({ status: 'error', result: null, error: 'No taskmaster model configured' });
