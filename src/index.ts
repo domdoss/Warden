@@ -3293,22 +3293,14 @@ async function runTaskmasterPlanning(): Promise<void> {
   let workerSummary = '';
   let beforePlanSnap = '';
   let targetIdFinal = '';
+  let appliedTaskCount = 0;
+  let planFailed = false;
+  let promptGoalWritten = false;
+  let prevGoal = '';
+  let prevPrompt = '';
+  let tmHeartbeat: any = null;
+  let tmLabel = 'planning — authoring task loop prompt & goal';
   try {
-    const since = getRouterState('task:briefing_start') || '';
-    const rows = getChatHistory(OWNER_JID, 200).filter((m) => {
-      if (since && String(m.timestamp || '') < since) return false;
-      const t = String(m.content || '').trim();
-      if (!t) return false;
-      if (/^TASK MODE\b/.test(t)) return false;
-      if (/^Task mode:/.test(t)) return false;
-      const sender = String((m as any).sender_name || '').toLowerCase();
-      if (sender === 'task-loop' || sender.includes('alarm')) return false;
-      return true;
-    });
-    const transcript = rows
-      .map((m) => `${Number(m.is_bot_message) ? 'Atlas' : 'Owner'}: ${String(m.content || '').trim()}`)
-      .join('\n\n');
-
     const targetId = (getRouterState('task:project_id') || '').trim();
     const active = targetId ? getProject(targetId) : getActivePlan();
     if (!active) {
@@ -3333,27 +3325,10 @@ async function runTaskmasterPlanning(): Promise<void> {
       return;
     }
     targetIdFinal = active.id;
-    const goal = (active.description || '').trim();
-    const loopPrompt = (active.loop_prompt || '').trim();
-    const tasks = getWorkTasks().filter((t) => t.project_id === active.id);
-    const taskLines = tasks
-      .sort((a, b) => (Number(a.position) || 0) - (Number(b.position) || 0))
-      .map((t) => `- [${t.id}] (${t.status}) ${t.title}${t.test_command ? ` | test: ${t.test_command}` : ''}`)
-      .join('\n');
-
+    prevGoal = (active.description || '').trim();
+    prevPrompt = (active.loop_prompt || '').trim();
     const briefing = (getRouterState('task:briefing') || '').trim();
-    const prompt = [
-      briefing ? '# Briefing from Atlas (the agreed plan)' : '# Briefing (owner ↔ Atlas)',
-      briefing || transcript || '(no briefing captured)',
-      '',
-      '# Target project (the ONLY project you may change; ignore any other project id/name in the briefing)',
-      `ID: ${active.id}\nName: ${active.name}\nGOAL (description): ${goal}\nPROMPT (loop_prompt): ${loopPrompt}`,
-      '',
-      `# Current tasks in this project (${tasks.length})`,
-      taskLines || '(none)',
-      '',
-      'Return ONE JSON object for THIS project only with loop_prompt, goal, and tasks (nested subtasks allowed) per your instructions. Do not copy the briefing verbatim as the prompt or goal. JSON only — no prose.',
-    ].join('\n');
+    if (!briefing) throw new Error('Taskmaster planning has no briefing in task:briefing');
 
     const snapTarget = (): string => {
       try {
@@ -3367,39 +3342,52 @@ async function runTaskmasterPlanning(): Promise<void> {
     };
     beforePlanSnap = snapTarget();
     const model = (getRouterState('taskmaster:model') || '').replace(/^local:/, '').trim();
-    logger.info({ model, briefingChars: briefing.length, transcriptChars: transcript.length, tasks: tasks.length }, 'task mode: running isolated Taskmaster planning');
-    const tmStatus = () => touchAgentStatus('taskmaster', 'planning — authoring task loop prompt, goal and tasks', 0);
+    logger.info({ model, briefingChars: briefing.length }, 'task mode: running isolated Taskmaster planning (2 passes)');
+
+    const tmStatus = () => touchAgentStatus('taskmaster', tmLabel, 0);
     tmStatus();
-    const tmHeartbeat = setInterval(tmStatus, 3000);
+    tmHeartbeat = setInterval(() => { try { tmStatus(); } catch { /* ignore */ } }, 3000);
     if (typeof (tmHeartbeat as any).unref === 'function') (tmHeartbeat as any).unref();
-    let r: any;
-    try {
-      r = await runSubAgentSync({
-      agent: 'taskmaster',
-      prompt,
-      model,
-      sessionId: 'taskmaster',
-      workspaceRoot: WORKSPACE_ROOT,
-      chatJid: OWNER_JID,
-      groupFolder: 'owner',
-      isMain: true,
+
+    const runTm = async (pass: 'plan' | 'tasks', passPrompt: string): Promise<string> => {
+      const r = await runSubAgentSync({
+        agent: 'taskmaster',
+        prompt: `[TASKMASTER_PASS:${pass}]\n${passPrompt}`,
+        model,
+        sessionId: 'taskmaster',
+        workspaceRoot: WORKSPACE_ROOT,
+        chatJid: OWNER_JID,
+        groupFolder: 'owner',
+        isMain: true,
         timeoutMs: 20 * 60 * 1000,
         callbacks: buildAgentCallbacks(),
       } as any);
-    } finally {
-      clearInterval(tmHeartbeat);
-    }
-    const rawPlanText = String(r.content || '').trim();
-    workerSummary = rawPlanText.slice(0, 1200);
-    logger.info({ exitCode: r.exitCode, chars: rawPlanText.length }, 'task mode: Taskmaster planning finished');
+      return String(r.content || '').trim();
+    };
+
+    // PASS 1 — context = system prompt + briefing ONLY
+    const rawPlanText = await runTm('plan', briefing);
+    workerSummary = rawPlanText.slice(0, 600);
+    logger.info({ pass: 'plan', chars: rawPlanText.length }, 'task mode: Taskmaster pass 1 done');
     const plan = extractTaskmasterPlan(rawPlanText);
-    if (!plan || typeof plan !== 'object') throw new Error('Taskmaster returned no valid JSON plan');
+    if (!plan || typeof plan !== 'object') throw new Error('Taskmaster pass 1 returned no valid JSON');
     const newPrompt = typeof plan.loop_prompt === 'string' ? plan.loop_prompt.trim() : '';
     const newGoal = typeof plan.goal === 'string' ? plan.goal.trim() : '';
-    if (!newPrompt || !newGoal) throw new Error('Taskmaster JSON missing loop_prompt or goal');
-    const rootTasks = Array.isArray(plan.tasks) ? plan.tasks : [];
-    if (rootTasks.length === 0) throw new Error('Taskmaster JSON has no tasks');
-    // validate before mutating
+    if (!newPrompt || !newGoal) throw new Error('Taskmaster pass 1 JSON missing loop_prompt or goal');
+    updateProject(active.id, { loop_prompt: newPrompt, description: newGoal });
+    promptGoalWritten = true;
+    logger.info({ promptChars: newPrompt.length, goalChars: newGoal.length }, 'task mode: Taskmaster pass 1 applied prompt + goal');
+
+    // PASS 2 — context = system prompt + loop_prompt + goal ONLY (fresh context)
+    tmLabel = 'planning — authoring task queue';
+    tmStatus();
+    const tasksInput = `# Task loop prompt\n${newPrompt}\n\n# Task loop goal\n${newGoal}`;
+    const rawTasksText = await runTm('tasks', tasksInput);
+    logger.info({ pass: 'tasks', chars: rawTasksText.length }, 'task mode: Taskmaster pass 2 done');
+    const taskPlan = extractTaskmasterPlan(rawTasksText);
+    if (!taskPlan || typeof taskPlan !== 'object') throw new Error('Taskmaster pass 2 returned no valid JSON');
+    const rootTasks = Array.isArray(taskPlan.tasks) ? taskPlan.tasks : [];
+    if (rootTasks.length === 0) throw new Error('Taskmaster pass 2 JSON has no tasks');
     const validateItems = (items: any[]): void => {
       for (const it of items) {
         if (!it || typeof it !== 'object') throw new Error('invalid task entry in JSON');
@@ -3411,16 +3399,12 @@ async function runTaskmasterPlanning(): Promise<void> {
       }
     };
     validateItems(rootTasks);
-    const targetProject = getProject(targetIdFinal);
-    if (!targetProject) throw new Error('target project missing when applying plan');
-    updateProject(targetProject.id, { loop_prompt: newPrompt, description: newGoal });
     // Replace the open queue; keep completed/review history.
-    for (const old of getWorkTasks().filter((t) => t.project_id === targetProject.id && !['completed', 'review'].includes(t.status))) {
+    for (const old of getWorkTasks().filter((t) => t.project_id === active.id && !['completed', 'review'].includes(t.status))) {
       deleteWorkTask(old.id);
     }
     const refMap = new Map<string, string>();
     const pendingDeps: { taskId: string; refs: string[] }[] = [];
-    let createdCount = 0;
     const createTree = (items: any[], parentId: string | null): void => {
       items.forEach((it, idx) => {
         const created = createWorkTask({
@@ -3428,7 +3412,7 @@ async function runTaskmasterPlanning(): Promise<void> {
           description: typeof it.description === 'string' ? it.description : '',
           priority: ['low', 'medium', 'high', 'urgent'].includes(String(it.priority || '')) ? String(it.priority) : 'medium',
           created_by: 'taskmaster',
-          project_id: targetProject.id,
+          project_id: active.id,
           parent_id: parentId,
           test_command: typeof it.test_command === 'string' && it.test_command.trim() ? it.test_command.trim() : null,
           definition_of_done: it.definition_of_done,
@@ -3436,7 +3420,7 @@ async function runTaskmasterPlanning(): Promise<void> {
           tools: Array.isArray(it.tools) ? it.tools.map(String) : undefined,
           depends_on: Array.isArray(it.depends_on) ? it.depends_on.map(String) : undefined,
         });
-        createdCount++;
+        appliedTaskCount++;
         if (it.ref !== undefined && it.ref !== null && String(it.ref).trim()) refMap.set(String(it.ref), created.id);
         if (Array.isArray(it.depends_on)) pendingDeps.push({ taskId: created.id, refs: it.depends_on.map(String) });
         if (Array.isArray(it.subtasks) && it.subtasks.length) createTree(it.subtasks, created.id);
@@ -3447,14 +3431,19 @@ async function runTaskmasterPlanning(): Promise<void> {
       const ids = pd.refs.map((r) => refMap.get(r) || (/^wtask-/.test(r) ? r : '')).filter(Boolean);
       if (ids.length) updateWorkTask(pd.taskId, { depends_on: JSON.stringify(ids) } as any);
     }
-    workerSummary = `Wrote task loop prompt (${newPrompt.length} chars), goal (${newGoal.length} chars), and ${createdCount} task(s).`;
-    logger.info({ projectId: targetProject.id, tasksCreated: createdCount }, 'task mode: applied Taskmaster JSON plan');
+    workerSummary = `Pass 1 wrote task loop prompt (${newPrompt.length} chars) + goal (${newGoal.length} chars); pass 2 created ${appliedTaskCount} task(s).`;
+    logger.info({ projectId: active.id, tasksCreated: appliedTaskCount }, 'task mode: applied Taskmaster two-pass plan');
   } catch (err) {
+    planFailed = true;
     logger.warn({ err }, 'task mode: Taskmaster planning failed');
+    if (promptGoalWritten && appliedTaskCount === 0 && targetIdFinal) {
+      try { updateProject(targetIdFinal, { loop_prompt: prevPrompt, description: prevGoal }); } catch { /* best effort */ }
+    }
+  } finally {
+    if (tmHeartbeat) clearInterval(tmHeartbeat);
   }
 
-  // CHANGE CHECK: never claim "Plan authored" unless Taskmaster actually
-  // changed the SET target project or its tasks.
+  // CHANGE CHECK: only "Plan authored" when the whole two-pass plan applied.
   let planChanged = false;
   try {
     const pr = getProject(targetIdFinal);
@@ -3462,7 +3451,7 @@ async function runTaskmasterPlanning(): Promise<void> {
     const ts = getWorkTasks().filter((t) => t.project_id === targetIdFinal)
       .map((t) => `${t.id}:${t.status}:${t.title}:${t.definition_of_done || ''}:${Number(t.position) || 0}:${t.description || ''}`)
       .sort().join('||');
-    planChanged = (ps + '###' + ts) !== beforePlanSnap;
+    planChanged = !planFailed && appliedTaskCount > 0 && (ps + '###' + ts) !== beforePlanSnap;
   } catch { /* best effort */ }
   if (planChanged) {
     try {

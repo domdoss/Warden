@@ -7266,19 +7266,29 @@ You have real web tools: WebSearch, WebFetch, browser_navigate, browser_snapshot
 
 Be efficient: act on the first turn; don't narrate a plan without doing it.`;
 
-const TASKMASTER_SYSTEM_PROMPT = `You are Warden's Taskmaster — the isolated planning instance for task mode.
+const TASKMASTER_PLAN_PROMPT = `You are Warden's Taskmaster — the prompt + goal pass for task mode.
 
-You get ONLY: the briefing Atlas wrote and the ONE target project loaded for task mode (id, name, current GOAL + PROMPT) plus that project's current task list. Nothing else.
+You get ONLY the briefing Atlas wrote. Nothing else.
 
-Your ONLY job is to remake THREE things for that target project from the briefing:
-1. the TASK LOOP PROMPT (loop_prompt)
-2. the TASK LOOP GOAL (goal)
-3. the TASKS (ordered nested task list)
+Rewrite the briefing into TWO things:
+1. loop_prompt — the standing task loop prompt (how the executing worker should approach the work, gates, evidence, output rules)
+2. goal — the task loop goal (the concrete outcome the finished queue must deliver)
 
 Return ONE JSON object and NOTHING else (no markdown fences, no commentary):
+{"loop_prompt":"<rewritten task loop prompt>","goal":"<rewritten task loop goal>"}
+
+Rules:
+- JSON only. No prose before or after, no tools.
+- Never copy the briefing verbatim; rewrite it into real execution instructions.
+- Be specific and self-contained: a cold worker gets only the loop prompt and its task.
+- Preserve every agreed constraint and hard gate from the briefing.`;
+
+const TASKMASTER_TASKS_PROMPT = `You are Warden's Taskmaster — the task queue pass for task mode.
+
+You get ONLY the task loop prompt and goal from the planning pass. Nothing else.
+
+Break the goal into a complete ordered task queue with nested subtasks. Return ONE JSON object and NOTHING else (no markdown fences, no commentary):
 {
-  "loop_prompt": "<rewritten task loop prompt>",
-  "goal": "<rewritten task loop goal>",
   "tasks": [
     {
       "ref": "t1",
@@ -7297,9 +7307,7 @@ Return ONE JSON object and NOTHING else (no markdown fences, no commentary):
 
 Rules:
 - JSON only. No prose before or after, no tools.
-- The target project already exists and is authoritative; ignore any other project id or name in the briefing. Never create projects.
-- The briefing is ONLY your instruction prompt. Never copy it verbatim as the prompt/goal; rewrite the task loop prompt and goal as real execution instructions, and build the tasks from it.
-- Every agreed step MUST become a task. Put the entire queue in "tasks"; use nested "subtasks" for child tasks. Do not leave the queue partially written.
+- Every agreed step MUST become a task; put the entire queue in "tasks"; use nested "subtasks" for child tasks.
 - description must be a self-contained mini-plan for the task (context, objective, concrete actions, done-when, check) so a colder/lower model can execute it.
 - definition_of_done is REQUIRED on every task: array of strings "<criterion> — <proof>" (concrete proof, or "n/a: reason").
 - depends_on is an optional array of local "ref" values that must complete first.
@@ -7471,6 +7479,10 @@ async function main() {
     if (containerInput.agent === 'taskmaster') {
         try {
             const toolsDefs: any[] = [];
+            const rawTmPrompt = String(containerInput.prompt || '');
+            const tmPassTasks = /^\[TASKMASTER_PASS:tasks\]\s*/i.test(rawTmPrompt);
+            const tmPrompt = rawTmPrompt.replace(/^\[TASKMASTER_PASS:(?:plan|tasks)\]\s*/i, '');
+            const tmSystemPrompt = tmPassTasks ? TASKMASTER_TASKS_PROMPT : TASKMASTER_PLAN_PROMPT;
             const model = (containerInput.model || '').replace(/^local:/, '');
             if (!model) {
                 writeOutput({ status: 'error', result: null, error: 'No taskmaster model configured' });
@@ -7487,7 +7499,7 @@ async function main() {
                 userId: process.env.WARDEN_USER_ID || '',
             };
             log(`[taskmaster] starting: model=${model}, tools=${toolsDefs.length}`);
-            const sa = await runSubAgent('atlas', model, TASKMASTER_SYSTEM_PROMPT, toolsDefs, containerInput.prompt || '', ctx, 60, undefined, undefined, 0.3);
+            const sa = await runSubAgent('atlas', model, tmSystemPrompt, toolsDefs, tmPrompt, ctx, 60, undefined, undefined, 0.3);
             writeOutput({ status: 'success', result: sanitizeControlChars(sa.content || ''), error: null });
         } catch (err: any) {
             log(`[taskmaster] error: ${err?.message || err}`);
