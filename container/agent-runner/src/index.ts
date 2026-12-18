@@ -7239,6 +7239,10 @@ You have real tools (shell, files, browser) and full access to the machine. Fini
    DONE_EVIDENCE: [{"criterion":"<checklist item>","evidence":"<concrete proof>"}]
    One entry per checklist item in order. Never invent evidence.
 
+# MEMORY (MARM)
+- Before guessing missing Warden facts/decisions, recall from MARM: call mcp__marm__marm_smart_recall (include_logs:true, search_all:true when needed).
+- After finishing, log durable facts/decisions you learned once with mcp__marm__marm_log_entry.
+
 # RULES
 - You are unattended. Never ask the user a question in prose and never stop to wait for permission. Do everything you can yourself.
 - NEVER edit eval scripts, tasks/tasks.json, test files, or acceptance criteria to make a test pass — that is cheating the task and violates the objective. Fix the deliverable itself; if the spec seems impossible, report that honestly as a question/blocker instead of changing the spec.
@@ -7409,6 +7413,32 @@ async function main() {
                 const allow = new Set(wanted.map((n) => n.toLowerCase()));
                 const filtered = tools.filter((t: any) => allow.has(String(t?.function?.name || '').toLowerCase()));
                 if (filtered.length > 0) tools = filtered;
+            }
+            // MARM memory injection: connect the marm MCP server, load it as a
+            // skill, and add recall/log tools so the worker can use shared
+            // memory instead of relying only on files.
+            try {
+                const { getOrCreateMcpClient } = await import('./mcp-client.js');
+                const marmClient = await getOrCreateMcpClient('marm');
+                const skills = await loadSkills({ mcpClients: [marmClient] });
+                const clients = new Map<string, any>();
+                clients.set(marmClient.config.name, marmClient);
+                const initiallyActive = new Set<string>(['core']);
+                for (const sk of skills) if (sk.source === 'mcp' && sk.name) initiallyActive.add(sk.name);
+                skillState = { skills, active: initiallyActive, clients };
+                const marmExtra = mcpToolDefsForServers(['marm']).filter((t: any) => {
+                    const n = String(t?.function?.name || '');
+                    return n === 'mcp__marm__marm_smart_recall' || n === 'mcp__marm__marm_log_entry';
+                });
+                if (marmExtra.length > 0) {
+                    const seen = new Set(tools.map((t: any) => t?.function?.name));
+                    tools = [...tools, ...marmExtra.filter((t: any) => !seen.has(t.function?.name))];
+                    log(`[task-loop] Merged ${marmExtra.length} MARM tool(s): ${marmExtra.map((t: any) => t.function?.name).join(', ')}`);
+                } else {
+                    log('[task-loop] MARM connected but returned no recall/log tool defs');
+                }
+            } catch (err: any) {
+                log(`[task-loop] MARM injection unavailable: ${err?.message ?? err}`);
             }
             const model = (containerInput.model || '').replace(/^local:/, '');
             if (!model) {
