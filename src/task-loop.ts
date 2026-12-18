@@ -1066,19 +1066,19 @@ export async function runTaskLoopStep(): Promise<void> {
         );
       }
     } else {
-      // Mercury binary validator — an independent model check of the evidence
-      // against the DoD. Unavailable => skip (the deterministic gate stays the
-      // source of truth). A confident fail sends the task back for a retry.
-      const mcheck = await mercuryValidate(chosen, evidenceItems, evidenceGate.json || '');
-      if (mcheck && !mcheck.pass) {
-        outcome = 'retry';
-        if (deps) {
+      // Mercury validator runs in the BACKGROUND: an independent Ollama check
+      // that flags evidence issues for the owner; it never blocks the loop or
+      // changes completion (the deterministic evidence gate + test command are
+      // the source of truth).
+      void mercuryValidate(chosen, evidenceItems, evidenceGate.json || '').then((mcheck) => {
+        if (mcheck && !mcheck.pass && deps) {
           deps.notify(
-            `TASK LOOP ↻ ${jobId} — [${chosen.id}] ${oneLine(chosen.title, 80)} — mercury validator: incomplete${mcheck.missing.length ? ` (missing: ${oneLine(mcheck.missing.join('; '), 200)})` : ''}`,
+            `TASK LOOP ⚠ ${jobId} — [${chosen.id}] ${oneLine(chosen.title, 80)} — mercury flagged for redo${mcheck.missing.length ? ` (missing: ${oneLine(mcheck.missing.join('; '), 200)})` : ''}`,
             'task-loop',
           );
         }
-      } else if (chosen.test_command) {
+      }).catch(() => { /* optional */ });
+      if (chosen.test_command) {
         // Host test gate. A task with a test_command completes only if it passes
         // AND evidence covers every checklist item.
         state.phase = 'testing';
