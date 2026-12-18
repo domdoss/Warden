@@ -41,14 +41,6 @@ const AGENTS: AgentDef[] = [
         write: ['atlas:model'],
     },
     {
-        id: 'taskmaster',
-        label: 'TASKMASTER',
-        role: 'planner',
-        description: 'Task-mode planner. Authors and revises the goal + task list while task mode is on.',
-        read: ['taskmaster:model'],
-        write: ['taskmaster:model'],
-    },
-    {
         id: 'vulkan',
         label: 'VULKAN',
         role: 'builder',
