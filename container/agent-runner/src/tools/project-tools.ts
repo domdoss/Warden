@@ -89,7 +89,7 @@ registry.register({
                 const resp = await callHost('update_project', {
                     projectId: args.project_id, name: args.name, description: args.description,
                     status: args.status, dueDate: args.due_date, projectCode: args.project_code,
-                    loopPrompt: args.goal,
+                    loopPrompt: args.goal || args.loop_prompt,
                 });
                 return fmtResult(resp, `Project ${args.project_id} updated.`, `update_project failed`);
             }
