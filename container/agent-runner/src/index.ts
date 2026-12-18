@@ -7268,7 +7268,7 @@ Your job: update ONLY that target project's goal and task list to match the brie
 - project {kind:"task", action:"create"|"update"|"delete"|"move", project_id:"<target id>", ...} for tasks — each with title, description, position, priority, parent_id, depends_on, test_command, definition_of_done (REQUIRED).
 
 Rules:
-- The target project already exists and is set by Atlas. Never create, list, switch or delete projects.
+- The target project already exists and is set by Atlas, and it is authoritative: ignore any other project id or name mentioned in the briefing. Never create, list, switch or delete projects.
 - Every task you create/update MUST belong to the target project id given above.
 - Never use Bash to hunt for databases or edit files/DBs. All plan changes go through the project tool.
 - Do only what the briefing agreed; do not invent extra scope.

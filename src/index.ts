@@ -3329,7 +3329,7 @@ async function runTaskmasterPlanning(): Promise<void> {
       briefing ? '# Briefing from Atlas (the agreed plan)' : '# Briefing (owner ↔ Atlas)',
       briefing || transcript || '(no briefing captured)',
       '',
-      '# Target project (set by Atlas — the ONLY project you may change)',
+      '# Target project (set by Atlas — the ONLY project you may change; ignore any other project id/name in the briefing)',
       `ID: ${active.id}\nName: ${active.name}\nGoal (loop_prompt): ${goal}`,
       '',
       `# Current tasks in this project (${tasks.length})`,
