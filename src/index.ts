@@ -3321,10 +3321,19 @@ async function processOwnerMessages(): Promise<void> {
       try { handleDeepResearchChatCommand(humanText); } catch (err) {
         logger.warn({ err }, 'deep-research chat hook failed');
       }
-      // Task mode chat hook: "task mode on" / "enter task mode" (and off) —
-      // flips the planning phase (Vulkan) for the next/this turn.
-      try { handleTaskModeChatCommand(humanText); } catch (err) {
+      // Task mode chat hook: "task mode on" / "enter task mode" (and off).
+      // Entering task mode only starts the DISCUSSION phase (Atlas talks about
+      // what task to create/modify); the owner's next message moves it into
+      // planning (Taskmaster loads and authors). "off" ends it.
+      let taskModeCmd = false;
+      try { taskModeCmd = handleTaskModeChatCommand(humanText); } catch (err) {
         logger.warn({ err }, 'task mode chat hook failed');
+      }
+      if (!taskModeCmd && getRouterState('task:mode') === '1'
+          && (getRouterState('task:phase') || '') === 'discuss') {
+        setRouterState('task:phase', 'planning');
+        setRouterState('task:last_plan_sig', '');
+        logger.info('task mode: discuss -> planning (Taskmaster)');
       }
       // A bare confirmation ("yes"/"start") after the task-mode prompt starts
       // the loop exactly like the START button: no seat turn, no chat reply.
