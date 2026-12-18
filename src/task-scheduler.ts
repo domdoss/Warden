@@ -7,14 +7,19 @@ import {
   getAllTasks,
   getDueTasks,
   getTaskById,
+  getWorkTask,
   getWorkTasks,
   hasTaskRunSince,
   listCalendarEvents,
   logTaskRun,
   pruneTaskRunLogs,
+  setActivePlan,
   storeMessage,
+  updateProject,
   updateTaskAfterRun,
+  updateWorkTask,
 } from './db.js';
+import { syncTaskLoopTask } from './task-loop.js';
 import { resolveGroupFolderPath, type RegisteredGroup } from './group-folder.js';
 import { isChatLocked } from './chat-lock.js';
 import { logger } from './logger.js';
@@ -462,6 +467,44 @@ async function runTask(
     error: null,
   });
   let failure: string | null = null;
+
+  // TASK automation (kind='task'): the prompt is a work-task id. Re-arm that
+  // task and start the task loop for its project so the task runs on schedule
+  // (e.g. every night), exactly like a manual task-loop start.
+  if (task.kind === 'task') {
+    try {
+      const workTaskId = String(task.prompt || '').trim().replace(/^task:/i, '').trim();
+      const wt = getWorkTask(workTaskId);
+      if (!wt) {
+        failure = `task automation: work task "${workTaskId}" not found`;
+      } else {
+        updateWorkTask(wt.id, { status: 'pending', attempts: 0, deferred: 0, completion_evidence: '' });
+        if (wt.project_id) {
+          setActivePlan(wt.project_id);
+          updateProject(wt.project_id, { loop_enabled: 1, loop_armed_at: null });
+        }
+        syncTaskLoopTask();
+        logger.info({ taskId: task.id, workTaskId: wt.id }, 'Task automation fired — work task re-armed, task loop started');
+      }
+    } catch (err: any) {
+      failure = `task automation failed: ${String(err?.message ?? err)}`;
+    }
+    logTaskRun({
+      task_id: task.id,
+      run_at: new Date().toISOString(),
+      duration_ms: Date.now() - startTime,
+      status: failure ? 'error' : 'success',
+      result: failure ? null : 'Task automation fired — task loop started',
+      error: failure,
+    });
+    const nextRun = computeNextRun(task);
+    if (task.schedule_type === 'once') {
+      updateTaskAfterRun(task.id, null, 'Task automation fired');
+    } else {
+      updateTaskAfterRun(task.id, nextRun, 'Task automation fired');
+    }
+    return;
+  }
 
   // Heartbeat tasks bake the group's HEARTBEAT.md instructions into the prompt
   // so the agent acts on them immediately — no file-read tool call needed.

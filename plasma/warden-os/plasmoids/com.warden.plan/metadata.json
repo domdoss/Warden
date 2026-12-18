@@ -2,7 +2,7 @@
   "KPackageStructure": "Plasma/Applet",
   "KPlugin": {
     "Id": "com.warden.plan",
-    "Name": "Warden Plan Mode",
+    "Name": "Warden Task Mode",
     "Description": "Plan mode toggle — red is normal, yellow is plan mode",
     "Icon": "document-edit",
     "Category": "Utilities",
