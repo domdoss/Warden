@@ -5764,7 +5764,7 @@ export function startStatusServer(d: StatusDeps): void {
       const planExecModelNow = () => 'atlas';
       const enableTaskMode = () => {
         setRouterState('task:mode', '1');
-        setRouterState('task:phase', 'planning');
+        setRouterState('task:phase', 'discuss');
         setRouterState('task:start_pending', '0');
         setRouterState('task:last_plan_sig', '');
       };
