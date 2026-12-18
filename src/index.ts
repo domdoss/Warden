@@ -1511,6 +1511,28 @@ export function buildAgentCallbacks(): CallbackMap {
       } catch (err: any) { return { ok: false, error: String(err?.message ?? err) }; }
     },
 
+    // task_mode tool: enter/leave task mode (the planning phase of the task loop).
+    task_mode_set: async (args: any) => {
+      try {
+        const action = String(args?.action || '').toLowerCase();
+        if (action === 'on') {
+          setRouterState('task:mode', '1');
+          setRouterState('task:phase', 'discuss');
+          setRouterState('task:start_pending', '0');
+          setRouterState('task:last_plan_sig', '');
+          setRouterState('task:discuss_start', new Date().toISOString());
+          return { ok: true, data: { taskMode: true, phase: 'discuss' } };
+        }
+        if (action === 'off') {
+          setRouterState('task:mode', '0');
+          setRouterState('task:phase', '');
+          setRouterState('task:start_pending', '0');
+          return { ok: true, data: { taskMode: false, phase: '' } };
+        }
+        return { ok: true, data: { taskMode: getRouterState('task:mode') === '1', phase: getRouterState('task:phase') || '' } };
+      } catch (err: any) { return { ok: false, error: String(err?.message ?? err) }; }
+    },
+
     // ─── Plan breakdown: turn a plan into an ordered nested task tree ──────
     breakdown_plan: async (args: any) => {
       try {
