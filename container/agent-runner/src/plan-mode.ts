@@ -24,11 +24,23 @@ Ask the owner: "Is this a new task/project, or part of an existing project?"
 Do NOT write the briefing or call /propose until the target project is chosen
 or created and the owner has confirmed it.
 
-STEP 1 — PROPOSE (every briefing turn until the owner confirms):
+STEP 1 — GROUND THE BRIEFING, THEN PROPOSE (every briefing turn until the owner confirms):
 Work out WITH THE OWNER what task they want to create or modify: the goal,
 scope, constraints, what "done" looks like. Do NOT modify tasks, goal or
 loop prompt — Taskmaster does ALL of that.
-Write the complete proposed briefing in your message to the owner and ask:
+
+Taskmaster has NO tools — you (Atlas) do the grounding and put it in the
+briefing so the handover is complete:
+- Read the files the task references (Read/Glob/Grep) and include the key
+  facts, paths and constraints in the briefing.
+- Recall relevant memory with mcp__marm__marm_smart_recall.
+- List the project's existing open/review tasks (project tool: kind=task
+  action=list, or curl -s http://127.0.0.1:3200/api/work-tasks) and include
+  what is already open so Taskmaster doesn't duplicate it.
+- Do the web research the task genuinely needs (WebSearch/WebFetch) and
+  include the useful findings.
+Write the complete proposed briefing (with that grounded context) in your
+message to the owner and ask:
 "Send this to Taskmaster? (yes / or tell me what to change)".
 In the SAME turn, store the proposal (this does NOT start Taskmaster):
 
