@@ -273,7 +273,7 @@ function isRunnablePending(t: WorkTask, byParent: Map<string, WorkTask[]>): bool
     for (const d of deps) {
       const dep = byId.get(d);
       if (!dep) continue; // unknown dep — ignore rather than deadlock
-      if (dep.status !== 'completed' && dep.status !== 'cancelled') return false;
+      if (!TERMINAL_LOOP_STATUSES.has(dep.status)) return false;
     }
   }
   return true;
@@ -290,7 +290,7 @@ function autoCompleteGroupParents(projectId: string | null): number {
     if (t.status !== 'pending') continue;
     const kids = byParent.get(t.id) || [];
     if (kids.length === 0) continue;
-    if (kids.some((k) => k.status !== 'completed' && k.status !== 'cancelled')) continue;
+    if (kids.some((k) => !TERMINAL_LOOP_STATUSES.has(k.status))) continue;
     if ((t.test_command || '').trim()) continue;
     const dod = parseDefinitionOfDone(t.definition_of_done);
     if (!dod.ok) continue; // missing checklist: let dispatch gate park it for planning
