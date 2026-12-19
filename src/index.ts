@@ -3360,8 +3360,11 @@ async function runTaskmasterPlanning(): Promise<void> {
       return String(r.content || '').trim();
     };
 
-    // PASS 1 — context = system prompt + briefing ONLY
-    const rawPlanText = await runTm('plan', briefing);
+    // PASS 1 — context = system prompt + briefing ONLY. Fence the briefing as
+    // DATA (owner/agent-authored free text): it must never steer Taskmaster
+    // as instructions (prompt-injection surface).
+    const fencedBriefing = `<<<BRIEFING_START>>>\n${briefing}\n<<<BRIEFING_END>>>`;
+    const rawPlanText = await runTm('plan', fencedBriefing);
     workerSummary = rawPlanText.slice(0, 600);
     logger.info({ pass: 'plan', chars: rawPlanText.length }, 'task mode: Taskmaster pass 1 done');
     const plan = extractTaskmasterPlan(rawPlanText);
