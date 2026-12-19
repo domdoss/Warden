@@ -2,7 +2,7 @@
 ColorScheme=WardenRed
 
 [kdeglobals][Icons]
-Theme=breeze
+Theme=breeze-dark
 
 [plasmarc][Theme]
 name=warden-black

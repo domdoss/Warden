@@ -20,7 +20,8 @@ Item {
 
     readonly property var monthNames: ["JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE", "JULY", "AUGUST", "SEPTEMBER", "OCTOBER", "NOVEMBER", "DECEMBER"]
     readonly property var weekdays: ["S", "M", "T", "W", "T", "F", "S"]
-    readonly property string red: "#ff2f3c"
+    property bool planMode: false
+    readonly property string red: planMode ? "#ffcc33" : "#ff2f3c"
     readonly property string ember: "#ff7a45"
     readonly property string border: "#2a0f13"
     readonly property string dim: "#8a5a5f"
@@ -40,13 +41,13 @@ Item {
                 m[key].push(e);
             }
         }
-        byDay = m;
+        root.byDay = m;
     }
 
     function refresh() {
         if (!apiBase) return;
         W.get(apiBase, "/api/calendar/events", function (d) {
-            if (d && Array.isArray(d.events)) { events = d.events; build(); }
+            if (d && Array.isArray(d.events)) { root.events = d.events; build(); }
         });
     }
 
@@ -54,12 +55,12 @@ Item {
         if (!apiBase) return;
         W.get(apiBase, "/api/desktop/focus?tab=calendar&light=1", function (d) {
             if (!d) return;
-            focusItems = Array.isArray(d.items) ? d.items : [];
-            focusIndex = typeof d.index === "number" ? d.index : 0;
-            focusModes = Array.isArray(d.modes) ? d.modes : [];
-            focusMode = typeof d.mode === "number" ? d.mode : 0;
-            modeLabel = d.modeLabel || "";
-            actionLabel = d.action || "";
+            root.focusItems = Array.isArray(d.items) ? d.items : [];
+            root.focusIndex = typeof d.index === "number" ? d.index : 0;
+            root.focusModes = Array.isArray(d.modes) ? d.modes : [];
+            root.focusMode = typeof d.mode === "number" ? d.mode : 0;
+            root.modeLabel = d.modeLabel || "";
+            root.actionLabel = d.action || "";
             if (focusIndex >= 0 && focusItems.length > 0) {
                 remoteList.positionViewAtIndex(focusIndex, ListView.Contain);
             }
@@ -89,15 +90,15 @@ Item {
 
     Component.onCompleted: {
         var n = new Date();
-        year = n.getFullYear();
-        month = n.getMonth();
+        root.year = n.getFullYear();
+        root.month = n.getMonth();
         refresh();
         refreshFocus();
     }
     onApiBaseChanged: { refresh(); refreshFocus(); }
     onYearChanged: build()
     onMonthChanged: build()
-    Timer { interval: 15000; running: true; repeat: true; onTriggered: root.refresh() }
+    Timer { interval: 1000; running: true; repeat: true; triggeredOnStart: true; onTriggered: root.refresh() }
     Timer { interval: 200; running: true; repeat: true; onTriggered: root.refreshFocus() }
 
     ColumnLayout {

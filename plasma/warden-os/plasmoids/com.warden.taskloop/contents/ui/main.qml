@@ -41,7 +41,7 @@ PlasmoidItem {
     readonly property real cheatsheetThreshold: 96
 
     Timer { id: flashTimer; interval: 1800; onTriggered: root.flash = "" }
-    Timer { id: pollTimer; interval: 2000; running: true; repeat: true; triggeredOnStart: true; onTriggered: root.refresh() }
+    Timer { id: pollTimer; interval: 1000; running: true; repeat: true; triggeredOnStart: true; onTriggered: root.refresh() }
 
     function refresh() {
         var xhr = new XMLHttpRequest();

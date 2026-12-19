@@ -11,7 +11,8 @@ Item {
     property var cost: null
     property string title: ""
 
-    readonly property string red: "#ff2f3c"
+    property bool planMode: false
+    readonly property string red: planMode ? "#ffcc33" : "#ff2f3c"
     readonly property string ember: "#ff7a45"
     readonly property string border: "#2a0f13"
     readonly property string dim: "#8a5a5f"
@@ -21,24 +22,24 @@ Item {
         if (!apiBase) return;
         W.get(apiBase, "/api/opencode/messages", function (d) {
             if (!d) return;
-            sessionId = d.sessionId || null;
-            title = d.title || "";
-            tokens = d.tokens || null;
+            root.sessionId = d.sessionId || null;
+            root.title = d.title || "";
+            root.tokens = d.tokens || null;
             if (Array.isArray(d.messages)) {
-                messages = d.messages;
+                root.messages = d.messages;
                 list.positionViewAtEnd();
             }
         });
         W.get(apiBase, "/api/opencode/status", function (d) {
             if (!d) return;
-            if (d.tokens) tokens = d.tokens;
-            if (d.cost !== undefined) cost = d.cost;
+            if (d.tokens) root.tokens = d.tokens;
+            if (d.cost !== undefined) root.cost = d.cost;
         });
     }
 
     onApiBaseChanged: refresh()
     Component.onCompleted: refresh()
-    Timer { interval: 2500; running: true; repeat: true; onTriggered: root.refresh() }
+    Timer { interval: 1000; running: true; repeat: true; triggeredOnStart: true; onTriggered: root.refresh() }
 
     ColumnLayout {
         anchors.fill: parent

@@ -20,8 +20,11 @@ Item {
     property int totalFacts: 0
     property bool pageReady: false
     property string lastSig: ""
+    property string treeSig: ""
+    property string focusSig: ""
 
-    readonly property string red: "#ff2f3c"
+    property bool planMode: false
+    readonly property string red: planMode ? "#ffcc33" : "#ff2f3c"
     readonly property string ember: "#ff7a45"
     readonly property string border: "#2a0f13"
     readonly property string dim: "#8a5a5f"
@@ -70,9 +73,13 @@ Item {
         if (!apiBase) return;
         W.get(apiBase, "/api/memory-tree", function (d) {
             if (!d || !Array.isArray(d.roots)) return;
-            roots = d.roots;
-            facts = Array.isArray(d.facts) ? d.facts : [];
-            totalFacts = facts.length;
+            var next = { roots: d.roots, facts: Array.isArray(d.facts) ? d.facts : [] };
+            var sig = JSON.stringify(next);
+            if (sig === root.treeSig) return;
+            root.treeSig = sig;
+            root.roots = next.roots;
+            root.facts = next.facts;
+            root.totalFacts = root.facts.length;
         });
     }
 
@@ -80,11 +87,21 @@ Item {
         if (!apiBase) return;
         W.get(apiBase, "/api/desktop/focus?tab=memory", function (d) {
             if (!d) return;
-            levelNodes = Array.isArray(d.items) ? d.items : [];
-            selIndex = typeof d.index === "number" ? d.index : 0;
-            path = Array.isArray(d.path) ? d.path : [];
-            modeLabel = d.modeLabel || "";
-            actionLabel = d.action || "";
+            var next = {
+                items: Array.isArray(d.items) ? d.items : [],
+                index: typeof d.index === "number" ? d.index : 0,
+                path: Array.isArray(d.path) ? d.path : [],
+                modeLabel: d.modeLabel || "",
+                action: d.action || ""
+            };
+            var sig = JSON.stringify(next);
+            if (sig === root.focusSig) return;
+            root.focusSig = sig;
+            root.levelNodes = next.items;
+            root.selIndex = next.index;
+            root.path = next.path;
+            root.modeLabel = next.modeLabel;
+            root.actionLabel = next.action;
         });
     }
 
@@ -99,7 +116,7 @@ Item {
         }
         var sig = path.join(">") + "|" + selIndex + "|" + items.length + "|" + (items.length ? items[0].label : "");
         if (sig === lastSig) return;
-        lastSig = sig;
+        root.lastSig = sig;
         var payload = { items: items, index: selIndex, selected: selIndex, path: path.join(">") };
         try { w.runJavaScript("window.wardenNeural && wardenNeural.setData(" + JSON.stringify(payload) + ")"); } catch (e) {}
     }
@@ -110,8 +127,8 @@ Item {
     onLevelNodesChanged: root.pushMemory()
     onPathChanged: root.pushMemory()
     onTotalFactsChanged: root.pushMemory()
-    Timer { interval: 30000; running: true; repeat: true; onTriggered: root.loadTree() }
-    Timer { interval: 2000; running: true; repeat: true; onTriggered: root.loadFocus() }
+    Timer { interval: 1000; running: true; repeat: true; triggeredOnStart: true; onTriggered: root.loadTree() }
+    Timer { interval: 1000; running: true; repeat: true; triggeredOnStart: true; onTriggered: root.loadFocus() }
 
     Rectangle {
         anchors.fill: parent

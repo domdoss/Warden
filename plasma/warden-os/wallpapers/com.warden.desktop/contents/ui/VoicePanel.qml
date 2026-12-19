@@ -20,6 +20,15 @@ Item {
 
     // Live work signal: reading / writing / calling tools / looping.
     property bool busy: false
+    property var taskLoop: ({})
+    readonly property bool loopBusy: {
+        var l = root.taskLoop || {};
+        if (l.awaitingInput === true) return true;
+        if (l.enabled !== true) return false;
+        var ph = String(l.phase || "");
+        if (ph === "planning" || ph === "executing" || ph === "testing") return true;
+        return !!l.inProgress;
+    }
     property int loops: 0
     property string activityKind: "tool"
     property string activityLabel: ""
@@ -49,7 +58,7 @@ Item {
     function applyHolo(d) {
         if (!d || !d.holo) return;
         var v = d.holo[root.holoScreen];
-        if (typeof v === "number" && v !== holoIndex) { holoIndex = v; reloadHolo(); }
+        if (typeof v === "number" && v !== holoIndex) { root.holoIndex = v; reloadHolo(); }
     }
     property var sys: ({ cpu: 0, mem: 0, gpu: 0, jobs: 0, node: "", model: "", mic: 0, tts: "" })
 
@@ -97,12 +106,13 @@ Item {
     }
     function cycleHolo(delta) {
         var n = holoCount;
-        holoIndex = ((holoIndex + delta) % n + n) % n;
+        root.holoIndex = ((holoIndex + delta) % n + n) % n;
         reloadHolo();
         if (apiBase) W.post(apiBase, "/api/desktop/holo", { screen: holoScreen, index: holoIndex }, function () {});
     }
 
-    readonly property string red: "#ff2f3c"
+    property bool planMode: false
+    readonly property string red: planMode ? "#ffcc33" : "#ff2f3c"
     readonly property string ember: "#ff7a45"
     readonly property string border: "#2a0f13"
     readonly property string dim: "#8a5a5f"
@@ -135,25 +145,31 @@ Item {
             var prog = d.progress || [];
             var lastProg = prog.length ? prog[prog.length - 1] : null;
             var progLive = !!(lastProg && lastProg.ts && (Date.now() - lastProg.ts) < 120000);
-            loops = jobs.length;
-            busy = !!fg || jobs.length > 0 || progLive;
+            root.loops = jobs.length;
+            root.busy = !!fg || jobs.length > 0 || progLive || root.loopBusy;
             if (fg) {
-                activityLabel = String(fg.liveLabel || fg.livePhase || "working")
+                root.activityLabel = String(fg.liveLabel || fg.livePhase || "working")
                     .replace(/^[^A-Za-z0-9]+\s*/, "").slice(0, 64);
             } else if (jobs.length) {
                 var j = jobs[0];
-                activityLabel = ((j.agent ? j.agent + " · " : "") + (j.action || "working")).slice(0, 64);
+                root.activityLabel = ((j.agent ? j.agent + " · " : "") + (j.action || "working")).slice(0, 64);
             } else if (progLive) {
-                activityLabel = String(lastProg.label || lastProg.phase || "working")
+                root.activityLabel = String(lastProg.label || lastProg.phase || "working")
                     .replace(/^[^A-Za-z0-9]+\s*/, "").slice(0, 64);
+            } else if (root.loopBusy) {
+                var l = root.taskLoop || {};
+                var cur = l.inProgress || l.nextTask || null;
+                root.activityLabel = (cur && cur.title)
+                    ? ("task loop · " + String(cur.title))
+                    : ("task loop · " + String(l.phase || "working"));
             } else {
-                activityLabel = "";
+                root.activityLabel = "";
             }
-            activityKind = activityFor(activityLabel);
+            root.activityKind = activityFor(activityLabel);
             pushState();
             // Every new action label = a visible pop on the orb.
             if (busy && activityLabel && activityLabel !== lastPulseLabel && pageReady) {
-                lastPulseLabel = activityLabel;
+                root.lastPulseLabel = activityLabel;
                 js("try{jarvis.setActivity('" + activityKind + "');jarvis.pulse()}catch(e){}");
             }
         });
@@ -170,7 +186,7 @@ Item {
 
     function pushState() {
         if (!pageReady || holoState === lastState) return;
-        lastState = holoState;
+        root.lastState = holoState;
         js("try{jarvis.setState('" + holoState + "')}catch(e){}");
     }
 
@@ -179,13 +195,20 @@ Item {
         js("try{jarvis.setAudioLevel(" + (level * 2).toFixed(3) + ")}catch(e){}");
     }
 
+    function pollTaskLoop() {
+        if (!apiBase) return;
+        W.get(apiBase, "/api/task-loop", function (d) {
+            if (d) root.taskLoop = d;
+        });
+    }
+
     function pollVoice() {
         if (!apiBase) return;
         W.get(apiBase, "/api/voice/level", function (d) {
             if (!d) return;
-            listening = !!d.listening;
-            level = (typeof d.level === "number") ? d.level : 0;
-            speaking = !!d.speaking;
+            root.listening = !!d.listening;
+            root.level = (typeof d.level === "number") ? d.level : 0;
+            root.speaking = !!d.speaking;
             pushLevel();
         });
     }
@@ -195,19 +218,20 @@ Item {
         W.get(apiBase, "/api/generation", function (d) {
             if (!d) return;
             var st = d.live && d.live.state ? d.live.state : "";
-            thinking = (st === "generating" || st === "running");
+            root.thinking = (st === "generating" || st === "running");
             pushState();
         });
     }
 
-    onApiBaseChanged: { pollVoice(); pollEngine(); pollStatus(); pollTelemetry(); syncHolo(); }
-    Component.onCompleted: { pollVoice(); pollEngine(); pollStatus(); pollTelemetry(); syncHolo(); }
+    onApiBaseChanged: { pollVoice(); pollEngine(); pollStatus(); pollTaskLoop(); pollTelemetry(); syncHolo(); }
+    Component.onCompleted: { pollVoice(); pollEngine(); pollStatus(); pollTaskLoop(); pollTelemetry(); syncHolo(); }
     onHoloStateChanged: pushState()
     Timer { interval: 250; running: true; repeat: true; onTriggered: root.pollVoice() }
-    Timer { interval: 2000; running: true; repeat: true; onTriggered: root.pollEngine() }
-    Timer { interval: 1500; running: true; repeat: true; onTriggered: root.pollStatus() }
-    Timer { interval: 2500; running: true; repeat: true; onTriggered: { root.syncHolo(); root.pollTelemetry(); } }
-    Timer { interval: 1200; running: true; repeat: true; onTriggered: root.pushTelemetry() }
+    Timer { interval: 1000; running: true; repeat: true; triggeredOnStart: true; onTriggered: root.pollEngine() }
+    Timer { interval: 1000; running: true; repeat: true; triggeredOnStart: true; onTriggered: root.pollStatus() }
+    Timer { interval: 1000; running: true; repeat: true; triggeredOnStart: true; onTriggered: root.pollTaskLoop() }
+    Timer { interval: 1000; running: true; repeat: true; triggeredOnStart: true; onTriggered: { root.syncHolo(); root.pollTelemetry(); } }
+    Timer { interval: 1000; running: true; repeat: true; triggeredOnStart: true; onTriggered: root.pushTelemetry() }
 
     Rectangle {
         anchors.fill: parent
@@ -233,6 +257,7 @@ Item {
                 onLoadProgressChanged: {
                     if (loadProgress === 100) {
                         root.pageReady = true;
+                            runJavaScript("(function(){var r=window.requestAnimationFrame.bind(window),l=0;window.requestAnimationFrame=function(c){return r(function(t){if(t-l<50){window.requestAnimationFrame(c);return}l=t;c(t)})}})();");
                         root.lastState = "";
                         runJavaScript("try{document.querySelectorAll('.hud').forEach(function(e){e.style.display='none'})}catch(e){}");
                         root.pushState();
@@ -280,6 +305,7 @@ Item {
             id: railA
             z: 6
             apiBase: root.apiBase
+            planMode: root.planMode
             anchors.left: parent.left
             anchors.leftMargin: 14
             anchors.verticalCenter: parent.verticalCenter
@@ -290,6 +316,7 @@ Item {
             id: railB
             z: 6
             apiBase: root.apiBase
+            planMode: root.planMode
             anchors.right: parent.right
             anchors.rightMargin: 14
             anchors.verticalCenter: parent.verticalCenter

@@ -8,7 +8,8 @@ Item {
     id: side
     property string apiBase: ""
 
-    readonly property string red: "#ff2f3c"
+    property bool planMode: false
+    readonly property string red: planMode ? "#ffcc33" : "#ff2f3c"
     readonly property string ember: "#ff7a45"
     readonly property string border: "#2a0f13"
     readonly property string dim: "#8a5a5f"
@@ -30,20 +31,29 @@ Item {
         W.get(apiBase, "/api/agents", function (d) {
             if (d && d.agents) side.agents = d.agents.slice(0, 5);
         });
-        W.get(apiBase, "/api/work-tasks", function (d) {
-            if (!d || !d.tasks) return;
-            var open = d.tasks.filter(function (t) {
-                return t.status !== "completed" && t.status !== "cancelled" && t.status !== "done";
+        // Chamber view: only the plan loaded into the task loop (active plan).
+        // Empty when nothing is loaded — that empty list is the "no plan ready" signal.
+        W.get(apiBase, "/api/chamber/tasks", function (d) {
+            if (!d) return;
+            var open = Array.isArray(d.tasks) ? d.tasks : [];
+            open.sort(function (a, b) {
+                var pa = Number(a.position) || 0, pb = Number(b.position) || 0;
+                if (pa !== pb) return pa - pb;
+                return String(a.created_at || "").localeCompare(String(b.created_at || ""));
             });
             side.tasks = open.slice(0, 8);
             side.tasksOpen = open.length;
-            side.tasksDone = d.tasks.length - open.length;
+            side.tasksDone = 0;
         });
         W.get(apiBase, "/api/task-loop", function (d) {
             if (!d) return;
             side.loopEnabled = !!d.enabled;
             var cur = d.inProgress || d.nextTask;
             side.loopTask = cur && cur.title ? String(cur.title) : "";
+        });
+        W.get(apiBase, "/api/projects", function (d) {
+            if (!d || !d.projects) return;
+            side.projects = d.projects.filter(function (p) { return !p.archived; }).slice(0, 4);
         });
         W.get(apiBase, "/api/cloudbot/bots", function (d) {
             if (!d || !d.bots) return;
@@ -63,11 +73,11 @@ Item {
     }
 
     Timer {
-        interval: 30000; running: true; repeat: true; triggeredOnStart: true
+        interval: 1000; running: true; repeat: true; triggeredOnStart: true
         onTriggered: side.refresh()
     }
     Timer {
-        interval: 2000; running: true; repeat: true; triggeredOnStart: true
+        interval: 1000; running: true; repeat: true; triggeredOnStart: true
         onTriggered: if (side.apiBase) W.get(side.apiBase, "/api/status", function (d) {
             side.jobs = (d && d.jobs) ? d.jobs : [];
         })
@@ -188,7 +198,6 @@ Item {
         Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            clip: true
             radius: 10
             color: side.cardColor
             border.width: 1
@@ -210,8 +219,9 @@ Item {
                     }
                     Item { Layout.fillWidth: true }
                     Text {
-                        text: side.tasksOpen ? (side.tasksOpen + " open") : "clear"
-                        color: side.tasksOpen ? side.ember : side.dim
+                        visible: side.tasksOpen > 0
+                        text: side.tasksOpen + " open"
+                        color: side.ember
                         font.family: "monospace"; font.pixelSize: 11
                     }
                 }
@@ -235,8 +245,8 @@ Item {
                         }
                         Text {
                             Layout.fillWidth: true
-                            text: String(modelData.title || "")
-                            color: side.text
+                            text: (modelData.status === "review" ? "review · " : "") + String(modelData.title || "")
+                            color: modelData.status === "review" ? side.ember : side.text
                             font.family: "monospace"; font.pixelSize: 11
                             elide: Text.ElideRight
                         }
@@ -244,22 +254,8 @@ Item {
                 }
                 Text {
                     Layout.fillWidth: true
-                    visible: side.tasksOpen === 0
-                    text: "no open work tasks"
-                    color: side.dim
-                    font.family: "monospace"; font.pixelSize: 11
-                }
-                Text {
-                    Layout.fillWidth: true
                     visible: side.tasksOpen > side.tasks.length
                     text: "+" + (side.tasksOpen - side.tasks.length) + " more in project tasks"
-                    color: "#5a3d41"
-                    font.family: "monospace"; font.pixelSize: 10
-                }
-                Text {
-                    Layout.fillWidth: true
-                    visible: side.tasksOpen === 0 && side.tasksDone > 0
-                    text: side.tasksDone + " completed"
                     color: "#5a3d41"
                     font.family: "monospace"; font.pixelSize: 10
                 }

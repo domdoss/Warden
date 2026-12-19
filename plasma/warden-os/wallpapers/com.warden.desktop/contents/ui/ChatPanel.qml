@@ -10,7 +10,8 @@ Item {
     property var gen: ({})
     property string jid: "owner@local"
 
-    readonly property string red: "#ff2f3c"
+    property bool planMode: false
+    readonly property string red: planMode ? "#ffcc33" : "#ff2f3c"
     readonly property string ember: "#ff7a45"
     readonly property string border: "#2a0f13"
     readonly property string dim: "#8a5a5f"
@@ -21,18 +22,18 @@ Item {
 
     function refresh() {
         if (!apiBase) return;
-        W.get(apiBase, "/api/messages?jid=" + encodeURIComponent(jid) + "&limit=60", function (d) {
+        W.get(apiBase, "/api/messages?chat.jid=" + encodeURIComponent(jid) + "&limit=60", function (d) {
             if (d && Array.isArray(d.messages)) {
-                messages = d.messages;
+                chat.messages = d.messages;
                 list.positionViewAtEnd();
             }
         });
-        W.get(apiBase, "/api/generation", function (d) { if (d) gen = d; });
+        W.get(apiBase, "/api/generation", function (d) { if (d) chat.gen = d; });
     }
 
     onApiBaseChanged: refresh()
     Component.onCompleted: refresh()
-    Timer { interval: 2500; running: true; repeat: true; onTriggered: chat.refresh() }
+    Timer { interval: 1000; running: true; repeat: true; triggeredOnStart: true; onTriggered: chat.refresh() }
 
     ColumnLayout {
         anchors.fill: parent

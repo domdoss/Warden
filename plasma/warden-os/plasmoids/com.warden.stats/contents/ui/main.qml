@@ -43,7 +43,7 @@ PlasmoidItem {
     }
 
     Timer {
-        interval: 2500; running: true; repeat: true; triggeredOnStart: true
+        interval: 1000; running: true; repeat: true; triggeredOnStart: true
         onTriggered: W.get(root.apiBase, "/api/telemetry", function (d) {
             if (d && d.host) { root.tel = d; root.stamp = Date.now(); }
         })

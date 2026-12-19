@@ -41,7 +41,7 @@ PlasmoidItem {
 
     Timer { id: flashTimer; interval: 2200; onTriggered: root.flash = "" }
     Timer { id: clockTimer; interval: 1000; running: true; repeat: true; triggeredOnStart: true; onTriggered: root.nowMs = Date.now() }
-    Timer { id: loadTimer; interval: 5000; running: true; repeat: true; triggeredOnStart: true; onTriggered: root.loadCfg() }
+    Timer { id: loadTimer; interval: 1000; running: true; repeat: true; triggeredOnStart: true; onTriggered: root.loadCfg() }
 
     function loadCfg() {
         var xhr = new XMLHttpRequest();

@@ -8,7 +8,8 @@ Item {
     property string apiBase: ""
     property var status: ({})
 
-    readonly property string red: "#ff2f3c"
+    property bool planMode: false
+    readonly property string red: planMode ? "#ffcc33" : "#ff2f3c"
     readonly property string ember: "#ff7a45"
     readonly property string border: "#2a0f13"
     readonly property string dim: "#8a5a5f"
@@ -16,11 +17,11 @@ Item {
 
     function refresh() {
         if (!apiBase) return;
-        W.get(apiBase, "/api/cloudbot/status", function (d) { if (d) status = d; });
+        W.get(apiBase, "/api/cloudbot/status", function (d) { if (d) cb.status = d; });
     }
     onApiBaseChanged: refresh()
     Component.onCompleted: refresh()
-    Timer { interval: 5000; running: true; repeat: true; onTriggered: cb.refresh() }
+    Timer { interval: 1000; running: true; repeat: true; triggeredOnStart: true; onTriggered: cb.refresh() }
 
     readonly property var ts: (status && status.tailscale) ? status.tailscale : ({})
 

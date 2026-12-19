@@ -17,7 +17,8 @@ Item {
     property string modeLabel: ""
     property string actionLabel: ""
 
-    readonly property string red: "#ff2f3c"
+    property bool planMode: false
+    readonly property string red: planMode ? "#ffcc33" : "#ff2f3c"
     readonly property string ember: "#ff7a45"
     readonly property string border: "#2a0f13"
     readonly property string dim: "#8a5a5f"
@@ -90,24 +91,24 @@ Item {
                 nextRun: d.nextRun || ""
             });
         }
-        rows = out;
+        root.rows = out;
     }
 
     function load() {
         if (!apiBase) return;
         W.get(apiBase, "/api/desktop/focus?tab=automations", function (d) {
             if (!d) return;
-            focusItems = Array.isArray(d.items) ? d.items : [];
-            selIndex = typeof d.index === "number" ? d.index : 0;
-            modeLabel = d.modeLabel || "";
-            actionLabel = d.action || "";
+            root.focusItems = Array.isArray(d.items) ? d.items : [];
+            root.selIndex = typeof d.index === "number" ? d.index : 0;
+            root.modeLabel = d.modeLabel || "";
+            root.actionLabel = d.action || "";
             rebuild();
         });
         W.get(apiBase, "/api/automations", function (d) {
             if (!d || !Array.isArray(d.automations)) return;
             var m = ({});
             for (var i = 0; i < d.automations.length; i++) m[String(d.automations[i].id)] = d.automations[i];
-            detail = m;
+            root.detail = m;
             rebuild();
         });
     }
@@ -116,17 +117,17 @@ Item {
         if (!apiBase) return;
         W.get(apiBase, "/api/desktop/focus?tab=automations&light=1", function (d) {
             if (!d) return;
-            focusItems = Array.isArray(d.items) ? d.items : [];
-            selIndex = typeof d.index === "number" ? d.index : 0;
-            modeLabel = d.modeLabel || "";
-            actionLabel = d.action || "";
+            root.focusItems = Array.isArray(d.items) ? d.items : [];
+            root.selIndex = typeof d.index === "number" ? d.index : 0;
+            root.modeLabel = d.modeLabel || "";
+            root.actionLabel = d.action || "";
             rebuild();
         });
     }
 
     onApiBaseChanged: load()
     Component.onCompleted: load()
-    Timer { interval: 5000; running: true; repeat: true; onTriggered: root.load() }
+    Timer { interval: 1000; running: true; repeat: true; triggeredOnStart: true; onTriggered: root.load() }
     Timer { interval: 200; running: true; repeat: true; onTriggered: root.cursor() }
 
     ColumnLayout {

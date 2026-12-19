@@ -11,6 +11,8 @@ Item {
     property var gen: ({})
     property var cal: []
     property var projects: []
+    property var projProgress: ({})
+    property string renderSig: ""
     property var mem: ({})
     property var uplink: ({})
     property var goalCfg: ({})
@@ -22,7 +24,8 @@ Item {
     property var sections: []
     property bool voiceListening: false
 
-    readonly property string red: "#ff2f3c"
+    property bool planMode: false
+    readonly property string red: planMode ? "#ffcc33" : "#ff2f3c"
     readonly property string ember: "#ff7a45"
     readonly property string border: "#2a0f13"
     readonly property string dim: "#8a5a5f"
@@ -54,7 +57,12 @@ Item {
         var to = Math.min(items.length, from + max);
         for (var i = from; i < to; i++) {
             var it = items[i] || {};
-            out.push(row((i === idx ? "▸ " : "  ") + String(it.label || ""), showValue === false ? "" : String(it.sub || ""), i === idx));
+            var sub = showValue === false ? "" : String(it.sub || "");
+            if (showValue !== false) {
+                var pp = side.projProgress[String(it.id || "")];
+                if (pp !== undefined) sub = sub.replace(/[0-9]+(?:\.[0-9]+)?%/, pp + "%");
+            }
+            out.push(row((i === idx ? "▸ " : "  ") + String(it.label || ""), sub, i === idx));
         }
         if (items.length > max) out.push(row("  " + (idx + 1) + " / " + items.length, "↑↓", false));
         return out;
@@ -205,7 +213,7 @@ Item {
         } else if (panelKind === "projects") {
             r = r.concat(remoteRows());
             var inTasks = (remote && (remote.depth || 0) >= 1);
-            r.push(hdr(inTasks ? "TASKS" : "PROJECTS"));
+            r.push(hdr("TASKS"));
             if (inTasks && remote.title) r.push(row("in", String(remote.title), false));
             r = r.concat(listRows(13));
         } else if (panelKind === "goal") {
@@ -230,7 +238,10 @@ Item {
             r.push(hdr("MODELS"));
             r = r.concat(listRows(14));
         }
-        rows = r;
+        var sig = JSON.stringify(r);
+        if (sig === side.renderSig) return;
+        side.renderSig = sig;
+        side.rows = r;
         var secs = [];
         var curSec = null;
         for (var si = 0; si < r.length; si++) {
@@ -243,7 +254,7 @@ Item {
                 curSec.items.push(entry);
             }
         }
-        sections = secs;
+        side.sections = secs;
     }
 
     // heartbeat data (fetched once, cheap)
@@ -285,24 +296,42 @@ Item {
     }
 
     function refresh() {
-        if (!apiBase) return;
-        if (panelKind === "voice") W.get(apiBase, "/api/voice/state", function (d) { if (d) { voiceListening = !!d.listening; rebuild(); } });
-        W.get(apiBase, "/api/desktop/focus?tab=" + panelKind, function (d) { if (d) { remote = d; rebuild(); } });
-        W.get(apiBase, "/api/telemetry", function (d) { if (d) { tel = d; rebuild(); } });
-        W.get(apiBase, "/api/generation", function (d) { if (d) { gen = d; rebuild(); } });
+        if (!apiBase || !side.visible) return;
+        if (panelKind === "voice") W.get(apiBase, "/api/voice/state", function (d) { if (d) { side.voiceListening = !!d.listening; rebuild(); } });
+        W.get(apiBase, "/api/desktop/focus?tab=" + panelKind, function (d) { if (d) { side.remote = d; rebuild(); } });
+        W.get(apiBase, "/api/telemetry", function (d) { if (d) { side.tel = d; rebuild(); } });
+        W.get(apiBase, "/api/generation", function (d) { if (d) { side.gen = d; rebuild(); } });
         W.get(apiBase, "/api/heartbeat", function (d) { if (d) { hb.data = d; rebuild(); } });
-        if (panelKind === "calendar") W.get(apiBase, "/api/calendar/events", function (d) { if (d) { cal = d.events || []; rebuild(); } });
-        if (panelKind === "memory") W.get(apiBase, "/api/memory-tree", function (d) { if (d) { mem = d; rebuild(); } });
-        if (panelKind === "goal") W.get(apiBase, "/api/goal-heartbeat", function (d) { if (d) { goalCfg = d; rebuild(); } });
-        if (panelKind === "console") W.get(apiBase, "/api/opencode/status", function (d) { if (d) { opencodeStatus = d; rebuild(); } });
-        if (panelKind === "agents" || panelKind === "console") W.get(apiBase, "/api/cloudbot/status", function (d) { if (d) { uplink = d; rebuild(); } });
-        if (panelKind === "projects") W.get(apiBase, "/api/projects", function (d) { if (d) { projects = d.projects || []; rebuild(); } });
+        if (panelKind === "calendar") W.get(apiBase, "/api/calendar/events", function (d) { if (d) { side.cal = d.events || []; rebuild(); } });
+        if (panelKind === "memory") W.get(apiBase, "/api/memory-tree", function (d) { if (d) { side.mem = d; rebuild(); } });
+        if (panelKind === "goal") W.get(apiBase, "/api/goal-heartbeat", function (d) { if (d) { side.goalCfg = d; rebuild(); } });
+        if (panelKind === "console") W.get(apiBase, "/api/opencode/status", function (d) { if (d) { side.opencodeStatus = d; rebuild(); } });
+        if (panelKind === "agents" || panelKind === "console") W.get(apiBase, "/api/cloudbot/status", function (d) { if (d) { side.uplink = d; rebuild(); } });
+        if (panelKind === "projects") {
+            W.get(apiBase, "/api/projects", function (d) { if (d) { side.projects = d.projects || []; rebuild(); } });
+            W.get(apiBase, "/api/work-tasks", function (d) {
+                var tasks = (d && d.tasks) || [];
+                var acc = {};
+                for (var i = 0; i < tasks.length; i++) {
+                    var t = tasks[i];
+                    if (!t || !t.project_id) continue;
+                    var a = acc[t.project_id] || (acc[t.project_id] = { done: 0, n: 0 });
+                    a.n++;
+                    var st = t.status;
+                    if (st === "completed" || st === "review" || st === "cancelled") a.done++;
+                }
+                var out = {};
+                for (var k in acc) out[k] = Math.round(acc[k].done * 1000 / acc[k].n) / 10;
+                side.projProgress = out;
+                rebuild();
+            });
+        }
     }
 
     onApiBaseChanged: refresh()
     onPanelKindChanged: refresh()
     Component.onCompleted: refresh()
-    Timer { interval: 2000; running: true; repeat: true; onTriggered: side.refresh() }
+    Timer { interval: 1000; running: true; repeat: true; triggeredOnStart: true; onTriggered: side.refresh() }
 
     ColumnLayout {
         anchors.fill: parent
