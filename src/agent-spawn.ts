@@ -318,9 +318,13 @@ export function runSubAgentSync(input: AgentRunInput): Promise<{ content: string
         if (line.startsWith('---WARDEN_STATUS---')) {
           try {
             const e = JSON.parse(line.slice('---WARDEN_STATUS---'.length).trim());
-            if (e.label && e.label !== lastProgressLabel) {
-              lastProgressLabel = e.label;
-              pushProgress({ ts: e.ts || Date.now(), kind: 'status', phase: e.phase || agentName, label: e.label, jobs: 0 });
+            // The standalone task-loop worker runs the atlas toolset internally;
+            // report its activity as task-loop (a job), not as the atlas seat.
+            const phase = agentName === 'task-loop' ? 'task-loop' : (e.phase || agentName);
+            const label = agentName === 'task-loop' ? String(e.label || '').replace(/^atlas:/, 'task-loop:') : e.label;
+            if (label && label !== lastProgressLabel) {
+              lastProgressLabel = label;
+              pushProgress({ ts: e.ts || Date.now(), kind: 'status', phase, label, jobs: 0 });
             }
           } catch { /* malformed */ }
           continue;

@@ -900,6 +900,28 @@ function getStatusData() {
     };
   });
 
+  // The standalone task-loop worker is not a runAgent/background job, so it
+  // has no liveJobs entry — surface it as a job while it is actually working.
+  const jobs = getLiveJobs().slice();
+  try {
+    const tl = getTaskLoopStatus();
+    const activePhase = ['planning', 'executing', 'testing'].includes(String(tl.phase || ''));
+    if (tl.enabled && activePhase) {
+      const cur: any = tl.inProgress || tl.nextTask || null;
+      if (!jobs.some((j: any) => j && j.id === 'task-loop')) {
+        jobs.unshift({
+          id: 'task-loop',
+          agent: 'task-loop',
+          task: cur ? String(cur.title || '') : 'task loop',
+          calls: 0,
+          lastAction: String(tl.phase || 'working'),
+          elapsed: 0,
+          idle: 0,
+        } as any);
+      }
+    }
+  } catch { /* task-loop optional */ }
+
   return {
     assistant: ASSISTANT_NAME,
     localAssistant: LOCAL_ASSISTANT_NAME,
@@ -907,10 +929,10 @@ function getStatusData() {
     channels: deps.channels.map((c) => c.name),
     activeContainers: Math.max(queueStatus.activeCount, queueStatus.groups.filter((g: any) => g.active).length),
     scheduledTasks: deps.getAllTasks().length,
-    runningJobs: getLiveStatus().jobs || 0,
+    runningJobs: Math.max(getLiveStatus().jobs || 0, jobs.length),
     // Structured per-job snapshot for the Oversight window (replaces the old
     // parse-the-label-string approach).
-    jobs: getLiveJobs(),
+    jobs,
     progress: getProgressHistory(),
     chatLocked: getChatLock(),
     groups: groupList,
