@@ -250,7 +250,7 @@ function childrenIndex(tasks: WorkTask[]): Map<string, WorkTask[]> {
 /** A parent is gated until all its children are completed/cancelled. */
 function hasIncompleteChildren(t: WorkTask, byParent: Map<string, WorkTask[]>): boolean {
   const kids = byParent.get(t.id) || [];
-  return kids.some((k) => k.status !== 'completed' && k.status !== 'cancelled');
+  return kids.some((k) => !TERMINAL_LOOP_STATUSES.has(k.status));
 }
 
 /** Dependency graph: JSON array of prerequisite task ids (layered on parent/child). */
