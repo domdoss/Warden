@@ -15,7 +15,13 @@
 # Called from warden.service ExecStartPost. Failure is reported, never
 # fatal — the browser is optional, never blocking (see CLAUDE.md).
 BRIDGE_WAIT="${BRIDGE_WAIT:-30}"
-DOCTOR=/home/user/.npm-global/bin/mcp-chrome-bridge
+# Warden OS bakes the bridge under /opt/warden-chrome-mcp (+ /usr/bin wrapper);
+# dev machines have it under ~/.npm-global/bin.
+if [ -x /usr/bin/mcp-chrome-bridge ]; then
+    DOCTOR=/usr/bin/mcp-chrome-bridge
+else
+    DOCTOR="$(command -v mcp-chrome-bridge 2>/dev/null || echo /home/user/.npm-global/bin/mcp-chrome-bridge)"
+fi
 
 bridge_up() { ss -tln | grep -q '127.0.0.1:12306'; }
 
