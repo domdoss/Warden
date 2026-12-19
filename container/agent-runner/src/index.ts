@@ -3661,7 +3661,8 @@ async function runSubAgentInner(
             messages.push({ role: 'user', content: TASK_LOOP_GUARD_TEXT });
             log(`[task-loop] injected guard nudge`);
         }
-        writeStatus({ phase: agentName, label: `${agentName}: iteration ${i + 1} — thinking`, ts: Date.now() });
+        const statusId = jobId || agentName;
+        writeStatus({ phase: statusId, label: `${statusId}: iteration ${i + 1} — thinking`, ts: Date.now() });
 
         // ── Streaming ── Sub-agents stream (stream:true) like the orchestrator
         // so a long file-write generation keeps bytes flowing — the connection
@@ -3765,7 +3766,7 @@ async function runSubAgentInner(
                 narrationNudges++;
                 abortFlag?.nudges?.push(`NUDGE: You have written ${iterContent.length} characters of prose this turn without a single tool call. In a sub-agent turn, prose is not progress. Either make the tool call that does the work NOW (in this turn), or — if the task is genuinely complete — end with a short final report of the result. Never narrate plans or describe actions instead of performing them.`);
                 log(`[${agentName}] Narration nudge ${narrationNudges}/${NARRATION_MAX_NUDGES}: ${iterContent.length} content chars, no tool-call chunks — aborting stream, retrying iteration ${i + 1}`);
-                writeStatus({ phase: agentName, label: `${agentName}: narration without action (${iterContent.length} chars) — nudging to act`, ts: Date.now() });
+                writeStatus({ phase: statusId, label: `${statusId}: narration without action (${iterContent.length} chars) — nudging to act`, ts: Date.now() });
                 try { silenceController.abort(); } catch { /* already aborted */ }
                 return;
             }
@@ -3791,9 +3792,9 @@ async function runSubAgentInner(
                 // "one word constantly" in the hologram/progress ring).
                 const contentPreview = iterContent.replace(/\s+/g, ' ').trim().slice(-60);
                 const label = contentPreview
-                    ? `${agentName}: iteration ${i + 1} — generating ${contentPreview}`
-                    : `${agentName}: iteration ${i + 1} — thinking…`;
-                writeStatus({ phase: agentName, label, ts: now, jobsList: currentJobsList() });
+                    ? `${statusId}: iteration ${i + 1} — generating ${contentPreview}`
+                    : `${statusId}: iteration ${i + 1} — thinking…`;
+                writeStatus({ phase: statusId, label, ts: now, jobsList: currentJobsList() });
             }
         };
         try {
@@ -3804,8 +3805,8 @@ async function runSubAgentInner(
                 if (stream.firstChunk) return;
                 const secs = Math.round((Date.now() - waitStartedAt) / 1000);
                 writeStatus({
-                    phase: agentName,
-                    label: `${agentName}: iteration ${i + 1} — waiting on the model (${secs}s; prompt eval, no tokens yet)`,
+                    phase: statusId,
+                    label: `${statusId}: iteration ${i + 1} — waiting on the model (${secs}s; prompt eval, no tokens yet)`,
                     ts: Date.now(),
                     jobsList: currentJobsList(),
                 });
