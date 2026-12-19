@@ -21,6 +21,7 @@ let proc: ReturnType<typeof spawn> | null = null;
 let level = 0;
 let speakingUntil = 0;
 let lastPoll = 0;
+let nextCaptureRetryAt = 0;
 let stopTimer: NodeJS.Timeout | null = null;
 
 function writeJson(res: http.ServerResponse, status: number, data: unknown): void {
@@ -50,6 +51,10 @@ function writeState(s: { listening: boolean }): void {
 
 function startCapture(): string | null {
     if (proc) return null;
+    // Failed capture (parec exits immediately, e.g. no audio source): back off
+    // instead of respawning on every 250ms level poll — a churning parec made
+    // the desktop mic indicator flicker and the panel re-layout with it.
+    if (Date.now() < nextCaptureRetryAt) return null;
     try {
         // 8 kHz mono s16le: enough to measure speech, almost no CPU.
         proc = spawn('parec', ['--raw', '--format=s16le', '--rate=8000', '--channels=1'], {
@@ -76,7 +81,7 @@ function startCapture(): string | null {
         }
         carry = data.subarray(frames * frame);
     });
-    proc.on('exit', () => { proc = null; level = 0; });
+    proc.on('exit', () => { proc = null; level = 0; nextCaptureRetryAt = Date.now() + 5000; });
     return null;
 }
 
