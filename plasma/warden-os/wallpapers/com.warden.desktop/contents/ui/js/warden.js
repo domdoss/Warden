@@ -8,7 +8,7 @@ function get(base, path, cb) {
         if (xhr.readyState !== XMLHttpRequest.DONE) return;
         var data = null;
         try { data = JSON.parse(xhr.responseText); } catch (e) { data = null; }
-        cb(data, xhr.status);
+        try { cb(data, xhr.status); } catch (e) { /* ignore null/bad payloads */ }
     };
     xhr.send();
 }
@@ -22,7 +22,7 @@ function post(base, path, obj, cb) {
         if (xhr.readyState !== XMLHttpRequest.DONE) return;
         var data = null;
         try { data = JSON.parse(xhr.responseText); } catch (e) { data = null; }
-        cb(data, xhr.status);
+        try { cb(data, xhr.status); } catch (e) { /* ignore null/bad payloads */ }
     };
     xhr.send(JSON.stringify(obj));
 }

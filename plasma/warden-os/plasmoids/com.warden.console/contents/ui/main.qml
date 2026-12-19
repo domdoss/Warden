@@ -149,10 +149,10 @@ PlasmoidItem {
         });
     }
 
-    Timer { interval: 1500; running: true; repeat: true; triggeredOnStart: true; onTriggered: root.sync() }
-    Timer { interval: 250; running: true; repeat: true; triggeredOnStart: true; onTriggered: root.pollFocus() }
+    Timer { interval: 2500; running: true; repeat: true; triggeredOnStart: true; onTriggered: root.sync() }
+    Timer { interval: 600; running: true; repeat: true; triggeredOnStart: true; onTriggered: root.pollFocus() }
     Timer {
-        interval: 2500; running: true; repeat: true; triggeredOnStart: true
+        interval: 5000; running: true; repeat: true; triggeredOnStart: true
         onTriggered: W.get(apiBase, "/api/telemetry", function (d) { if (d) root.tel = d; })
     }
     Timer { id: flashTimer; interval: 2000; onTriggered: root.flash = "" }

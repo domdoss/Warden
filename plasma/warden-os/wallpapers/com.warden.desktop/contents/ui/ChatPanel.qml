@@ -32,7 +32,7 @@ Item {
 
     onApiBaseChanged: refresh()
     Component.onCompleted: refresh()
-    Timer { interval: 1500; running: true; repeat: true; onTriggered: chat.refresh() }
+    Timer { interval: 2500; running: true; repeat: true; onTriggered: chat.refresh() }
 
     ColumnLayout {
         anchors.fill: parent
