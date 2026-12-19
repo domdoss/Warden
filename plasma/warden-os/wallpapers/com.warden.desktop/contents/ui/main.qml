@@ -550,7 +550,6 @@ WallpaperItem {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 Layout.bottomMargin: 140
-                clip: true
                 radius: 12
                 color: root.card
                 gradient: Gradient {
