@@ -46,7 +46,9 @@ PlasmoidItem {
     implicitWidth: root.order.length * root.tile + Math.max(0, root.order.length - 1) * 2
     implicitHeight: 40
 
-    readonly property int tile: Math.max(18, Math.min(30, height - 12))
+    // Fixed tile size: deriving it from `height` made the row width (and so
+    // every widget to its right) jump by a tile whenever the panel re-measured.
+    readonly property int tile: 28
     readonly property int glyph: Math.round(tile * 0.6)
 
     function setPanel(id) {
