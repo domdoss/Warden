@@ -26,7 +26,7 @@ Item {
     }
     onApiBaseChanged: refresh()
     Component.onCompleted: refresh()
-    Timer { interval: 2000; running: true; repeat: true; onTriggered: root.refresh() }
+    Timer { interval: 1000; running: true; repeat: true; triggeredOnStart: true; onTriggered: root.refresh() }
 
     RowLayout {
         anchors.fill: parent

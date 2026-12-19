@@ -27,7 +27,7 @@ PlasmoidItem {
 
     Timer {
         id: pollTimer
-        interval: 2000
+        interval: 1000
         running: true
         repeat: true
         triggeredOnStart: true

@@ -5,6 +5,7 @@ import "js/warden.js" as W
 
 Item {
     id: panel
+    property bool planMode: false
     property string apiBase: ""
     property string panelKind: "calendar"
 
@@ -27,10 +28,10 @@ Item {
     function refresh() {
         if (!apiBase) return;
         var k = kinds[panelKind];
-        if (!k || !k.ep) { rows = []; return; }
+        if (!k || !k.ep) { panel.rows = []; return; }
         W.get(apiBase, k.ep, function (d, status) {
-            if (!d) { errorText = "HTTP " + status; return; }
-            errorText = "";
+            if (!d) { panel.errorText = "HTTP " + status; return; }
+            panel.errorText = "";
             if (k.special === "system") {
                 var out = [];
                 out.push({ t: "CPU", s: W.text(d.cpu) + "%" });
@@ -38,29 +39,29 @@ Item {
                 (d.gpus || []).forEach(function (g, i) {
                     out.push({ t: "GPU " + i, s: g.util + "%  ·  " + Math.round(g.used / 1024) + "/" + Math.round(g.total / 1024) + " GB" });
                 });
-                rows = out;
+                panel.rows = out;
             } else if (k.special === "kv") {
                 var kv = [];
                 Object.keys(d).forEach(function (key) {
                     var v = d[key];
                     kv.push({ t: key, s: (v === null || v === undefined) ? "–" : (typeof v === "object" ? JSON.stringify(v) : String(v)) });
                 });
-                rows = kv;
+                panel.rows = kv;
             } else if (k.special === "skills") {
                 var sk = [];
                 var inst = (d && d.installed) ? d.installed : d;
                 Object.keys(inst || {}).forEach(function (key) {
                     sk.push({ t: key, s: inst[key] ? "installed" : "not installed" });
                 });
-                rows = sk;
+                panel.rows = sk;
             } else if (k.special === "models") {
                 var ms = W.arr(d, "models").concat(W.arr(d, "model-names").concat(Array.isArray(d) ? d : []));
-                rows = ms.map(function (m) {
+                panel.rows = ms.map(function (m) {
                     return { t: (typeof m === "string") ? m : W.text(m.name || m.id), s: (typeof m === "string") ? "" : W.text(m.size || m.details || "") };
                 });
             } else {
                 var list = W.arr(d, k.key);
-                rows = list.map(function (item) {
+                panel.rows = list.map(function (item) {
                     return { t: W.text(item[k.t], "–"), s: W.text(item[k.s], "") };
                 });
             }
@@ -70,7 +71,7 @@ Item {
     onApiBaseChanged: refresh()
     onPanelKindChanged: refresh()
     Component.onCompleted: refresh()
-    Timer { interval: 5000; running: true; repeat: true; onTriggered: panel.refresh() }
+    Timer { interval: 1000; running: true; repeat: true; triggeredOnStart: true; onTriggered: panel.refresh() }
 
     ColumnLayout {
         anchors.fill: parent
@@ -78,7 +79,7 @@ Item {
         Text {
             text: errorText
             visible: errorText !== ""
-            color: "#ff2f3c"
+            color: (panel.planMode ? "#ffcc33" : "#ff2f3c")
             font.family: "monospace"
             font.pixelSize: 17
         }

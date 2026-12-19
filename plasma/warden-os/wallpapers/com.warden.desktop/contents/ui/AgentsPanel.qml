@@ -9,7 +9,8 @@ Item {
     id: ap
     property string apiBase: ""
 
-    readonly property string red: "#ff2f3c"
+    property bool planMode: false
+    readonly property string red: planMode ? "#ffcc33" : "#ff2f3c"
     readonly property string ember: "#ff7a45"
     readonly property string border: "#2a0f13"
     readonly property string dim: "#8a5a5f"
@@ -38,7 +39,7 @@ Item {
     }
     onApiBaseChanged: refresh()
     Component.onCompleted: refresh()
-    Timer { interval: 3000; running: true; repeat: true; onTriggered: ap.refresh() }
+    Timer { interval: 1000; running: true; repeat: true; triggeredOnStart: true; onTriggered: ap.refresh() }
     Timer { interval: 200; running: true; repeat: true; onTriggered: ap.cursor() }
 
     ColumnLayout {

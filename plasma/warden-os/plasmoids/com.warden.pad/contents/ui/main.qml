@@ -14,8 +14,8 @@ PlasmoidItem {
     readonly property string screenName: (Screen && Screen.name) ? Screen.name : "display"
 
     readonly property var order: [
-        "voice", "chat", "system", "agents", "bots", "memory",
-        "automations", "calendar", "projects", "goal", "console"
+        "voice", "projects", "chat", "system", "agents", "bots", "memory", "automations",
+        "calendar", "console"
     ]
 
     property string panelId: "chat"
@@ -40,7 +40,7 @@ PlasmoidItem {
     readonly property var labels: ({
         voice: "VOICE", chat: "CHAT", system: "SYSTEM", agents: "AGENTS", bots: "CLOUD BOTS",
         memory: "MEMORY", automations: "AUTOMATIONS", calendar: "CALENDAR",
-        projects: "PROJECTS", goal: "GOAL", console: "OPENCODE"
+        projects: "TASKS", console: "OPENCODE"
     })
 
     function step(delta) {
@@ -68,7 +68,7 @@ PlasmoidItem {
     }
 
     Timer {
-        interval: 1200; running: true; repeat: true; triggeredOnStart: true
+        interval: 1000; running: true; repeat: true; triggeredOnStart: true
         onTriggered: W.get(apiBase, "/api/desktop/state", function (d) {
             if (!d || !d.panels) return;
             var p = d.panels[screenName];

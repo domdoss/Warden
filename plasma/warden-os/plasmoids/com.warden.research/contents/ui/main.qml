@@ -31,7 +31,7 @@ PlasmoidItem {
     implicitHeight: 64
 
     Timer { id: flashTimer; interval: 2200; onTriggered: root.flash = "" }
-    Timer { id: pollTimer; interval: 2500; running: true; repeat: true; triggeredOnStart: true; onTriggered: root.refresh() }
+    Timer { id: pollTimer; interval: 1000; running: true; repeat: true; triggeredOnStart: true; onTriggered: root.refresh() }
 
     function refresh() {
         var xhr = new XMLHttpRequest();

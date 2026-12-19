@@ -6,17 +6,26 @@ screen_h = Window.GetHeight();
 cx = screen_w / 2;
 
 bg = Image("bg.png");
+# Scale the 16:9 background to COVER any screen shape (square, 4:3, ultrawide)
+# instead of drawing it at 1:1 and cropping the middle.
+bg_w = bg.GetWidth();
+bg_h = bg.GetHeight();
+cover = Math.Max(screen_w / bg_w, screen_h / bg_h);
+bg_w = bg_w * cover;
+bg_h = bg_h * cover;
+if (cover != 1)
+    bg = bg.Scale(bg_w, bg_h);
 bg_sprite = Sprite(bg);
-bg_sprite.SetPosition(cx - bg.GetWidth() / 2, screen_h / 2 - bg.GetHeight() / 2);
+bg_sprite.SetPosition(cx - bg_w / 2, screen_h / 2 - bg_h / 2, 0);
 bg_sprite.SetZ(-100);
 
 mark = Image("mark.png");
 mark_sprite = Sprite(mark);
-mark_sprite.SetPosition(cx - mark.GetWidth() / 2, screen_h / 2 - 150);
+mark_sprite.SetPosition(cx - mark.GetWidth() / 2, screen_h / 2 - 150, 0);
 
 word = Image("wordmark.png");
 word_sprite = Sprite(word);
-word_sprite.SetPosition(cx - word.GetWidth() / 2, screen_h / 2 + 120);
+word_sprite.SetPosition(cx - word.GetWidth() / 2, screen_h / 2 + 120, 0);
 
 tick_on = Image("tick-on.png");
 tick_off = Image("tick-off.png");
@@ -24,9 +33,9 @@ tick_off = Image("tick-off.png");
 progress = 0;
 
 fun place_tick(sprite, index) {
-    var step = 24;
-    var x = cx - 6 * step + index * step - 8;
-    sprite.SetPosition(x, screen_h / 2 + 180);
+    step = 24;
+    x = cx - 6 * step + index * step - 8;
+    sprite.SetPosition(x, screen_h / 2 + 180, 10);
     sprite.SetImage(tick_off);
     sprite.SetZ(10);
 }
@@ -63,8 +72,8 @@ fun refresh() {
     set_tick(t9, 0.999);
 }
 
-fun progress_callback(p) {
-    progress = p;
+fun progress_callback(duration, p) {
+    global.progress = p;
 }
 
 Plymouth.SetBootProgressFunction(progress_callback);

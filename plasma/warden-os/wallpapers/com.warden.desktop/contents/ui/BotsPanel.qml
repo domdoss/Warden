@@ -10,7 +10,8 @@ Item {
     id: bp
     property string apiBase: ""
 
-    readonly property string red: "#ff2f3c"
+    property bool planMode: false
+    readonly property string red: planMode ? "#ffcc33" : "#ff2f3c"
     readonly property string ember: "#ff7a45"
     readonly property string border: "#2a0f13"
     readonly property string dim: "#8a5a5f"
@@ -33,7 +34,7 @@ Item {
     }
     onApiBaseChanged: refresh()
     Component.onCompleted: refresh()
-    Timer { interval: 2500; running: true; repeat: true; onTriggered: bp.refresh() }
+    Timer { interval: 1000; running: true; repeat: true; triggeredOnStart: true; onTriggered: bp.refresh() }
 
     readonly property var ts: (status && status.tailscale) ? status.tailscale : ({})
     readonly property int onlineCount: {

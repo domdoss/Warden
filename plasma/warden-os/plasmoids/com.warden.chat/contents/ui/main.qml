@@ -15,13 +15,13 @@ PlasmoidItem {
     readonly property string screenName: (Screen && Screen.name) ? Screen.name : "display"
 
     readonly property var order: [
-        "voice", "chat", "system", "agents", "bots", "memory",
-        "automations", "calendar", "projects", "goal", "console"
+        "voice", "projects", "chat", "system", "agents", "bots", "memory", "automations",
+        "calendar", "console"
     ]
     readonly property var labels: ({
         voice: "VOICE", chat: "CHAT", system: "SYSTEM", agents: "AGENTS", bots: "CLOUD BOTS",
         memory: "MEMORY", automations: "AUTOMATIONS", calendar: "CALENDAR",
-        projects: "PROJECTS", goal: "GOAL", console: "OPENCODE"
+        projects: "TASKS", console: "OPENCODE"
     })
 
     property string panelId: "chat"
@@ -31,6 +31,9 @@ PlasmoidItem {
     property string lastComposer: ""
     property string flash: ""
     property var inputField: null
+    property string editField: ""
+    property string editValue: ""
+    property string lastEditKey: ""
 
     preferredRepresentation: fullRepresentation
     Plasmoid.backgroundHints: PlasmaCore.Types.NoBackground
@@ -45,6 +48,25 @@ PlasmoidItem {
         modeLabel = d.modeLabel || "";
         actionLabel = d.action || "";
         noticeText = d.notice || "";
+        // Plans tab: when GOAL/PROMPT is selected on the dpad, the bottom text
+        // bar becomes an editor for that field.
+        var ef = d.editField || "";
+        var ev = d.editValue || "";
+        if (ef) {
+            root.editField = ef;
+            root.editValue = ev;
+            var key = ef + "|" + ev;
+            if (root.inputField && !root.inputField.activeFocus && key !== root.lastEditKey) {
+                root.lastEditKey = key;
+                root.inputField.text = ev;
+                root.inputField.cursorPosition = ev.length;
+            }
+        } else if (root.editField !== "") {
+            root.editField = "";
+            root.editValue = "";
+            root.lastEditKey = "";
+            if (root.inputField && !root.inputField.activeFocus) root.inputField.text = "";
+        }
         var c = d.composer || "";
         if (c && c !== lastComposer && root.inputField && root.inputField.text.length === 0) {
             lastComposer = c;
@@ -61,6 +83,15 @@ PlasmoidItem {
         if (!t) return;
         root.inputField.text = "";
         lastComposer = "";
+        if (root.panelId === "projects" && root.editField) {
+            W.post(apiBase, "/api/desktop/focus/edit", { tab: "projects", field: root.editField, text: t }, function (d, code) {
+                flash = (code >= 200 && code < 300) ? ("SAVED " + root.editField.toUpperCase()) : ("ERR " + code);
+                flashTimer.restart();
+            });
+            root.lastEditKey = "";
+            root.editValue = "";
+            return;
+        }
         if (root.panelId === "goal") {
             W.post(apiBase, "/api/goal-heartbeat", { goal: t }, function (d, code) {
                 flash = (code >= 200 && code < 300) ? "GOAL SET" : ("ERR " + code);
@@ -76,7 +107,7 @@ PlasmoidItem {
     }
 
     Timer {
-        interval: 1200; running: true; repeat: true; triggeredOnStart: true
+        interval: 1000; running: true; repeat: true; triggeredOnStart: true
         onTriggered: W.get(apiBase, "/api/desktop/state", function (d) {
             if (!d || !d.panels) return;
             var p = d.panels[screenName];
@@ -108,7 +139,7 @@ PlasmoidItem {
                 id: input
                 anchors.fill: parent
                 anchors.margins: 2
-                placeholderText: root.panelId === "console" ? "message opencode…" : root.panelId === "goal" ? "set goal…" : "message Warden…"
+                placeholderText: root.panelId === "console" ? "message opencode…" : root.panelId === "goal" ? "set goal…" : (root.panelId === "projects" && root.editField ? ("edit " + root.editField + "… (type + SEND)") : "message Warden…")
                 color: "#f2e9ea"
                 placeholderTextColor: "#8a5a5f"
                 font.family: "monospace"

@@ -15,12 +15,12 @@ PlasmoidItem {
     readonly property string screenName: (Screen && Screen.name) ? Screen.name : "display"
 
     readonly property var order: [
-        "voice", "chat", "system", "agents", "bots", "memory",
-        "automations", "calendar", "projects", "goal", "console"
+        "voice", "projects", "chat", "system", "agents", "bots", "memory", "automations",
+        "calendar", "console"
     ]
     readonly property var labels: ({
         voice: "VOICE", chat: "CHAT", system: "SYSTEM", agents: "AGENTS", bots: "CLOUD BOTS", memory: "MEMORY",
-        automations: "AUTOMATIONS", calendar: "CALENDAR", projects: "PROJECTS", goal: "GOAL", console: "OPENCODE"
+        automations: "AUTOMATIONS", calendar: "CALENDAR", projects: "TASKS", console: "OPENCODE"
     })
 
     property string panelId: "chat"
@@ -48,7 +48,7 @@ PlasmoidItem {
         PlasmaCore.Action { text: "MEMORY"; onTriggered: root.setPanel("memory") },
         PlasmaCore.Action { text: "AUTOMATIONS"; onTriggered: root.setPanel("automations") },
         PlasmaCore.Action { text: "CALENDAR"; onTriggered: root.setPanel("calendar") },
-        PlasmaCore.Action { text: "PROJECTS"; onTriggered: root.setPanel("projects") },
+        PlasmaCore.Action { text: "TASKS"; onTriggered: root.setPanel("projects") },
         PlasmaCore.Action { text: "GOAL"; onTriggered: root.setPanel("goal") },
         PlasmaCore.Action { text: "OPENCODE"; onTriggered: root.setPanel("console") }
     ]
@@ -149,10 +149,10 @@ PlasmoidItem {
         });
     }
 
-    Timer { interval: 2500; running: true; repeat: true; triggeredOnStart: true; onTriggered: root.sync() }
+    Timer { interval: 1000; running: true; repeat: true; triggeredOnStart: true; onTriggered: root.sync() }
     Timer { interval: 600; running: true; repeat: true; triggeredOnStart: true; onTriggered: root.pollFocus() }
     Timer {
-        interval: 5000; running: true; repeat: true; triggeredOnStart: true
+        interval: 1000; running: true; repeat: true; triggeredOnStart: true
         onTriggered: W.get(apiBase, "/api/telemetry", function (d) { if (d) root.tel = d; })
     }
     Timer { id: flashTimer; interval: 2000; onTriggered: root.flash = "" }

@@ -10,7 +10,8 @@ Item {
     id: rail
     property string apiBase: ""
 
-    readonly property string red: "#ff2f3c"
+    property bool planMode: false
+    readonly property string red: planMode ? "#ffcc33" : "#ff2f3c"
     readonly property string ember: "#ff7a45"
     readonly property string border: "#2a0f13"
     readonly property string dim: "#8a5a5f"
@@ -19,6 +20,7 @@ Item {
 
     property var tel: ({})
     property var stat: ({})
+    property var taskLoop: ({})
     property var events: []
     property var msgs: []
     property var summary: ({ tasks: 0, autom: 0, bots: 0, proj: 0, sched: 0, nextAuto: "" })
@@ -55,7 +57,26 @@ Item {
         if (!last || !last.ts || (Date.now() - last.ts) > 120000) return null;
         return last;
     }
-    readonly property bool busy: !!fg || jobs.length > 0 || liveProg !== null
+    // The task loop's own state is the source of truth for its worker: the
+    // progress line goes quiet during long tool/test commands, so a stale
+    // progress timestamp must not make an active loop look IDLE.
+    readonly property bool loopBusy: {
+        var l = rail.taskLoop || {};
+        if (l.awaitingInput === true) return true;
+        if (l.enabled !== true) return false;
+        var ph = String(l.phase || "");
+        if (ph === "planning" || ph === "executing" || ph === "testing") return true;
+        return !!l.inProgress;
+    }
+    readonly property string loopDetail: {
+        var l = rail.taskLoop || {};
+        if (l.awaitingInput === true) return "task loop · needs input";
+        var cur = l.inProgress || l.nextTask || null;
+        if (cur && cur.title) return "task loop · " + String(cur.title).replace(/\s+/g, " ");
+        var ph = String(l.phase || "");
+        return ph ? ("task loop · " + ph) : "task loop";
+    }
+    readonly property bool busy: !!fg || jobs.length > 0 || liveProg !== null || loopBusy
     readonly property string wardenState: busy ? "WORKING" : "IDLE"
     readonly property string wardenDetail: {
         if (fg) return String(fg.liveLabel || fg.livePhase || "working").replace(/^[^A-Za-z0-9]+\s*/, "");
@@ -64,6 +85,7 @@ Item {
             return ((j.agent ? j.agent + " · " : "") + (j.action || "working"));
         }
         if (liveProg) return String(liveProg.label || liveProg.phase || "working").replace(/^[^A-Za-z0-9]+\s*/, "");
+        if (loopBusy) return loopDetail;
         return "waiting for something to do";
     }
     readonly property var eng: host.engine || ({})
@@ -115,9 +137,9 @@ Item {
     // ── page roll-up: tasks, automations, bots, projects ───────────────────
     function refreshSummary() {
         if (!apiBase) return;
-        W.get(apiBase, "/api/work-tasks", function (d) {
-            if (!d || !d.tasks) return;
-            var open = d.tasks.filter(function (t) { return t.status !== "completed" && t.status !== "cancelled" && t.status !== "done"; });
+        W.get(apiBase, "/api/chamber/tasks", function (d) {
+            if (!d) return;
+            var open = Array.isArray(d.tasks) ? d.tasks : [];
             rail.summary = Object.assign({}, rail.summary, { tasks: open.length });
         });
         W.get(apiBase, "/api/tasks", function (d) {
@@ -163,27 +185,31 @@ Item {
     }
 
     Timer {
-        interval: 2500; running: true; repeat: true; triggeredOnStart: true
+        interval: 1000; running: true; repeat: true; triggeredOnStart: true
         onTriggered: if (rail.apiBase) W.get(rail.apiBase, "/api/telemetry", function (d) { if (d) rail.tel = d; })
     }
     Timer {
-        interval: 2000; running: true; repeat: true; triggeredOnStart: true
+        interval: 1000; running: true; repeat: true; triggeredOnStart: true
         onTriggered: if (rail.apiBase) W.get(rail.apiBase, "/api/status", function (d) { if (d) rail.stat = d; })
     }
     Timer {
-        interval: 60000; running: true; repeat: true; triggeredOnStart: true
+        interval: 1000; running: true; repeat: true; triggeredOnStart: true
+        onTriggered: if (rail.apiBase) W.get(rail.apiBase, "/api/task-loop", function (d) { if (d) rail.taskLoop = d; })
+    }
+    Timer {
+        interval: 1000; running: true; repeat: true; triggeredOnStart: true
         onTriggered: rail.refreshEvents()
     }
     Timer {
-        interval: 30000; running: true; repeat: true; triggeredOnStart: true
+        interval: 1000; running: true; repeat: true; triggeredOnStart: true
         onTriggered: rail.refreshSummary()
     }
     Timer {
-        interval: 60000; running: true; repeat: true; triggeredOnStart: true
+        interval: 1000; running: true; repeat: true; triggeredOnStart: true
         onTriggered: rail.refreshMail()
     }
     Timer {
-        interval: 15000; running: true; repeat: true; triggeredOnStart: true
+        interval: 1000; running: true; repeat: true; triggeredOnStart: true
         onTriggered: rail.refreshMsgs()
     }
 
@@ -260,7 +286,7 @@ Item {
                     spacing: 12
                     Text {
                         text: rail.busy && rail.jobs.length ? (rail.jobs.length + (rail.jobs.length > 1 ? " jobs" : " job"))
-                            : (rail.busy && rail.liveProg ? "task loop" : "no jobs")
+                            : (rail.busy && (rail.liveProg || rail.loopBusy) ? "task loop" : "no jobs")
                         color: rail.busy ? rail.ember : rail.dim
                         font.family: "monospace"; font.pixelSize: 11
                     }

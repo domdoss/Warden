@@ -12,9 +12,15 @@ WallpaperItem {
     readonly property string apiBase: "http://127.0.0.1:3200"
     readonly property string screenName: (Screen && Screen.name) ? Screen.name : "display"
 
-    readonly property string red: "#ff2f3c"
-    readonly property string deepRed: "#b3121a"
-    readonly property string ember: "#ff7a45"
+    property bool planMode: false
+    property string planPhase: ""
+    // The actor label: Taskmaster while task mode is planning (its seat),
+    // Atlas the rest of the time.
+    readonly property string actor: (planMode && planPhase === "planning") ? "taskmaster" : "atlas"
+    readonly property string yellow: "#ffcc33"
+    readonly property string red: planMode ? yellow : "#ff2f3c"
+    readonly property string deepRed: planMode ? "#8a6a10" : "#b3121a"
+    readonly property string ember: planMode ? "#ffd766" : "#ff7a45"
     readonly property string ink: "#050304"
     readonly property string card: "#100b0c0e"
     readonly property string border: "#2a0f13"
@@ -24,18 +30,36 @@ WallpaperItem {
     property string panelId: (root.configuration && root.configuration.Panel) ? root.configuration.Panel : "chat"
 
     readonly property var order: [
-        "voice", "chat", "system", "agents", "bots", "memory",
-        "automations", "calendar", "projects", "goal", "console"
+        "voice", "projects", "chat", "system", "agents", "bots", "memory", "automations",
+        "calendar", "console"
     ]
     readonly property var labels: ({
         voice: "VOICE", chat: "CHAT", system: "SYSTEM", agents: "AGENTS", bots: "CLOUD BOTS", memory: "MEMORY",
-        automations: "AUTOMATIONS", calendar: "CALENDAR", projects: "PROJECTS", goal: "GOAL", console: "OPENCODE"
+        automations: "AUTOMATIONS", calendar: "CALENDAR", projects: "TASKS", console: "OPENCODE"
     })
 
     property var sysData: ({})
     property var tel: ({})
     property var lastUser: ({})
     property var status: ({})
+    // Reactive clock so the status pill's elapsed seconds tick every second
+    // between API polls (and age out promptly when the API is stalled).
+    property double nowMs: Date.now()
+
+    // Sparkline history for the background-jobs status card.
+    function zeroHist() {
+        var a = [];
+        for (var i = 0; i < 60; i++) a.push(0);
+        return a;
+    }
+    property var jobHist: zeroHist()
+    onStatusChanged: {
+        var jobs = (root.status && root.status.jobs) ? root.status.jobs : [];
+        var jh = root.jobHist.slice();
+        jh.push(jobs.length);
+        if (jh.length > 60) jh.shift();
+        root.jobHist = jh;
+    }
 
     function shortText(t, n) {
         var s = String(t || "").replace(/\s+/g, " ").trim();
@@ -47,7 +71,7 @@ WallpaperItem {
         var p = (root.status && root.status.progress) ? root.status.progress : [];
         if (!p.length) return null;
         var last = p[p.length - 1];
-        if (!last || !last.ts || (Date.now() - last.ts) > 120000) return null;
+        if (!last || !last.ts || (root.nowMs - last.ts) > 120000) return null;
         return last;
     }
 
@@ -57,7 +81,7 @@ WallpaperItem {
         var ph = String(p.phase || "");
         var lbl = root.shortText(String(p.label || "").replace(/^[^A-Za-z0-9]+\s*/, ""), 46);
         if (!lbl) return ph;
-        if (ph === "tool") return "atlas · " + lbl;
+        if (ph === "tool") return root.actor + " · " + lbl;
         if (ph === "status") return lbl;
         return ph + " · " + lbl;
     }
@@ -66,14 +90,24 @@ WallpaperItem {
     function turnSource() {
         var u = root.lastUser || {};
         var who = String(u.sender || "");
-        if (who === "dashboard") return "atlas · you";
+        if (who === "dashboard") return root.actor + " · you";
         if (who === "automation") return "automation · " + root.shortText(u.text, 40);
-        if (who.indexOf("tg:") === 0) return "atlas · telegram";
+        if (who.indexOf("tg:") === 0) return root.actor + " · telegram";
         if (who === "Jarvis") return "jarvis";
         if (who === "scheduler") return "automation";
-        return "atlas · thinking";
+        return root.actor + " · thinking";
     }
     property var vitals: ({})
+    property var taskLoop: ({})
+    readonly property bool taskLoopBusy: {
+        var tl = root.taskLoop || {};
+        return !!tl.enabled && ["planning", "executing", "testing"].indexOf(String(tl.phase || "")) >= 0;
+    }
+    readonly property bool statusGroupActive: {
+        var gs = (root.status && root.status.groups) ? root.status.groups : [];
+        for (var i = 0; i < gs.length; i++) if (gs[i] && gs[i].active) return true;
+        return false;
+    }
 
     function cronHuman(c) {
         if (!c) return "—";
@@ -114,7 +148,6 @@ WallpaperItem {
         if (id === "automations") return "AutomationsPanel.qml";
         if (id === "calendar") return "CalendarPanel.qml";
         if (id === "projects") return "ProjectPanel.qml";
-        if (id === "goal") return "GoalPanel.qml";
         if (id === "console") return "ConsolePanel.qml";
         return "ListPanel.qml";
     }
@@ -139,6 +172,7 @@ WallpaperItem {
     // ── background: black with a red bloom ───────────────────────────────────
     Rectangle { anchors.fill: parent; color: "#050304" }
     Canvas {
+        id: bloom
         anchors.fill: parent
         onWidthChanged: requestPaint()
         onHeightChanged: requestPaint()
@@ -147,13 +181,13 @@ WallpaperItem {
             ctx.clearRect(0, 0, width, height);
             if (width < 2 || height < 2) return;
             var g = ctx.createRadialGradient(width * 0.72, height * 0.18, 40, width * 0.72, height * 0.18, Math.max(width, height) * 0.9);
-            g.addColorStop(0, "rgba(179,32,45,0.13)");
-            g.addColorStop(0.45, "rgba(120,25,36,0.045)");
+            g.addColorStop(0, root.planMode ? "rgba(255,204,51,0.16)" : "rgba(179,32,45,0.13)");
+            g.addColorStop(0.45, root.planMode ? "rgba(180,140,20,0.055)" : "rgba(120,25,36,0.045)");
             g.addColorStop(1, "rgba(0,0,0,0)");
             ctx.fillStyle = g;
             ctx.fillRect(0, 0, width, height);
             var g2 = ctx.createRadialGradient(width * 0.1, height * 0.9, 20, width * 0.1, height * 0.9, Math.max(width, height) * 0.7);
-            g2.addColorStop(0, "rgba(255,122,69,0.04)");
+            g2.addColorStop(0, root.planMode ? "rgba(255,204,51,0.05)" : "rgba(255,122,69,0.04)");
             g2.addColorStop(1, "rgba(0,0,0,0)");
             ctx.fillStyle = g2;
             ctx.fillRect(0, 0, width, height);
@@ -183,7 +217,14 @@ WallpaperItem {
     }
 
     Timer {
-        interval: 5000
+        interval: 1000
+        running: true
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: root.nowMs = Date.now()
+    }
+    Timer {
+        interval: 1000
         running: true
         repeat: true
         triggeredOnStart: true
@@ -192,21 +233,35 @@ WallpaperItem {
     // Warden's own phase (thinking/responding/tool/…) — the source the status
     // pill reads via root.status.progress. Without this poll it was always idle.
     Timer {
-        interval: 4000
+        interval: 1000
         running: true
         repeat: true
         triggeredOnStart: true
-        onTriggered: W.get(root.apiBase, "/api/status", function (d) { if (d) root.status = d; })
+        onTriggered: {
+            W.get(root.apiBase, "/api/status", function (d) { if (d) root.status = d; });
+            W.get(root.apiBase, "/api/task-loop", function (d) { if (d) root.taskLoop = d; });
+        }
     }
     Timer {
-        interval: 30000
+        interval: 1000
         running: true
         repeat: true
         triggeredOnStart: true
         onTriggered: W.get(root.apiBase, "/api/heartbeat", function (d) { if (d) root.vitals = d; })
     }
+    onPlanModeChanged: bloom.requestPaint()
     Timer {
-        interval: 800
+        interval: 1000
+        running: true
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: W.get(root.apiBase, "/api/plan-mode", function (d) {
+            if (d && d.enabled !== undefined) root.planMode = !!d.enabled;
+            if (d && d.phase !== undefined) root.planPhase = String(d.phase || "");
+        })
+    }
+    Timer {
+        interval: 1000
         running: true
         repeat: true
         triggeredOnStart: true
@@ -324,12 +379,15 @@ WallpaperItem {
                     border.color: pillBusy ? root.red : root.border
                     Behavior on border.color { ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
 
+                    readonly property var fgGroup: {
+                        var gs = (root.status && root.status.groups) ? root.status.groups : [];
+                        for (var i = 0; i < gs.length; i++) if (gs[i] && gs[i].active) return gs[i];
+                        return null;
+                    }
                     readonly property var prog: {
-                        var p = (root.status && root.status.progress) ? root.status.progress : [];
-                        if (!p.length) return null;
-                        var last = p[p.length - 1];
-                        if (!last || !last.ts || (Date.now() - last.ts) > 120000) return null;
-                        return last;
+                        var g = statusPill.fgGroup;
+                        if (!g) return null;
+                        return { phase: g.livePhase || "tool", label: g.liveLabel || "", ts: g.liveTs || 0 };
                     }
                     readonly property bool pillBusy: prog !== null
                     readonly property var hist: (root.tel.host && root.tel.host.utilHist)
@@ -383,13 +441,13 @@ WallpaperItem {
                                         .replace(/^[^A-Za-z0-9]+\s*/, ""), 46);
                                     if (["iris", "mercury", "vulkan", "sentry", "artemis", "council", "taskmaster"].indexOf(ph) >= 0)
                                         return ph + " · " + (lbl || "working");
-                                    if (ph === "tool") return "atlas · " + (lbl || "running a tool");
+                                    if (ph === "tool") return root.actor + " · " + (lbl || "running a tool");
                                     var u = root.lastUser || {};
                                     var who = String(u.sender || "");
                                     var actor = who === "dashboard" ? "you"
                                         : who === "automation" ? "automation"
                                         : who.indexOf("tg:") === 0 ? "telegram"
-                                        : (who || "atlas");
+                                        : (who || root.actor);
                                     var task = root.shortText(u.text || "", 44);
                                     var stage = ph === "responding" ? "responding"
                                         : ph === "thinking" ? "thinking" : "";
@@ -412,12 +470,12 @@ WallpaperItem {
                                         var e = root.tel.host && root.tel.host.engine ? root.tel.host.engine : {};
                                         if (e.tok_s) parts.push(Math.round(e.tok_s) + " tok/s");
                                         if (statusPill.prog.ts)
-                                            parts.push(Math.round((Date.now() - statusPill.prog.ts) / 1000) + "s");
+                                            parts.push(Math.round((root.nowMs - statusPill.prog.ts) / 1000) + "s");
                                         return parts.join("   ·   ") || "working";
                                     }
                                     var s = statusPill.lastSpan;
                                     if (s) {
-                                        var ago = Math.max(1, Math.round((Date.now() - s.end) / 60000));
+                                        var ago = Math.max(1, Math.round((root.nowMs - s.end) / 60000));
                                         return "last job " + Math.round((s.end - s.start) / 1000) + "s · "
                                             + Math.round(s.peak) + "% · " + ago + "m ago";
                                     }
@@ -457,6 +515,144 @@ WallpaperItem {
                                 ctx.lineTo(x0, height);
                                 ctx.closePath();
                                 ctx.fillStyle = statusPill.pillBusy ? "rgba(255,59,69,0.16)" : "rgba(138,90,95,0.12)";
+                                ctx.fill();
+                            }
+                        }
+                    }
+                }
+
+                // ── Background jobs status card (sibling of the atlas pill) ──
+                Rectangle {
+                    id: jobsCard
+                    height: 54
+                    width: 280
+                    radius: 9
+                    color: "#990d0809"
+                    border.width: 1
+                    border.color: jobsCard.cardBusy ? root.red : root.border
+                    Behavior on border.color { ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
+
+                    readonly property var jobs: {
+                        var js = (root.status && root.status.jobs) ? root.status.jobs.slice() : [];
+                        var tl = root.taskLoop || {};
+                        if (root.taskLoopBusy && !js.some(function (j) { return j && j.id === "task-loop"; })) {
+                            var cur = tl.inProgress || tl.nextTask || {};
+                            js.unshift({
+                                id: "task-loop",
+                                agent: "task-loop",
+                                task: String(cur.title || "task loop"),
+                                calls: 0,
+                                lastAction: String(tl.phase || "working"),
+                                elapsed: 0,
+                                idle: 0
+                            });
+                        }
+                        return js;
+                    }
+                    readonly property bool cardBusy: jobs.length > 0
+                    readonly property var topJob: cardBusy ? jobs[0] : ({})
+                    readonly property var hist: root.jobHist
+
+                    onHistChanged: jobsSpark.requestPaint()
+                    onCardBusyChanged: jobsSpark.requestPaint()
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 12
+                        anchors.rightMargin: 12
+                        spacing: 10
+
+                        Item {
+                            Layout.preferredWidth: 16
+                            Layout.preferredHeight: 16
+
+                            Rectangle {
+                                anchors.centerIn: parent
+                                width: 16; height: 16; radius: 8
+                                color: "#55ff3b45"
+                                visible: jobsCard.cardBusy
+                                SequentialAnimation on opacity {
+                                    running: jobsCard.cardBusy
+                                    loops: Animation.Infinite
+                                    NumberAnimation { from: 0.9; to: 0.15; duration: 900; easing.type: Easing.InOutQuad }
+                                    NumberAnimation { from: 0.15; to: 0.9; duration: 900; easing.type: Easing.InOutQuad }
+                                }
+                            }
+                            Rectangle {
+                                anchors.centerIn: parent
+                                width: 8; height: 8; radius: 4
+                                color: jobsCard.cardBusy ? root.red : "#5a3d41"
+                            }
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 0
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: {
+                                    if (!jobsCard.cardBusy) return "jobs";
+                                    var j = jobsCard.topJob;
+                                    var more = jobsCard.jobs.length > 1
+                                        ? " +" + (jobsCard.jobs.length - 1) : "";
+                                    return root.shortText(String(j.id || j.agent || "job"), 18) + more;
+                                }
+                                color: root.text
+                                font.pixelSize: 16
+                                font.bold: jobsCard.cardBusy
+                                elide: Text.ElideRight
+                            }
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: {
+                                    if (!jobsCard.cardBusy) return "no background jobs";
+                                    var j = jobsCard.topJob;
+                                    if (String(j.id || "") === "task-loop") {
+                                        return String(j.lastAction || "working") + " · " + root.shortText(String(j.task || "task loop"), 34);
+                                    }
+                                    var elapsed = Math.round(Number(j.elapsed) || 0);
+                                    var calls = Number(j.calls) || 0;
+                                    var act = root.shortText(String(j.lastAction || j.task || "working"), 12);
+                                    return act + " · " + calls + " calls · " + elapsed + "s";
+                                }
+                                color: root.dim
+                                font.pixelSize: 11
+                                elide: Text.ElideRight
+                            }
+                        }
+
+                        Canvas {
+                            id: jobsSpark
+                            Layout.preferredWidth: 96
+                            Layout.preferredHeight: 28
+
+                            onPaint: {
+                                var ctx = getContext("2d");
+                                ctx.clearRect(0, 0, width, height);
+                                var h = jobsCard.hist;
+                                if (!h || h.length < 2) return;
+                                var maxV = 1;
+                                for (var m = 0; m < h.length; m++) if (h[m] > maxV) maxV = h[m];
+                                var n = h.length;
+                                var step = width / 59;
+                                var x0 = width - (n - 1) * step;
+                                ctx.beginPath();
+                                for (var i = 0; i < n; i++) {
+                                    var v = Math.max(0, Math.min(maxV, h[i])) / maxV;
+                                    var x = x0 + i * step;
+                                    var y = height - 2 - v * (height - 4);
+                                    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+                                }
+                                ctx.lineWidth = 1.6;
+                                ctx.lineJoin = "round";
+                                ctx.strokeStyle = jobsCard.cardBusy ? "#ff3b45" : "#8a5a5f";
+                                ctx.stroke();
+                                ctx.lineTo(width, height);
+                                ctx.lineTo(x0, height);
+                                ctx.closePath();
+                                ctx.fillStyle = jobsCard.cardBusy ? "rgba(255,59,69,0.16)" : "rgba(138,90,95,0.12)";
                                 ctx.fill();
                             }
                         }
@@ -606,6 +802,7 @@ WallpaperItem {
                             if (item) {
                                 item.apiBase = root.apiBase;
                                 if (item.panelKind !== undefined) item.panelKind = root.panelId;
+                                if (item.planMode !== undefined) item.planMode = Qt.binding(function () { return root.planMode; });
                                 panelFade.restart();
                             }
                         }
@@ -633,6 +830,7 @@ WallpaperItem {
                     anchors.margins: 9
                     apiBase: root.apiBase
                     panelKind: root.panelId
+                    planMode: root.planMode
                 }
             }
         }

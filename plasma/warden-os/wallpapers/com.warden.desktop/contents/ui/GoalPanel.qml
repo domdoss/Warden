@@ -16,7 +16,8 @@ Item {
     property string modeLabel: ""
     property string actionLabel: ""
 
-    readonly property string red: "#ff2f3c"
+    property bool planMode: false
+    readonly property string red: planMode ? "#ffcc33" : "#ff2f3c"
     readonly property string ember: "#ff7a45"
     readonly property string border: "#2a0f13"
     readonly property string dim: "#8a5a5f"
@@ -38,14 +39,14 @@ Item {
     function load() {
         if (!apiBase) return;
         W.get(apiBase, "/api/goal-heartbeat", function (d) {
-            if (d) cfg = d;
+            if (d) root.cfg = d;
         });
         W.get(apiBase, "/api/desktop/focus?tab=goal", function (d) {
             if (!d) return;
-            focusItems = Array.isArray(d.items) ? d.items : [];
-            selIndex = typeof d.index === "number" ? d.index : 0;
-            modeLabel = d.modeLabel || "";
-            actionLabel = d.action || "";
+            root.focusItems = Array.isArray(d.items) ? d.items : [];
+            root.selIndex = typeof d.index === "number" ? d.index : 0;
+            root.modeLabel = d.modeLabel || "";
+            root.actionLabel = d.action || "";
         });
     }
 
@@ -53,16 +54,16 @@ Item {
         if (!apiBase) return;
         W.get(apiBase, "/api/desktop/focus?tab=goal&light=1", function (d) {
             if (!d) return;
-            focusItems = Array.isArray(d.items) ? d.items : [];
-            selIndex = typeof d.index === "number" ? d.index : 0;
-            modeLabel = d.modeLabel || "";
-            actionLabel = d.action || "";
+            root.focusItems = Array.isArray(d.items) ? d.items : [];
+            root.selIndex = typeof d.index === "number" ? d.index : 0;
+            root.modeLabel = d.modeLabel || "";
+            root.actionLabel = d.action || "";
         });
     }
 
     onApiBaseChanged: load()
     Component.onCompleted: load()
-    Timer { interval: 2000; running: true; repeat: true; onTriggered: root.load() }
+    Timer { interval: 1000; running: true; repeat: true; triggeredOnStart: true; onTriggered: root.load() }
     Timer { interval: 200; running: true; repeat: true; onTriggered: root.cursor() }
 
     ColumnLayout {

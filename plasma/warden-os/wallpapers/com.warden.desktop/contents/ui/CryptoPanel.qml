@@ -14,7 +14,8 @@ Item {
     property var status: ({})
     property var connect: ({})
 
-    readonly property string red: "#ff2f3c"
+    property bool planMode: false
+    readonly property string red: planMode ? "#ffcc33" : "#ff2f3c"
     readonly property string ember: "#ff7a45"
     readonly property string border: "#2a0f13"
     readonly property string dim: "#8a5a5f"
@@ -57,14 +58,14 @@ Item {
         // a bot just enrolled → the code that let it in is spent, show a new one
         const n = (status && Array.isArray(status.bots)) ? status.bots.length : -1;
         if (n !== lastBotCount) {
-            lastBotCount = n;
-            qrTick = Date.now();
-            qrError = "";
+            cp.lastBotCount = n;
+            cp.qrTick = Date.now();
+            cp.qrError = "";
         }
     }
     onApiBaseChanged: refresh()
     Component.onCompleted: refresh()
-    Timer { interval: 4000; running: true; repeat: true; onTriggered: cp.refresh() }
+    Timer { interval: 1000; running: true; repeat: true; triggeredOnStart: true; onTriggered: cp.refresh() }
 
     ColumnLayout {
         anchors.fill: parent

@@ -19,7 +19,7 @@ desk:   Plasma global theme      ->  WardenRed colors, warden-black theme,
 | `colorschemes/WardenRed.colors` | KDE color scheme (base of every color in the unit) |
 | `desktoptheme/warden-black/` | Plasma desktop theme |
 | `wallpapers/com.warden.desktop/` | the live hologram wallpaper plugin (LATTICE default, gaze, labels, rings) |
-| `plasmoids/com.warden.*` | the Warden widgets (dock, stats, tabs, pad, chat, orb, console, dashboard) |
+| `plasmoids/com.warden.*` | the Warden widgets (dock, stats, tabs, pad, chat, console, dashboard) |
 | `look-and-feel/org.warden.os/` | Plasma global theme: colors + plasma theme + KSplash + preview |
 | `sddm/warden-os/` | SDDM login theme (QML, based on the Plasma greeter components) |
 | `plymouth/warden-os/` | script-plugin boot splash (mark, wordmark, progress ticks) |

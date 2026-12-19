@@ -17,8 +17,8 @@ PlasmoidItem {
     readonly property string screenName: (Screen && Screen.name) ? Screen.name : "display"
 
     readonly property var order: [
-        "voice", "chat", "system", "agents", "bots", "memory",
-        "automations", "calendar", "projects", "goal", "console"
+        "voice", "projects", "chat", "system", "agents", "bots", "memory", "automations",
+        "calendar", "console"
     ]
     readonly property var shortLabels: ({
         voice: "Voice", chat: "Chat", system: "System", agents: "Agents", bots: "Bots",
@@ -81,7 +81,7 @@ PlasmoidItem {
     Timer { id: replyPoll; interval: 900; repeat: true; onTriggered: root.pollReply() }
     Timer { interval: 450; running: true; repeat: true; onTriggered: root.dots = (root.dots + 1) % 4 }
     Timer { interval: 300; running: true; repeat: true; onTriggered: root.checkAsk() }
-    Timer { interval: 5000; running: true; repeat: true; onTriggered: root.refreshContext() }
+    Timer { interval: 1000; running: true; repeat: true; triggeredOnStart: true; onTriggered: root.refreshContext() }
     Timer {
         id: giveUp
         interval: 120000
@@ -337,7 +337,7 @@ PlasmoidItem {
             Layout.minimumHeight: 36
             Layout.fillHeight: true
 
-            Timer { interval: 1200; running: true; repeat: true; triggeredOnStart: true; onTriggered: root.poll() }
+            Timer { interval: 1000; running: true; repeat: true; triggeredOnStart: true; onTriggered: root.poll() }
             Timer { interval: 300; running: true; repeat: true; onTriggered: root.poll() }
 
             // backplate

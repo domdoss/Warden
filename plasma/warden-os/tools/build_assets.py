@@ -146,8 +146,11 @@ def main():
     # gate at boot, keep for the splash. Dimmed + vignetted so the UI reads.
     art_background("nightwatch", dim=0.66, vignette=0.66).save(OUT / "sddm-bg.png")
     print("sddm-bg.png  (nightwatch)")
-    art_background("gate", dim=0.58, vignette=0.70).save(OUT / "plymouth-bg.png")
-    print("plymouth-bg.png  (gate)")
+    # No baked wordmark on the Plymouth background: the script draws the
+    # centered mark/wordmark itself, and a baked corner label gets cropped on
+    # non-16:9 (square/4:3) boot screens.
+    art_background("gate", dim=0.58, vignette=0.70, wordmark=False).save(OUT / "plymouth-bg.png")
+    print("plymouth-bg.png  (gate, no baked wordmark)")
     art_background("keep", dim=0.58, vignette=0.70).save(OUT / "ksplash-bg.png")
     print("ksplash-bg.png  (keep)")
     art_background("nightwatch", dim=0.66, vignette=0.66).save(OUT / "boot-splash.bmp")
