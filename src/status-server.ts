@@ -5817,7 +5817,9 @@ export function startStatusServer(d: StatusDeps): void {
         const body = parseJson(await parseBody(req)) as { enabled?: boolean; toggle?: boolean };
         const cur = taskModeNow();
         const want = body.enabled !== undefined ? !!body.enabled : (body.toggle === true ? !cur : cur);
-        if (want !== cur) { if (want) enableTaskMode(); else disableTaskMode(); }
+        // Explicit "start task mode" must ALWAYS start a fresh briefing, even
+        // if task mode was left on from a previous run (stale phase=planning).
+        if (want) enableTaskMode(); else if (cur) disableTaskMode();
         const enabled = taskModeNow();
         return json(res, { ok: true, enabled, planMode: enabled, taskMode: enabled, phase: taskPhaseNow(), model: planModelNow(), execModel: planExecModelNow(), automated: true });
       }
