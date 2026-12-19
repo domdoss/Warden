@@ -265,11 +265,13 @@ function taskDependsOn(t: WorkTask): string[] {
   }
 }
 
-function isRunnablePending(t: WorkTask, byParent: Map<string, WorkTask[]>): boolean {
+function isRunnablePending(t: WorkTask, byParent: Map<string, WorkTask[]>, byIdIn?: Map<string, WorkTask>): boolean {
   if (t.status !== 'pending' || Number(t.deferred) || hasIncompleteChildren(t, byParent)) return false;
   const deps = taskDependsOn(t);
   if (deps.length) {
-    const byId = new Map(getWorkTasks().map((x) => [x.id, x]));
+    // One shared index per pass — building this per task was O(N^2) at 237
+    // tasks and pinned the event loop on every /api/task-loop poll.
+    const byId = byIdIn || new Map(getWorkTasks().map((x) => [x.id, x]));
     for (const d of deps) {
       const dep = byId.get(d);
       if (!dep) continue; // unknown dep — ignore rather than deadlock
@@ -875,8 +877,10 @@ export async function runTaskLoopStep(): Promise<void> {
     // 2. Otherwise pick the next runnable pending task in explicit position
     //    order; a parent waits until all of its subtasks are completed.
     if (!chosen) {
-      const byParent = childrenIndex(projectTasksFor(projectId));
-      const pick = sortPending(all.filter((t) => isRunnablePending(t, byParent)))[0];
+      const allProj = projectTasksFor(projectId);
+      const byParent = childrenIndex(allProj);
+      const byId = new Map(allProj.map((t) => [t.id, t]));
+      const pick = sortPending(all.filter((t) => isRunnablePending(t, byParent, byId)))[0];
       if (pick) chosen = pick;
     }
 
@@ -899,8 +903,10 @@ export async function runTaskLoopStep(): Promise<void> {
           updateWorkTask(t.id, { status: 'pending', attempts: 0, deferred: 0, priority: 'urgent', completion_evidence: '' });
         }
         const refreshed = openTasks(projectId);
-        const byParent = childrenIndex(projectTasksFor(projectId));
-        const retryQueue = refreshed.filter((t) => isRunnablePending(t, byParent));
+        const allProj2 = projectTasksFor(projectId);
+        const byParent = childrenIndex(allProj2);
+        const byId = new Map(allProj2.map((t) => [t.id, t]));
+        const retryQueue = refreshed.filter((t) => isRunnablePending(t, byParent, byId));
         chosen = sortPending(retryQueue)[0];
         if (deps) {
           deps.notify(`TASK LOOP ↻ retrying ${retryable.length} failed task(s) from the top.`, 'task-loop');
@@ -1231,8 +1237,10 @@ export function getTaskLoopStatus() {
   const state = readTaskLoopState();
   const open = openTasks(projectId);
   const inProgress = open.find((t) => t.status === 'in_progress') || null;
-  const byParent = childrenIndex(projectTasksFor(projectId));
-  const pending = sortPending(open.filter((t) => isRunnablePending(t, byParent)));
+  const allProj = projectTasksFor(projectId);
+  const byParent = childrenIndex(allProj);
+  const byId = new Map(allProj.map((t) => [t.id, t]));
+  const pending = sortPending(open.filter((t) => isRunnablePending(t, byParent, byId)));
   const review = open.filter((t) => t.status === 'review');
   const next = inProgress || pending[0] || null;
   return {
