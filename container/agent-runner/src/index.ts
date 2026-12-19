@@ -7281,8 +7281,10 @@ Rewrite the briefing into TWO things:
 Return ONE JSON object and NOTHING else (no markdown fences, no commentary):
 {"loop_prompt":"<rewritten task loop prompt>","goal":"<rewritten task loop goal>"}
 
+Tools: Read/Glob/Grep read the files the briefing names; mcp__marm__marm_smart_recall searches memory; WebSearch/WebFetch research the web. Use them to ground the plan — then your FINAL message must be the JSON object and nothing else.
+
 Rules:
-- JSON only. No prose before or after, no tools.
+- Final answer: one JSON object only. No prose before or after.
 - Never copy the briefing verbatim; rewrite it into real execution instructions.
 - Be specific and self-contained: a cold worker gets only the loop prompt and its task.
 - Preserve every agreed constraint and hard gate from the briefing.`;
@@ -7309,8 +7311,10 @@ Break the goal into a complete ordered task queue with nested subtasks. Return O
   ]
 }
 
+Tools: Read/Glob/Grep read the files the task names; mcp__marm__marm_smart_recall searches memory; WebSearch/WebFetch research the web. Use them to ground the queue — then your FINAL message must be the JSON object and nothing else.
+
 Rules:
-- JSON only. No prose before or after, no tools.
+- Final answer: one JSON object only. No prose before or after.
 - Every agreed step MUST become a task; put the entire queue in "tasks"; use nested "subtasks" for child tasks.
 - description must be a self-contained mini-plan for the task (context, objective, concrete actions, done-when, check) so a colder/lower model can execute it.
 - definition_of_done is REQUIRED on every task: array of strings "<criterion> — <proof>" (concrete proof, or "n/a: reason").
@@ -7508,7 +7512,16 @@ async function main() {
     // transcript + goal + task list), the taskmaster model, the project tool.
     if (containerInput.agent === 'taskmaster') {
         try {
-            const toolsDefs: any[] = [];
+            // Taskmaster is not blind: it can read the files the briefing names
+            // (Read/Glob/Grep), pull memory (MARM), and use web research tools.
+            // It still returns one JSON object as its final answer.
+            const tmToolNames = ['Read', 'Glob', 'Grep', 'WebSearch', 'WebFetch'];
+            const tmNames = new Set(registry.getAllToolNames());
+            const toolsDefs: any[] = [
+                ...registry.getDefinitions(tmToolNames.filter((n) => tmNames.has(n))),
+                ...mcpToolDefsForServers(['marm']),
+            ];
+            log(`[taskmaster] tools: ${toolsDefs.map((t: any) => t?.function?.name).join(', ') || '(none)'}`);
             const rawTmPrompt = String(containerInput.prompt || '');
             const tmPassTasks = /^\[TASKMASTER_PASS:tasks\]\s*/i.test(rawTmPrompt);
             const tmPrompt = rawTmPrompt.replace(/^\[TASKMASTER_PASS:(?:plan|tasks)\]\s*/i, '');
