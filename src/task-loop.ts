@@ -44,6 +44,8 @@ const PRIORITY_RANK: Record<string, number> = { urgent: 0, high: 1, medium: 2, l
 export interface TaskLoopDeps {
   runWorker(prompt: string, model: string, opts?: { tools?: string[] }): Promise<{ content: string; exitCode: number | null }>;
   notify(text: string, senderName?: string): void;
+  /** Deliver a message the chat seat (Atlas) picks up and answers. */
+  wakeSeat?: (text: string) => void;
   /** Kill the live worker child (STOP button / loop disabled). */
   killWorker?: () => void;
 }
@@ -359,6 +361,9 @@ function taskSummary(t: WorkTask) {
 }
 
 let loopTimer: ReturnType<typeof setTimeout> | null = null;
+// Set on an explicit start; consumed once if the loop finds a deadlock so Atlas
+// is messaged to offer a fix. The automatic 5-min tick never sets it.
+let notifySeatOnStart = false;
 
 function cancelLoopTick(): void {
   if (loopTimer) {
@@ -931,6 +936,16 @@ export async function runTaskLoopStep(): Promise<void> {
     }
 
     if (!chosen) {
+      if (notifySeatOnStart && deps && all.length > 0) {
+        notifySeatOnStart = false;
+        const projAll = projectTasksFor(projectId);
+        const byParentD = childrenIndex(projAll);
+        const childBlocked = all.filter((t) => hasIncompleteChildren(t, byParentD));
+        const depBlocked = all.filter((t) => !hasIncompleteChildren(t, byParentD) && taskDependsOn(t).length > 0);
+        const sample = all.slice(0, 6).map((t) => `[${t.id}] ${oneLine(t.title, 50)}`).join('; ');
+        const msg = `TASK LOOP ⛔ deadlock on start — ${all.length} open task(s), none runnable (${childBlocked.length} waiting on unfinished children, ${depBlocked.length} on unmet depends_on). Blocked: ${sample}. Offer the owner a fix (clear the blocker) or force it through.`;
+        try { if (deps.wakeSeat) deps.wakeSeat(msg); else deps.notify(msg, 'task-loop'); } catch { /* best effort */ }
+      }
       state.phase = 'idle';
       state.currentTaskId = null;
       state.jobId = null;
@@ -940,6 +955,7 @@ export async function runTaskLoopStep(): Promise<void> {
       scheduleLoopTick(Math.max(1, cfg.intervalMinutes || 5) * 60_000);
       return;
     }
+    notifySeatOnStart = false;
 
     // Evidence discipline gate: a task cannot start without a declared
     // definition-of-done checklist (proof per item, or n/a with a reason).
@@ -1193,6 +1209,7 @@ export function syncTaskLoopTask(cfgIn?: GoalHeartbeatConfig): void {
     cancelLoopTick();
     return;
   }
+  notifySeatOnStart = true;
   scheduleLoopTick(150);
 }
 

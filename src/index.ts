@@ -5103,6 +5103,21 @@ async function main(): Promise<void> {
       timeoutMs: 45 * 60 * 1000,
       callbacks: buildAgentCallbacks(),
     } as any).then((r) => ({ content: r.content, exitCode: r.exitCode })),
+    wakeSeat: (text: string) => {
+      try {
+        storeMessage({
+          id: `task-loop-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          chat_jid: OWNER_JID,
+          sender: 'automation',
+          sender_name: 'Task Loop',
+          content: text,
+          timestamp: new Date().toISOString(),
+          is_from_me: true,
+          is_bot_message: false,
+          idea: 'scheduled',
+        });
+      } catch { /* best effort */ }
+    },
     killWorker: () => { killSyncAgents('task-loop'); },
     notify: (text, senderName) => {
       try {
