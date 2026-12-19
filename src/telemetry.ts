@@ -557,7 +557,7 @@ async function bots(): Promise<any[]> {
     });
 }
 
-async function snapshot(): Promise<any> {
+async function buildSnapshot(): Promise<any> {
     const [gpuRows, diskRows, userSvc, sysSvc, procs, botRows, gpuProcesses, engine] = await Promise.all([
         gpus(),
         disks(),
@@ -635,6 +635,20 @@ async function swapInfo(): Promise<{ used: number; total: number }> {
     } catch {
         return { used: 0, total: 0 };
     }
+}
+
+// Short TTL cache: /api/telemetry spawns nvidia-smi pmon (1s sample) + systemctl
+// calls; without this every poller (wallpaper panels + console widget) costs
+// ~1s and saturates the QML connection pool, stalling clicks.
+let snapshotCache: { at: number; p: Promise<any> } | null = null;
+const SNAPSHOT_TTL_MS = 3000;
+function snapshot(): Promise<any> {
+    const now = Date.now();
+    if (snapshotCache && now - snapshotCache.at < SNAPSHOT_TTL_MS) return snapshotCache.p;
+    const p = buildSnapshot();
+    snapshotCache = { at: now, p };
+    p.catch(() => { if (snapshotCache && snapshotCache.p === p) snapshotCache = null; });
+    return p;
 }
 
 export async function handleTelemetryRequest(
