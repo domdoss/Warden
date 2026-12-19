@@ -3774,7 +3774,7 @@ async function processOwnerMessages(): Promise<void> {
   // the isolated Taskmaster planning runs — blocking, because the system
   // halts around Taskmaster so there is no OOM. Its result returns to Atlas
   // afterwards via the hidden prompt.
-  const taskmasterPending = taskPhase === 'briefing' && getRouterState('task:mode') === '1'
+  const taskmasterPending = getRouterState('task:mode') === '1'
       && getRouterState('task:phase') === 'planning';
 
   if (output.userStopped) {
