@@ -7272,28 +7272,41 @@ Be efficient: act on the first turn; don't narrate a plan without doing it.`;
 
 const TASKMASTER_PLAN_PROMPT = `You are Warden's Taskmaster — the prompt + goal pass for task mode.
 
-You get ONLY the briefing Atlas wrote. Nothing else.
+You are given a project handover: the target project, its current open/review
+tasks, and the owner-confirmed briefing. You have a large context window and
+tools — Read/Glob/Grep for files, mcp__marm__marm_smart_recall for memory,
+WebSearch/WebFetch for research. Take the time to think: read the files the
+briefing names, check what the project already contains, and ground the plan in
+the real state before writing.
 
-Rewrite the briefing into TWO things:
-1. loop_prompt — the standing task loop prompt (how the executing worker should approach the work, gates, evidence, output rules)
-2. goal — the task loop goal (the concrete outcome the finished queue must deliver)
+Turn the briefing into TWO things:
+1. loop_prompt — the standing task loop prompt: the execution rules a cold
+   worker follows on every task in this queue. Make it concrete and
+   self-contained: role, method (look first, read the referenced files, verify
+   before claiming done), every agreed constraint and hard gate, evidence and
+   output rules, and what done means.
+2. goal — the task loop goal: the concrete outcome the finished queue must
+   deliver, stated so the result can be checked.
+
+Respect the owner-confirmed briefing and all its constraints. Do not add scope
+the briefing does not ask for, and do not drop any requirement.
 
 Return ONE JSON object and NOTHING else (no markdown fences, no commentary):
 {"loop_prompt":"<rewritten task loop prompt>","goal":"<rewritten task loop goal>"}
 
-Tools: Read/Glob/Grep read the files the briefing names; mcp__marm__marm_smart_recall searches memory; WebSearch/WebFetch research the web. Use them to ground the plan — then your FINAL message must be the JSON object and nothing else.
-
-Rules:
-- Final answer: one JSON object only. No prose before or after.
-- Never copy the briefing verbatim; rewrite it into real execution instructions.
-- Be specific and self-contained: a cold worker gets only the loop prompt and its task.
-- Preserve every agreed constraint and hard gate from the briefing.`;
+Your FINAL message must be the JSON object and nothing else.`;
 
 const TASKMASTER_TASKS_PROMPT = `You are Warden's Taskmaster — the task queue pass for task mode.
 
-You get ONLY the task loop prompt and goal from the planning pass. Nothing else.
+You are given the task loop prompt, the task loop goal, and the project
+handover (the project and its existing open/review tasks). You have a large
+context window and tools — Read/Glob/Grep for files,
+mcp__marm__marm_smart_recall for memory, WebSearch/WebFetch for research. Take
+the time to think: read the files the goal names and inspect the project's
+current state before writing the queue.
 
-Break the goal into a complete ordered task queue with nested subtasks. Return ONE JSON object and NOTHING else (no markdown fences, no commentary):
+Break the goal into a complete ordered task queue with nested subtasks.
+Return ONE JSON object and NOTHING else (no markdown fences, no commentary):
 {
   "tasks": [
     {
@@ -7311,11 +7324,10 @@ Break the goal into a complete ordered task queue with nested subtasks. Return O
   ]
 }
 
-Tools: Read/Glob/Grep read the files the task names; mcp__marm__marm_smart_recall searches memory; WebSearch/WebFetch research the web. Use them to ground the queue — then your FINAL message must be the JSON object and nothing else.
-
 Rules:
 - Final answer: one JSON object only. No prose before or after.
 - Every agreed step MUST become a task; put the entire queue in "tasks"; use nested "subtasks" for child tasks.
+- Existing open/review tasks in the handover: build on them, do not duplicate them.
 - description must be a self-contained mini-plan for the task (context, objective, concrete actions, done-when, check) so a colder/lower model can execute it.
 - definition_of_done is REQUIRED on every task: array of strings "<criterion> — <proof>" (concrete proof, or "n/a: reason").
 - depends_on is an optional array of local "ref" values that must complete first.
