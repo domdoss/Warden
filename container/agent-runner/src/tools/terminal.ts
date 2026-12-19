@@ -21,6 +21,13 @@ registry.register({
         if (!isTaskModeActive() && /\bapi\/(?:chat\/plan|task-mode\/(?:propose|plan)|plan-mode\/(?:propose|plan))\b/.test(cmd)) {
             return 'Error: task mode is off — task-work endpoints are not available.';
         }
+        // While task mode is on, the seat must not create/edit work tasks
+        // directly via curl — Taskmaster authors them from the confirmed
+        // briefing. Block mutating /api/work-tasks calls.
+        if (isTaskModeActive() && /api\/work-tasks\b/.test(cmd)
+            && /(?:-X\s*(?:POST|PUT|PATCH|DELETE)|\s(?:-d|--data(?:-raw)?|-F|--form)\b|--json\b)/i.test(cmd)) {
+            return 'Error: task mode is on — the seat cannot create, edit, or delete work tasks directly. Taskmaster authors them from the confirmed briefing.';
+        }
         if (/\brm\b.*-[a-zA-Z]*[rf].*(\s+\*|\s+\.\/\*|\s+\/\s*$)/.test(cmd)) {
             return 'Error: Cannot rm -rf the entire filesystem root. Delete specific files by name.';
         }
