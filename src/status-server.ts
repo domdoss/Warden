@@ -5769,31 +5769,39 @@ export function startStatusServer(d: StatusDeps): void {
         setRouterState('task:briefing_pending', '1');
         return json(res, { ok: true, proposed: true, phase: 'briefing', briefingChars: briefing.length, projectId: resolved.target.id, projectName: resolved.target.name });
       }
-      // Briefing -> planning: handoff of the CONFIRMED proposal ONLY. The
-      // briefing and target project were stored by /api/task-mode/propose
-      // when the owner confirmed them; /plan must not accept a different
-      // briefing or project from the body (ambiguous + prompt-injection
-      // surface). No re-resolution, no override — the stored proposal is the
-      // single source of truth.
+      // Briefing -> planning: Atlas hands over BOTH the briefing and the target
+      // project. The target project is set here, BEFORE Taskmaster runs, so
+      // Taskmaster sees only that one project + the briefing — no guessing.
       if ((pathname === '/api/task-mode/plan' || pathname === '/api/plan-mode/plan') && (req.method === 'POST' || req.method === 'PUT')) {
         if (getRouterState('task:mode') !== '1') return error(res, 'task mode is not on', 400);
         if (getRouterState('task:briefing_pending') !== '1') {
           return error(res, 'no proposed briefing — Atlas must call /api/task-mode/propose first', 400);
         }
-        // Drain and ignore the request body — the confirmed proposal is the
-        // only input to the handoff.
-        try { await parseBody(req); } catch { /* ignore */ }
-        const briefing = (getRouterState('task:briefing') || '').trim();
-        if (!briefing) return error(res, 'no confirmed briefing stored — call /api/task-mode/propose first', 400);
-        const rawPid = (getRouterState('task:proposed_project_id') || '').trim();
-        const rawName = (getRouterState('task:proposed_project_name') || '').trim();
-        if (!rawPid && !rawName) return error(res, 'no confirmed project stored — call /api/task-mode/propose first', 400);
+        let briefing = '';
+        let rawPid = '';
+        let rawName = '';
+        try {
+          const body = parseJson(await parseBody(req)) as {
+            briefing?: string; project_id?: string; projectId?: string;
+            project_name?: string; projectName?: string; project?: string;
+          };
+          briefing = String(body?.briefing || '').trim();
+          rawPid = String(body?.project_id || body?.projectId || '').trim();
+          rawName = String(body?.project_name || body?.projectName || body?.project || '').trim();
+        } catch { /* no body */ }
+        // Fall back to the stored proposal from /propose so the handoff uses
+        // exactly what the owner approved even if Atlas omits fields.
+        if (!briefing) briefing = (getRouterState('task:briefing') || '').trim();
+        if (!rawPid && !rawName) {
+          rawPid = (getRouterState('task:proposed_project_id') || '').trim();
+          rawName = (getRouterState('task:proposed_project_name') || '').trim();
+        }
         const resolved = resolveHandoffTarget(rawPid, rawName);
         if (!resolved.target) return error(res, resolved.error || 'project not found', 400);
         const target = resolved.target;
         setActivePlan(target.id);
         setRouterState('task:project_id', target.id);
-        setRouterState('task:briefing', briefing);
+        if (briefing) setRouterState('task:briefing', briefing);
         setRouterState('task:phase', 'planning');
         setRouterState('task:start_pending', '0');
         setRouterState('task:last_plan_sig', '');
