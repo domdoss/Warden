@@ -11,6 +11,7 @@
 // the kind/action matrix lives in the unclamped parameter descriptions.
 import { registry } from '../tool-registry.js';
 import { writeCallbackAsync } from '../index.js';
+import { isTaskModeActive } from '../mode-state.js';
 
 async function callHost(tool: string, args: any, timeoutMs = 30000): Promise<any> {
     try {
@@ -73,6 +74,13 @@ registry.register({
                     && (args.title || args.description || args.definition_of_done
                         || args.task_status || args.parent_id || args.test_command || args.id));
             if (looksTask) kind = 'task';
+        }
+        // While task mode is on, the seat MUST NOT create/edit work tasks, the
+        // goal, or the loop prompt directly — Taskmaster authors them from the
+        // confirmed briefing. Reads/status stay allowed.
+        if (isTaskModeActive() && ((kind === 'task' && ['create', 'update', 'move', 'delete'].includes(action))
+            || (kind === 'loop' && action !== 'status'))) {
+            return 'Error: task mode is on — the seat cannot create, edit, or delete work tasks, the goal, or the loop prompt directly. Taskmaster authors them from the confirmed briefing.';
         }
 
         if (kind === 'project') {
