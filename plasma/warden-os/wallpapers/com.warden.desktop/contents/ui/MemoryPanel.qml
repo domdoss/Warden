@@ -110,8 +110,8 @@ Item {
     onLevelNodesChanged: root.pushMemory()
     onPathChanged: root.pushMemory()
     onTotalFactsChanged: root.pushMemory()
-    Timer { interval: 10000; running: true; repeat: true; onTriggered: root.loadTree() }
-    Timer { interval: 800; running: true; repeat: true; onTriggered: root.loadFocus() }
+    Timer { interval: 30000; running: true; repeat: true; onTriggered: root.loadTree() }
+    Timer { interval: 2000; running: true; repeat: true; onTriggered: root.loadFocus() }
 
     Rectangle {
         anchors.fill: parent
