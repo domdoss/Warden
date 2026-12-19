@@ -3360,8 +3360,23 @@ async function runTaskmasterPlanning(): Promise<void> {
       return String(r.content || '').trim();
     };
 
-    // PASS 1 — context = system prompt + briefing ONLY
-    const rawPlanText = await runTm('plan', briefing);
+    // Project handover: Taskmaster gets the target project + its current
+    // open/review tasks so it knows what is already open (no duplicates).
+    const handoverTasks = getWorkTasks()
+      .filter((t) => t.project_id === active.id && t.status !== 'completed' && t.status !== 'cancelled')
+      .map((t) => `- [${t.status}] ${t.id}: ${t.title}`);
+    const handover = [
+      `# Project handover`,
+      `Project: ${active.name} (${active.id})`,
+      `Existing open/review tasks (${handoverTasks.length}):`,
+      ...(handoverTasks.length ? handoverTasks : ['(none)']),
+      '',
+      '# Briefing (owner-confirmed)',
+      briefing,
+    ].join('\n');
+
+    // PASS 1 — context = system prompt + handover + briefing
+    const rawPlanText = await runTm('plan', handover);
     workerSummary = rawPlanText.slice(0, 600);
     logger.info({ pass: 'plan', chars: rawPlanText.length }, 'task mode: Taskmaster pass 1 done');
     const plan = extractTaskmasterPlan(rawPlanText);
@@ -3376,7 +3391,7 @@ async function runTaskmasterPlanning(): Promise<void> {
     // PASS 2 — context = system prompt + loop_prompt + goal ONLY (fresh context)
     tmLabel = 'planning — authoring task queue';
     tmStatus();
-    const tasksInput = `# Task loop prompt\n${newPrompt}\n\n# Task loop goal\n${newGoal}`;
+    const tasksInput = `# Task loop prompt\n${newPrompt}\n\n# Task loop goal\n${newGoal}\n\n# Project handover\nProject: ${active.name} (${active.id})\nExisting open/review tasks (do not duplicate these):\n${handoverTasks.length ? handoverTasks.join('\n') : '(none)'}`;
     const rawTasksText = await runTm('tasks', tasksInput);
     logger.info({ pass: 'tasks', chars: rawTasksText.length }, 'task mode: Taskmaster pass 2 done');
     const taskPlan = extractTaskmasterPlan(rawTasksText);
