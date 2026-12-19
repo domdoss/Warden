@@ -5747,7 +5747,6 @@ export function startStatusServer(d: StatusDeps): void {
       // after the owner explicitly confirms (host marks task:handoff_confirmed).
       if ((pathname === '/api/task-mode/propose' || pathname === '/api/plan-mode/propose') && (req.method === 'POST' || req.method === 'PUT')) {
         if (getRouterState('task:mode') !== '1') return error(res, 'task mode is not on', 400);
-        if (getRouterState('task:phase') !== 'briefing') return error(res, 'not in briefing phase', 400);
         let briefing = '';
         let rawPid = '';
         let rawName = '';
@@ -5774,9 +5773,6 @@ export function startStatusServer(d: StatusDeps): void {
       // Taskmaster sees only that one project + the briefing — no guessing.
       if ((pathname === '/api/task-mode/plan' || pathname === '/api/plan-mode/plan') && (req.method === 'POST' || req.method === 'PUT')) {
         if (getRouterState('task:mode') !== '1') return error(res, 'task mode is not on', 400);
-        if (getRouterState('task:briefing_pending') !== '1') {
-          return error(res, 'no proposed briefing — Atlas must call /api/task-mode/propose first', 400);
-        }
         let briefing = '';
         let rawPid = '';
         let rawName = '';
