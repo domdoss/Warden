@@ -5704,6 +5704,7 @@ export function startStatusServer(d: StatusDeps): void {
       const enableTaskMode = () => {
         setRouterState('task:mode', '1');
         setRouterState('task:phase', 'briefing');
+        setRouterState('task:plan_requested', '');
         setRouterState('task:start_pending', '0');
         setRouterState('task:last_plan_sig', '');
         setRouterState('task:briefing_start', new Date().toISOString());
@@ -5716,6 +5717,7 @@ export function startStatusServer(d: StatusDeps): void {
       const disableTaskMode = () => {
         setRouterState('task:mode', '0');
         setRouterState('task:phase', '');
+        setRouterState('task:plan_requested', '');
         setRouterState('task:start_pending', '0');
         setRouterState('task:project_id', '');
         setRouterState('task:briefing_pending', '0');
@@ -5799,6 +5801,7 @@ export function startStatusServer(d: StatusDeps): void {
         setRouterState('task:project_id', target.id);
         if (briefing) setRouterState('task:briefing', briefing);
         setRouterState('task:phase', 'planning');
+        setRouterState('task:plan_requested', '1');
         setRouterState('task:start_pending', '0');
         setRouterState('task:last_plan_sig', '');
         setRouterState('task:briefing_pending', '0');

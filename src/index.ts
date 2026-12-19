@@ -3774,8 +3774,14 @@ async function processOwnerMessages(): Promise<void> {
   // the isolated Taskmaster planning runs — blocking, because the system
   // halts around Taskmaster so there is no OOM. Its result returns to Atlas
   // afterwards via the hidden prompt.
-  const taskmasterPending = getRouterState('task:mode') === '1'
-      && getRouterState('task:phase') === 'planning';
+  // One-shot: /api/task-mode/plan sets task:plan_requested=1; consume it here
+  // and clear it so Taskmaster runs exactly once per handoff (never on plain
+  // turns, even while phase stays 'planning' after a successful plan).
+  const taskmasterPending = getRouterState('task:plan_requested') === '1';
+  const runTaskmasterOnce = async () => {
+    setRouterState('task:plan_requested', '');
+    await runTaskmasterPlanning();
+  };
 
   if (output.userStopped) {
     if (!lastCancelWasUserStop) {
@@ -3832,7 +3838,7 @@ async function processOwnerMessages(): Promise<void> {
     if (turnError) {
       logger.warn({ error: turnError }, 'Agent turn errored — delivering the failure to the chat');
       await deliverReply(`No reply was generated — the turn failed with: ${turnError}`.slice(0, 300));
-      if (taskmasterPending) await runTaskmasterPlanning();
+      if (taskmasterPending) await runTaskmasterOnce();
       return;
     }
     if (output.error) {
@@ -3841,12 +3847,12 @@ async function processOwnerMessages(): Promise<void> {
         'Agent returned no text + an error',
       );
     }
-    if (taskmasterPending) await runTaskmasterPlanning();
+    if (taskmasterPending) await runTaskmasterOnce();
     return;
   }
 
   await deliverReply(text);
-  if (taskmasterPending) await runTaskmasterPlanning();
+  if (taskmasterPending) await runTaskmasterOnce();
 
   // Mercury compaction runs on the 2s poll loop (maybeScheduleMercury in
   // startMessageLoop): after mercury:turns user turns, or after
