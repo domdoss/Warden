@@ -5724,8 +5724,9 @@ export function startStatusServer(d: StatusDeps): void {
         setRouterState('task:briefing', '');
         setRouterState('task:briefing_start', '');
       };
-      // Resolve the handoff target: explicit id, then existing project name/id,
-      // else the loaded/active project. NEVER creates a project.
+      // Resolve the handoff target: explicit id, then existing project name/id.
+      // NEVER silently falls back to the active project and NEVER creates one —
+      // the owner must have been asked "new or existing?" first.
       const resolveHandoffTarget = (rawPid: string, rawName: string): { target?: ReturnType<typeof getActivePlan>; error?: string } => {
         if (rawPid) {
           const pid = resolveProjectId(rawPid) || rawPid;
@@ -5739,8 +5740,7 @@ export function startStatusServer(d: StatusDeps): void {
           const match = getProjectsByGroup(OWNER_JID).find((p) => String(p.name || '').trim().toLowerCase() === lc);
           return match ? { target: match } : { error: `project not found: ${rawName}` };
         }
-        const active = getActivePlan();
-        return active ? { target: active } : { error: 'no active project — load a plan first' };
+        return { error: 'no target project — ask the owner whether this is a new task/project or an existing project, then pass project_id (existing) or create the project first and pass its id (new)' };
       };
       // Briefing PROPOSAL: Atlas stores the proposed plan + target project in
       // chat, WITHOUT starting Taskmaster. Taskmaster only starts from /plan
