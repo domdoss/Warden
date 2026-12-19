@@ -41,7 +41,9 @@ PlasmoidItem {
 
     preferredRepresentation: fullRepresentation
     Plasmoid.backgroundHints: PlasmaCore.Types.NoBackground
-    implicitWidth: 300
+    // Width must track the tiles exactly: 10 tiles at 30px + 9*2 spacing = 318
+    // inside a fixed 300 box made RowLayout squeeze/flicker the last tile.
+    implicitWidth: root.order.length * root.tile + Math.max(0, root.order.length - 1) * 2
     implicitHeight: 40
 
     readonly property int tile: Math.max(18, Math.min(30, height - 12))
