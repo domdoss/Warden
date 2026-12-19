@@ -192,7 +192,7 @@ function jsonReply(res: http.ServerResponse, id: unknown, result: unknown, errCo
 const TOOL_JSON: Record<string, Record<string, unknown>> = {
   get_windows_and_tabs: { what: 'list every open window and tab', returns: 'windows:[{windowId,tabs:[{tabId,url,title}]}]', use_when: 'FIRST call of any browser task: match the task page by url, copy its tabId' },
   chrome_read_page: { what: 'accessibility tree of visible page elements', use_when: 'find refs before click/type; pass the task tabId', fail: 'sparse tree/missing fields → chrome_get_web_content or chrome_javascript' },
-  chrome_navigate: { what: 'navigate a tab to an http(s):// URL; refresh; back/forward', returns: 'target tabId', urls: 'http(s):// only; local files go to open_app', rule: 'existing tab default; new only when asked' },
+  chrome_navigate: { what: 'navigate a tab to an http(s):// URL; refresh; back/forward', returns: 'target tabId', urls: 'http(s):// only; local files go to open_app', rule: 'omit tabId for a new page the user should see — opens a new tab in the active window and leaves the Warden chat tab open; pass tabId only to act on a tab resolved from get_windows_and_tabs; newWindow only if asked' },
   chrome_screenshot: { what: 'screenshot the page or one element', to_see_page: 'storeBase64=true, savePng=false' },
   chrome_close_tabs: { what: 'close tabs', by: 'tabIds array, or url match', default: 'active tab' },
   chrome_switch_tab: { what: 'make one tab the active one', tabId: 'required' },
@@ -220,7 +220,7 @@ const PARAM_JSON: Record<string, Record<string, unknown>> = {
   chrome_navigate: {
     url: { type: 'string', special: '"back"|"forward" = history in the target tab' },
     newWindow: { type: 'boolean', default: false, use_when: 'user explicitly asks for a NEW window', otherwise: 'omit; to change an existing tab pass tabId' },
-    tabId: { type: 'number', source: 'get_windows_and_tabs', use_when: 'navigating a tab the user already has open', rule: 'copy the value verbatim from its reply — real ids are large numbers; 0 or 1 are never valid ids', omit: 'the tab the human is currently viewing' },
+    tabId: { type: 'number', source: 'get_windows_and_tabs', use_when: 'navigating a tab the user already has open', rule: 'copy the value verbatim from its reply — real ids are large numbers; 0 or 1 are never valid ids; omit for a new page the user must see/sign in to — opens a new tab and never navigates the Warden chat tab' },
     windowId: WIN_PARAM,
     background: { type: 'boolean', default: false, effect: 'does not activate the tab or focus the window' },
     width: { type: 'number', effect: 'creates a NEW window', use_when: 'user asks for a new window of a specific size (pass with height)', default: 'omit' },

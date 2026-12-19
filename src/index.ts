@@ -93,7 +93,7 @@ import {
 } from './db.js';
 import { decryptApiKey } from './encryption.js';
 import { fetchEmails, sendEmail, getEmailById, downloadEmailAttachment } from './email.js';
-import { addMcpServer, removeMcpServer, McpServerConfig } from './mcp-registry.js';
+import { addMcpServer, removeMcpServer, McpServerConfig, ensureBrowserMcpServer } from './mcp-registry.js';
 import { findChannel, formatMessages, formatOutbound } from './router.js';
 import { formatLocalTime } from './timezone.js';
 import { CronExpressionParser } from 'cron-parser';
@@ -1803,11 +1803,18 @@ export function buildAgentCallbacks(): CallbackMap {
         // installed is left out on purpose, so asking for a program this box
         // does not have fails with its real ENOENT instead of quietly opening
         // some other program.
+        // Warden OS ships Chromium; the dev box has google-chrome-stable.
+        // Pick whichever browser binary actually exists on PATH.
+        const { spawn: nodeSpawn, spawnSync: nodeSpawnSync } = await import('child_process');
+        const browserBin = ['google-chrome-stable', 'google-chrome', 'chromium', 'chromium-browser']
+          .find((b) => nodeSpawnSync('sh', ['-c', `command -v ${b}`], { stdio: 'ignore' }).status === 0)
+          || 'google-chrome-stable';
         const APP_ALIASES: Record<string, string[]> = {
-          chrome: ['google-chrome-stable'],
-          'google-chrome': ['google-chrome-stable'],
-          browser: ['google-chrome-stable'],
-          'web-browser': ['google-chrome-stable'],
+          chrome: [browserBin],
+          'google-chrome': [browserBin],
+          chromium: [browserBin],
+          browser: [browserBin],
+          'web-browser': [browserBin],
           files: ['dolphin'],
           'file-manager': ['dolphin'],
           filemanager: ['dolphin'],
@@ -1846,7 +1853,6 @@ export function buildAgentCallbacks(): CallbackMap {
           XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR || `/run/user/${process.getuid?.() ?? 1000}`,
           DBUS_SESSION_BUS_ADDRESS: process.env.DBUS_SESSION_BUS_ADDRESS || '',
         };
-        const { spawn: nodeSpawn } = await import('child_process');
         const child = nodeSpawn(app, extraArgs, {
           env: hostEnv,
           detached: true,
@@ -4909,6 +4915,9 @@ async function warmResidentOllamaModels(): Promise<void> {
 async function main(): Promise<void> {
   initDatabase();
   logger.info('Database initialized');
+  // Ensure the browser-driving MCP entry exists so the chat seat can drive
+  // the open Chromium/Chrome via the bundled extension (fresh + existing data).
+  try { ensureBrowserMcpServer(); } catch (err) { logger.warn({ err }, 'ensureBrowserMcpServer failed'); }
   loadState();
   // Seed the three Iris digest automations (hourly/daily/weekly) as
   // scheduled_tasks rows so they show in the Sched tab and the host poll loop

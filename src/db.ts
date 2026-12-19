@@ -3416,7 +3416,10 @@ export function readDefaultApps(): Record<string, string> {
   const out: Record<string, string> = {};
   for (const cap of DEFAULT_APP_CAPABILITIES) {
     const v = (getRouterState(`default_app:${cap}`) || '').trim();
-    out[cap] = v || 'builtin';
+    // There are no built-in browser tools (the CDP toolset is gone): an unset
+    // browser capability means the bundled browser-driving provider, not a
+    // dead 'builtin'. Warden OS never set this row on older data dirs.
+    out[cap] = v || (cap === 'browser' ? 'mcp:browser-driving' : 'builtin');
   }
   return out;
 }

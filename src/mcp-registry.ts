@@ -35,7 +35,18 @@ const PLASMA_SERVER_PATH = path.join(
 
 // Browser automation is native (agent-runner browser_* tools over CDP) — no
 // playwright MCP server in the seed.
+const BROWSER_DRIVING_SERVER: McpServerConfig = {
+  name: 'browser-driving',
+  url: 'http://127.0.0.1:3200/mcp/browser',
+  transport: 'http',
+  enabled: true,
+  lazy: true,
+  description:
+    'The Chrome MCP extension bridge re-served statelessly by the Warden browser gate. Exposes chrome_* tools (navigate, read, click, type, screenshot) that drive the user\'s open browser.',
+};
+
 const DEFAULT_SEED: McpServerConfig[] = [
+  BROWSER_DRIVING_SERVER,
   {
     // MARM is a default component (since 2026-09-22): the seat's
     // long-term semantic memory. Install.sh provisions the server + service;
@@ -178,4 +189,17 @@ export function seedDefaultMcpServers(
   const resolved = resolveConfigPath(configPath);
   if (fs.existsSync(resolved)) return;
   saveMcpServers(DEFAULT_SEED, configPath);
+}
+
+/** Make sure the browser-driving MCP server is configured (present + enabled)
+ *  in data/mcp-servers.json. Preserves every other entry; only appends when
+ *  missing. Called at host boot so an existing Warden OS data directory that
+ *  predates this seed still gets browser tools (and the bundled extension can
+ *  open pages for the user). */
+export function ensureBrowserMcpServer(
+  configPath: string = DEFAULT_CONFIG_PATH,
+): void {
+  const list = loadMcpServers(configPath);
+  if (list.some((s) => s.name === 'browser-driving')) return;
+  saveMcpServers([...list, BROWSER_DRIVING_SERVER], configPath);
 }
