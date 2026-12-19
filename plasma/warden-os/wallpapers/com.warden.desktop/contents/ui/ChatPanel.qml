@@ -5,6 +5,7 @@ import "js/warden.js" as W
 
 Item {
     id: chat
+    clip: true
     property string apiBase: ""
     property var messages: []
     property var gen: ({})
@@ -120,6 +121,7 @@ Item {
             id: list
             Layout.fillWidth: true
             Layout.fillHeight: true
+            Layout.minimumHeight: 0
             clip: true
             spacing: 4
             model: chat.messages

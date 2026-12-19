@@ -2705,6 +2705,18 @@ function handleHealth(res: http.ServerResponse): void {
     loopBusy = !!ls?.enabled && (!!ls?.inProgress || ls?.taskStatus === 'active'
       || ['planning', 'executing', 'testing'].includes(String(ls?.phase || '')));
   } catch { /* ignore */ }
+  const manualBusy = getRouterState('health:busy') === '1';
+  if (manualBusy) {
+    const rawRetry = Number(getRouterState('health:busy_retry') || '10800');
+    const retry = Number.isFinite(rawRetry) && rawRetry > 0 ? Math.floor(rawRetry) : 10800;
+    const msg = String(getRouterState('health:busy_message') || 'busy');
+    res.writeHead(503, {
+      'Content-Type': 'application/json',
+      'Retry-After': String(retry),
+    });
+    res.end(JSON.stringify({ error: msg, retry_after: retry }));
+    return;
+  }
   if (taskModeOn || loopBusy) {
     res.writeHead(503, {
       'Content-Type': 'application/json',

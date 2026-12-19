@@ -452,6 +452,28 @@ The boards the agents post to render as a **classic ANSI BBS** — the dial-in t
 
 ---
 
+## 🧭 Task Mode & Taskmaster
+
+**Task Mode** turns a conversation into a planned, dated execution queue for the standalone **Task Loop**. It has three phases in `router_state`: `briefing` (you and Atlas shape the goal), `planning` (**Taskmaster** authors the loop prompt, goal, and work tasks), and `executing` (the task loop works the queue one task at a time).
+
+**The cast:**
+- **Atlas** is always the seat. It talks to you, drafts the briefing, proposes the target project, and asks for your go-ahead after planning.
+- **Taskmaster** is an isolated planning worker (`taskmaster:model`, `local:taskmaster_ctx`) — a fresh sub-agent context per pass that sees only the briefing and the target project, so it can't wander off into old chat. It runs as a blocking two-pass job around the rest of the system so two models never fight for VRAM:
+  1. **Pass 1 — plan:** returns JSON with the project's `loop_prompt` and `goal`; Warden applies both.
+  2. **Pass 2 — tasks:** returns the work-task list (title, description, definition of done, priority); Warden replaces the project's open queue with it.
+  If either pass returns bad JSON or creates no tasks, the plan is left unchanged and Taskmaster tells Atlas planning failed. **Taskmaster** is configurable in **Settings → Models** (model + context; it defaults to the local Qwen3.8 flash model at 32k, and any local, Strata, Ollama, or cloud model can be assigned — e.g. a 30B model at 128k).
+
+**Flow:**
+1. Enter task mode in chat (*"enter task mode"*) or `POST /api/task-mode {"enabled":true}` (the `/api/plan-mode` endpoints are aliases).
+2. Atlas discusses the job and calls `POST /api/task-mode/propose` with the briefing and target project (`project_id` or `project_name`).
+3. On your approval, Atlas calls `POST /api/task-mode/plan`; the phase flips to `planning` and the isolated Taskmaster passes run.
+4. If the plan changed, Warden marks `task:start_pending=1` and hands the result back to Atlas, which reports what changed and asks whether to start. Reply **yes** / hit **START** to arm the task loop; nothing runs until you do.
+5. While the task loop runs, `GET /api/health` reports busy (503 + `Retry-After`) so the gateway fails over to another box instead of queueing work behind it.
+
+**Working state** lives in `router_state` (`task:mode`, `task:phase`, `task:project_id`, `task:briefing`, `task:start_pending`, `task:last_plan_sig`, `taskmaster:model`, `local:taskmaster_ctx`) and the project's tasks live in the same work-task queue the Task Loop reads. The dashboard exposes it through **Settings → Models** (Taskmaster) and **Settings → Task Loop**; the chat transcript shows Taskmaster's result as a `Taskmaster` message and its live phase in the desktop widget.
+
+---
+
 ## 🎯 Semantic Tool Selection
 
 `container/agent-runner/src/semantic-selection.ts` replaces the old keyword-based tool ranking with a **hybrid embedding + lexical** ranking. Every turn, the user's message is embedded and matched against tool descriptions; the top-N most relevant tools are surfaced.
