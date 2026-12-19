@@ -5094,7 +5094,7 @@ async function main(): Promise<void> {
       agent: 'task-loop',
       prompt,
       model,
-      tools: opts?.tools && opts.tools.length ? opts.tools : undefined,
+      tools: opts?.tools && opts.tools.length ? opts.tools : ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash'],
       sessionId: 'task-loop',
       workspaceRoot: WORKSPACE_ROOT,
       chatJid: OWNER_JID,

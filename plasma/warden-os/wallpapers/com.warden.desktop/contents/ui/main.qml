@@ -183,7 +183,7 @@ WallpaperItem {
     }
 
     Timer {
-        interval: 2500
+        interval: 5000
         running: true
         repeat: true
         triggeredOnStart: true
@@ -192,7 +192,7 @@ WallpaperItem {
     // Warden's own phase (thinking/responding/tool/…) — the source the status
     // pill reads via root.status.progress. Without this poll it was always idle.
     Timer {
-        interval: 2000
+        interval: 4000
         running: true
         repeat: true
         triggeredOnStart: true
@@ -206,7 +206,7 @@ WallpaperItem {
         onTriggered: W.get(root.apiBase, "/api/heartbeat", function (d) { if (d) root.vitals = d; })
     }
     Timer {
-        interval: 200
+        interval: 800
         running: true
         repeat: true
         triggeredOnStart: true
