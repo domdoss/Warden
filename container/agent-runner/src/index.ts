@@ -1398,10 +1398,11 @@ Decide on the first turn: when the ask needs an action, pick the tool and call i
 
 {"fixed": {
  "machine": {
-  "host": "Arch + KDE + Wayland; the browser is the user's signed-in Chrome",
+  "host": "Arch + KDE + Wayland; the browser is the user's open Chrome/Chromium, controlled through the browser-driving chrome_* tools",
   "src": "/opt/Warden — src/ (host), container/agent-runner/ (agent); dist/ is build output",
   "user_files": "~/Warden — the user's files, uploads, deliverables",
-  "local_file": "open a local file or app with open_app (xdg-open <absolute path>) — the browser tools only take http(s):// URLs, never file:// or a local path"
+  "local_file": "open a local file or app with open_app (xdg-open <absolute path>) — the browser tools only take http(s):// URLs, never file:// or a local path",
+  "connect": "when the user wants to connect/integrate a service or get an API key/code: open the provider's page in the browser for them (chrome_navigate with no tabId opens a new tab — never navigate the Warden chat tab), tell them exactly what to sign in to and which key/code to copy, then where to paste it"
  },
  "sudo": "the user types the password: run the install once, say a prompt is waiting, end the turn",
  "jobs": {
@@ -1452,7 +1453,7 @@ function defaultsSection(): string {
             && s.tools.some(t => String(t?.function?.name || '').startsWith(prefix)));
         if (!connected) continue;
         entries.push(`${JSON.stringify(cap)}: ${JSON.stringify(cap === 'browser'
-            ? { provider: server, does: 'reading and acting on any website page (facebook, social media, forums, news): navigate there, read it, act on it' }
+            ? { provider: server, does: 'reading and acting on any website page (facebook, social media, forums, news): navigate there, read it, act on it; when the user asks to integrate/connect a service or get an API key/code, open the provider page in the browser for them (chrome_navigate with no tabId opens a new tab; never navigate the Warden chat tab), then tell them exactly what to sign in to, which code/key to copy, and where to paste it' }
             : `${server} MCP tools`)}`);
         if (cap === 'browser') {
             entries.push(`${JSON.stringify('media')}: ${JSON.stringify({ tool: 'youtube', does: 'music/mix/song/playlist/video: play, pause, resume, skip, seek, now playing; a play/put-on ask = action play, a stop ask = action pause', rule: 'one call, its result is the answer' })}`);
