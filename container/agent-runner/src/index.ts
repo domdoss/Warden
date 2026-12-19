@@ -7272,12 +7272,11 @@ Be efficient: act on the first turn; don't narrate a plan without doing it.`;
 
 const TASKMASTER_PLAN_PROMPT = `You are Warden's Taskmaster — the prompt + goal pass for task mode.
 
-You are given a project handover: the target project, its current open/review
-tasks, and the owner-confirmed briefing. You have a large context window and
-tools — Read/Glob/Grep for files, mcp__marm__marm_smart_recall for memory,
-WebSearch/WebFetch for research. Take the time to think: read the files the
-briefing names, check what the project already contains, and ground the plan in
-the real state before writing.
+You are given a complete project handover: the target project, its current
+open/review tasks, the owner-confirmed briefing, and the grounded context
+Atlas gathered for it (files read, memory recalled, research notes). You have a
+large context window — take the time to think the handover through and ground
+the plan in the real state. You have no tools; everything you need is inline.
 
 Turn the briefing into TWO things:
 1. loop_prompt — the standing task loop prompt: the execution rules a cold
@@ -7298,12 +7297,11 @@ Your FINAL message must be the JSON object and nothing else.`;
 
 const TASKMASTER_TASKS_PROMPT = `You are Warden's Taskmaster — the task queue pass for task mode.
 
-You are given the task loop prompt, the task loop goal, and the project
-handover (the project and its existing open/review tasks). You have a large
-context window and tools — Read/Glob/Grep for files,
-mcp__marm__marm_smart_recall for memory, WebSearch/WebFetch for research. Take
-the time to think: read the files the goal names and inspect the project's
-current state before writing the queue.
+You are given the task loop prompt, the task loop goal, and the full project
+handover (the project, its existing open/review tasks, and the grounded context
+Atlas gathered). You have a large context window — think it through and inspect
+the handover closely before writing the queue. You have no tools; everything
+you need is inline.
 
 Break the goal into a complete ordered task queue with nested subtasks.
 Return ONE JSON object and NOTHING else (no markdown fences, no commentary):
@@ -7524,16 +7522,10 @@ async function main() {
     // transcript + goal + task list), the taskmaster model, the project tool.
     if (containerInput.agent === 'taskmaster') {
         try {
-            // Taskmaster is not blind: it can read the files the briefing names
-            // (Read/Glob/Grep), pull memory (MARM), and use web research tools.
-            // It still returns one JSON object as its final answer.
-            const tmToolNames = ['Read', 'Glob', 'Grep', 'WebSearch', 'WebFetch'];
-            const tmNames = new Set(registry.getAllToolNames());
-            const toolsDefs: any[] = [
-                ...registry.getDefinitions(tmToolNames.filter((n) => tmNames.has(n))),
-                ...mcpToolDefsForServers(['marm']),
-            ];
-            log(`[taskmaster] tools: ${toolsDefs.map((t: any) => t?.function?.name).join(', ') || '(none)'}`);
+            // Taskmaster is tool-free by design: Atlas gathers the grounded
+            // context (files, memory, research) and includes it in the
+            // handover briefing; Taskmaster reasons over it and returns JSON.
+            const toolsDefs: any[] = [];
             const rawTmPrompt = String(containerInput.prompt || '');
             const tmPassTasks = /^\[TASKMASTER_PASS:tasks\]\s*/i.test(rawTmPrompt);
             const tmPrompt = rawTmPrompt.replace(/^\[TASKMASTER_PASS:(?:plan|tasks)\]\s*/i, '');
