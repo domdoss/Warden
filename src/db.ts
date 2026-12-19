@@ -2057,7 +2057,9 @@ export function recalcProjectProgress(projectId: string): void {
   const tasks = db.prepare("SELECT status FROM user_work_tasks WHERE project_id = ?").all(projectId) as Array<{ status: string }>;
   const relevant = tasks.filter((t) => t.status !== 'cancelled');
   if (relevant.length > 0) {
-    const done = relevant.filter((t) => t.status === 'completed').length;
+    // review = worker finished, parked for owner — count it as progress too,
+    // otherwise task-loop plans without test_command show a frozen bar.
+    const done = relevant.filter((t) => t.status === 'completed' || t.status === 'review').length;
     const progress = Math.round(done / relevant.length * 100);
     db.prepare('UPDATE projects SET progress = ?, updated_at = ? WHERE id = ?').run(progress, new Date().toISOString(), projectId);
     return;
