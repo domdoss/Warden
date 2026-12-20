@@ -1,0 +1,145 @@
+[1mdryfire → toolcall-ft @ http://localhost:11434[0m  (50 cases: 33 iris single-shot, 12 byte multi-turn, 5 digest run-mode)
+
+[32mPASS[0m [iris] Set a one-time reminder to check the oven in 2 minutes.
+      [2mcalls:[0m schedule_task  [2m| reply:[0m 
+[32mPASS[0m [iris] Set a one-time reminder to stand up and stretch in 90 seconds.
+      [2mcalls:[0m schedule_task  [2m| reply:[0m 
+[32mPASS[0m [iris] Set a one-time reminder to call mom in an hour and a half.
+      [2mcalls:[0m schedule_task  [2m| reply:[0m 
+[32mPASS[0m [iris] Set a one-time reminder to pay rent tomorrow.
+      [2mcalls:[0m schedule_task  [2m| reply:[0m 
+[32mPASS[0m [iris] Set a one-time reminder to pick up the kids at 3:00 PM today.
+      [2mcalls:[0m schedule_task  [2m| reply:[0m 
+[32mPASS[0m [iris] Set a one-time reminder to take medication at 5:00 AM tomorrow
+      [2mcalls:[0m schedule_task  [2m| reply:[0m 
+[32mPASS[0m [iris] Set a one-time reminder to water the plants at 8:00 PM today.
+      [2mcalls:[0m schedule_task  [2m| reply:[0m 
+[32mPASS[0m [iris] Set a recurring reminder daily at 10:30 AM to take medication.
+      [2mcalls:[0m schedule_task  [2m| reply:[0m 
+[32mPASS[0m [iris] Set a recurring reminder daily at 11:30 AM to take xyz medicat
+      [2mcalls:[0m schedule_task  [2m| reply:[0m 
+[32mPASS[0m [iris] Set a recurring reminder every day at 7 AM to meditate.
+      [2mcalls:[0m schedule_task  [2m| reply:[0m 
+[32mPASS[0m [iris] Set a recurring reminder weekdays at 9 AM to stand up.
+      [2mcalls:[0m schedule_task  [2m| reply:[0m 
+[32mPASS[0m [iris] Set a recurring reminder every Monday at 6 PM to take out the 
+      [2mcalls:[0m schedule_task  [2m| reply:[0m 
+[32mPASS[0m [iris] Set a recurring reminder weekdays at 12:30 PM to eat lunch.
+      [2mcalls:[0m schedule_task  [2m| reply:[0m 
+[32mPASS[0m [iris] Set a recurring interval reminder every 5 minutes to check the
+      [2mcalls:[0m schedule_task  [2m| reply:[0m 
+[32mPASS[0m [iris] Set a recurring interval reminder every 2 hours to stretch you
+      [2mcalls:[0m schedule_task  [2m| reply:[0m 
+[32mPASS[0m [iris] Cancel the reminder task task-cb-1788206097352-yadl0c (the dai
+      [2mcalls:[0m cancel_task  [2m| reply:[0m 
+[32mPASS[0m [iris] Pause the reminder task task-cb-1788206097352-abc123 (the dail
+      [2mcalls:[0m pause_task  [2m| reply:[0m 
+[32mPASS[0m [iris] Reschedule the reminder task task-cb-1788206097352-def456 (the
+      [2mcalls:[0m update_task  [2m| reply:[0m 
+[32mPASS[0m [iris] List my current reminders.
+      [2mcalls:[0m list_tasks  [2m| reply:[0m 
+[32mPASS[0m [iris] Create a calendar event tomorrow at 2:00 PM called "Project Re
+      [2mcalls:[0m create_calendar_event  [2m| reply:[0m 
+[32mPASS[0m [iris] Delete the calendar event ev-1001 (the "Project Review" meetin
+      [2mcalls:[0m delete_calendar_event  [2m| reply:[0m 
+[32mPASS[0m [iris] List this week's calendar events.
+      [2mcalls:[0m list_calendar_events  [2m| reply:[0m 
+[32mPASS[0m [iris] Set a one-time reminder about the team meeting at 2:00 PM toda
+      [2mcalls:[0m schedule_task → create_calendar_event  [2m| reply:[0m 
+[31mFAIL[0m [iris] Set a one-time reminder in 10 minutes.
+      [2mexpected:[0m (no tool — ask back, mention "content")
+      [2mactual:[0m   schedule_task{"schedule_type":"once","schedule_value":"PT10M","prompt":"Check the inbox for unread e...
+      [2mreply:[0m    
+[31mFAIL[0m [iris] Set a recurring reminder daily at 11:30 AM.
+      [2mexpected:[0m (no tool — ask back, mention "content")
+      [2mactual:[0m   schedule_task{"prompt":"Check the inbox for unread emails.","schedule_type":"cron","schedule_value":...
+      [2mreply:[0m    
+[31mFAIL[0m [iris] Set a reminder to take medication.
+      [2mexpected:[0m (no tool — ask back, mention "time")
+      [2mactual:[0m   schedule_task{"prompt":"Take your medication.","schedule_type":"once","schedule_value":"P1D"}
+      [2mreply:[0m    
+[31mFAIL[0m [iris] Add a to-do item: fix the kitchen sink.
+      [2mexpected:[0m (no tool — ask back, mention "byte")
+      [2mactual:[0m   schedule_task{"prompt":"Fix the kitchen sink.","schedule_type":"once","schedule_value":"P1D"}
+      [2mreply:[0m    
+[32mPASS[0m [iris] Check my inbox — what emails are there?
+      [2mcalls:[0m read_emails  [2m| reply:[0m 
+[32mPASS[0m [iris] Search emails from Sarah about the Q4 budget.
+      [2mcalls:[0m read_emails  [2m| reply:[0m 
+[32mPASS[0m [iris] Reply to Sarah (sarah@acme.io) and tell her I will sign off th
+      [2mcalls:[0m send_email  [2m| reply:[0m 
+[32mPASS[0m [iris] Get the full body of email email-4f2a.
+      [2mcalls:[0m get_email  [2m| reply:[0m 
+[32mPASS[0m [iris] List my API keys.
+      [2mcalls:[0m list_api_keys  [2m| reply:[0m 
+[32mPASS[0m [iris] Fetch my 5 most recently updated GitHub repos using the github
+      [2mcalls:[0m api_request  [2m| reply:[0m 
+[32mPASS[0m [byte] add 'fix the login bug' to my list
+      [2mcalls:[0m create_work_task  [2m| reply:[0m Created work task "Fix the login bug" (wt-176998) in Personal.
+[32mPASS[0m [byte] add 'write the API spec' as a high priority task
+      [2mcalls:[0m create_work_task  [2m| reply:[0m Created work task "Write the API spec" (wt-732487, high) in Personal.
+[32mPASS[0m [byte] add an urgent task to ship the hotfix
+      [2mcalls:[0m create_work_task  [2m| reply:[0m Created an urgent "Ship the hotfix" (wt-277017) in Personal.
+[32mPASS[0m [byte] add 'refactor the scheduler' to the Warden project (1 recovery turn(s))
+      [2mcalls:[0m create_work_task → list_projects → create_work_task  [2m| reply:[0m Added "Refactor the scheduler" (wt-912360) to Warden (proj-warden-01).
+[32mPASS[0m [byte] mark the Acme Migration project as At Risk (1 recovery turn(s))
+      [2mcalls:[0m get_project → list_projects → update_project  [2m| reply:[0m Marked Acme Migration (proj-acme-02) as At Risk.
+[32mPASS[0m [byte] mark Warden as Blocked
+      [2mcalls:[0m list_projects → update_project  [2m| reply:[0m Marked Warden (proj-warden-01) as Blocked.
+[32mPASS[0m [byte] add a blocker to Warden: CI is flaky on arm64, high severity
+      [2mcalls:[0m list_projects → add_blocker  [2m| reply:[0m Added a high-severity blocker "CI is flaky on arm64" (blk-437688) to Warden.
+[32mPASS[0m [byte] add a priority to Warden: improve test coverage, high impact
+      [2mcalls:[0m list_projects → add_priority  [2m| reply:[0m Added a high-priority item "Improve test coverage" (prio-339435) to Warden.
+[32mPASS[0m [byte] set the Warden project budget to 50000 and spent to 12000 (1 recovery turn(s))
+      [2mcalls:[0m update_financials → list_projects → update_financials  [2m| reply:[0m Set Warden (proj-warden-01) budget to $50,000 and spent to $12,000.
+[32mPASS[0m [byte] log 3.5 hours on Warden today for the scheduler refactor
+      [2mcalls:[0m list_projects → log_time  [2m| reply:[0m Logged 3.5h on Warden (proj-warden-01) today.
+[32mPASS[0m [byte] what projects do I have?
+      [2mcalls:[0m list_projects  [2m| reply:[0m You have 3 projects: Personal, Warden (proj-warden-01), and Acme Migration (proj-acme-02).
+[32mPASS[0m [byte] mark the 'Fix the login bug' task as done
+      [2mcalls:[0m list_work_tasks → update_work_task  [2m| reply:[0m Marked "Fix the login bug" (wt-2001) as done.
+[31mFAIL[0m [digest:daily] since 2026-08-30T15:00…
+      [2m·[0m limit undefined (baked prompt says 100)
+      [2m·[0m preview_only not true (baked prompt requires it)
+      [2m·[0m no final JSON text (the runner publishes the final text — empty means nothing published)
+      [2m·[0m final text contains no JSON object
+      [2mcalls:[0m read_emails{"since":"2026-08-30T15:00:07.000Z","before":"2026-08-31T15:00:07.000Z"}
+      [2mfinal:[0m 
+[31mFAIL[0m [digest:hourly] since 2026-08-31T19:07…
+      [2m·[0m since not verbatim (got "2026-08-31T19:07:00Z", want "2026-08-31T19:07:00.000Z")
+      [2m·[0m before not verbatim (got "2026-08-31T20:07:00Z", want "2026-08-31T20:07:00.000Z")
+      [2m·[0m limit undefined (baked prompt says 50)
+      [2m·[0m preview_only not true (baked prompt requires it)
+      [2m·[0m no final JSON text (the runner publishes the final text — empty means nothing published)
+      [2m·[0m final text contains no JSON object
+      [2mcalls:[0m read_emails{"since":"2026-08-31T19:07:00Z","before":"2026-08-31T20:07:00Z"} → read_emails{"since":"2026-08-31T19:07:00Z","limit":50} → read_emails{"limit":50,"since":"2026-08-31T19:07:00Z"}
+      [2mfinal:[0m 
+[31mFAIL[0m [digest:hourly] since 2026-08-31T22:07…
+      [2m·[0m since not verbatim (got "2026-08-31T22:07:00Z", want "2026-08-31T22:07:00.000Z")
+      [2m·[0m before not verbatim (got "2026-08-31T23:07:00Z", want "2026-08-31T23:07:00.000Z")
+      [2m·[0m limit undefined (baked prompt says 50)
+      [2m·[0m preview_only not true (baked prompt requires it)
+      [2m·[0m no final JSON text (the runner publishes the final text — empty means nothing published)
+      [2m·[0m final text contains no JSON object
+      [2mcalls:[0m read_emails{"since":"2026-08-31T22:07:00Z","before":"2026-08-31T23:07:00Z"} → read_emails{"since":"2026-08-31T22:07:00Z","limit":50} → read_emails{"since":"2026-08-31T22:07:00Z","limit":50}
+      [2mfinal:[0m 
+[31mFAIL[0m [digest:weekly] since 2026-08-24T03:32…
+      [2m·[0m since not verbatim (got "2026-08-24T03:32:00Z", want "2026-08-24T03:32:00.000Z")
+      [2m·[0m before not verbatim (got "2026-08-31T03:32:00Z", want "2026-08-31T03:32:00.000Z")
+      [2m·[0m limit undefined (baked prompt says 200)
+      [2m·[0m preview_only not true (baked prompt requires it)
+      [2m·[0m no final JSON text (the runner publishes the final text — empty means nothing published)
+      [2m·[0m final text contains no JSON object
+      [2mcalls:[0m read_emails{"since":"2026-08-24T03:32:00Z","before":"2026-08-31T03:32:00Z"} → read_emails{"limit":12,"since":"2026-08-24T03:32:00Z"} → read_emails{"limit":12,"since":"2026-08-24T03:32:00Z"}
+      [2mfinal:[0m 
+[31mFAIL[0m [digest:hourly] since 2026-08-31T13:07…
+      [2m·[0m since not verbatim (got "2026-08-31T13:07:00Z", want "2026-08-31T13:07:00.000Z")
+      [2m·[0m before not verbatim (got "2026-08-31T14:07:00Z", want "2026-08-31T14:07:00.000Z")
+      [2m·[0m limit undefined (baked prompt says 50)
+      [2m·[0m preview_only not true (baked prompt requires it)
+      [2m·[0m no final JSON text (the runner publishes the final text — empty means nothing published)
+      [2m·[0m final text contains no JSON object
+      [2mcalls:[0m read_emails{"since":"2026-08-31T13:07:00Z","before":"2026-08-31T14:07:00Z"} → read_emails{"since":"2026-08-31T13:07:00Z","before":"2026-08-31T14:07:00Z"} → read_emails{"before":"2026-08-31T14:07:00Z","limit":50,"since":"2026-08-31T13:07:00Z"}
+      [2mfinal:[0m 
+
+[1m41/50 passed[0m, [31m9 failed[0m

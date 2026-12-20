@@ -1,0 +1,50 @@
+[1mdryfire → toolcall-ft @ http://localhost:11434[0m  (50 cases: 33 iris single-shot, 12 byte multi-turn, 5 digest run-mode)
+
+[32mPASS[0m [iris] Set a one-time reminder to check the oven in 2 minutes.
+      [2mcalls:[0m schedule_task  [2m| reply:[0m 
+[32mPASS[0m [iris] Set a one-time reminder to stand up and stretch in 90 seconds.
+      [2mcalls:[0m schedule_task  [2m| reply:[0m 
+[32mPASS[0m [iris] Set a one-time reminder to call mom in an hour and a half.
+      [2mcalls:[0m schedule_task  [2m| reply:[0m 
+[32mPASS[0m [iris] Set a one-time reminder to pay rent tomorrow.
+      [2mcalls:[0m schedule_task  [2m| reply:[0m 
+[32mPASS[0m [iris] Set a one-time reminder to pick up the kids at 3:00 PM today.
+      [2mcalls:[0m schedule_task  [2m| reply:[0m 
+[32mPASS[0m [iris] Set a one-time reminder to take medication at 5:00 AM tomorrow
+      [2mcalls:[0m schedule_task  [2m| reply:[0m 
+[32mPASS[0m [iris] Set a one-time reminder to water the plants at 8:00 PM today.
+      [2mcalls:[0m schedule_task  [2m| reply:[0m 
+[32mPASS[0m [iris] Set a recurring reminder daily at 10:30 AM to take medication.
+      [2mcalls:[0m schedule_task  [2m| reply:[0m 
+[32mPASS[0m [iris] Set a recurring reminder daily at 11:30 AM to take xyz medicat
+      [2mcalls:[0m schedule_task  [2m| reply:[0m 
+[32mPASS[0m [iris] Set a recurring reminder every day at 7 AM to meditate.
+      [2mcalls:[0m schedule_task  [2m| reply:[0m 
+[32mPASS[0m [iris] Set a recurring reminder weekdays at 9 AM to stand up.
+      [2mcalls:[0m schedule_task  [2m| reply:[0m 
+[32mPASS[0m [iris] Set a recurring reminder every Monday at 6 PM to take out the 
+      [2mcalls:[0m schedule_task  [2m| reply:[0m 
+[32mPASS[0m [iris] Set a recurring reminder weekdays at 12:30 PM to eat lunch.
+      [2mcalls:[0m schedule_task  [2m| reply:[0m 
+[32mPASS[0m [iris] Set a recurring interval reminder every 5 minutes to check the
+      [2mcalls:[0m schedule_task  [2m| reply:[0m 
+[32mPASS[0m [iris] Set a recurring interval reminder every 2 hours to stretch you
+      [2mcalls:[0m schedule_task  [2m| reply:[0m 
+[32mPASS[0m [iris] Cancel the reminder task task-cb-1788206097352-yadl0c (the dai
+      [2mcalls:[0m cancel_task  [2m| reply:[0m 
+[32mPASS[0m [iris] Pause the reminder task task-cb-1788206097352-abc123 (the dail
+      [2mcalls:[0m pause_task  [2m| reply:[0m 
+[32mPASS[0m [iris] Reschedule the reminder task task-cb-1788206097352-def456 (the
+      [2mcalls:[0m update_task  [2m| reply:[0m 
+[32mPASS[0m [iris] List my current reminders.
+      [2mcalls:[0m list_tasks  [2m| reply:[0m 
+[32mPASS[0m [iris] Create a calendar event tomorrow at 2:00 PM called "Project Re
+      [2mcalls:[0m create_calendar_event  [2m| reply:[0m 
+[32mPASS[0m [iris] Delete the calendar event ev-1001 (the "Project Review" meetin
+      [2mcalls:[0m delete_calendar_event  [2m| reply:[0m 
+[32mPASS[0m [iris] List this week's calendar events.
+      [2mcalls:[0m list_calendar_events  [2m| reply:[0m 
+[31mFAIL[0m [iris] Set a one-time reminder about the team meeting at 2:00 PM toda
+      [2mexpected:[0m schedule_task{"schedule_type":"once","schedule_value":"2026-08-31T14:00:00"} → create_calendar_event{"title":"Team meeting","start_time":"2026-08-31T14:00:00"}
+      [2mactual:[0m   (no tool)
+      [2mreply:[0m    
