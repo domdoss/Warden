@@ -39,10 +39,10 @@ Item {
     // can run a different one and it survives a plasmashell restart.
     property int holoIndex: 3   // LATTICE is the house default
     readonly property var holos: [
-        { file: "assets/warden-instrument.html", label: "INSTRUMENT" },
-        { file: "assets/warden-fire-eye.html",   label: "FIRE EYE" },
-        { file: "assets/warden-wireframe.html",  label: "WIREFRAME" },
-        { file: "assets/warden-lattice.html",    label: "LATTICE" }
+        { file: "assets/jarvis-instrument.html", label: "INSTRUMENT" },
+        { file: "assets/jarvis-fire-eye.html",   label: "FIRE EYE" },
+        { file: "assets/jarvis-wireframe.html",  label: "WIREFRAME" },
+        { file: "assets/jarvis-lattice.html",    label: "LATTICE" }
     ]
     readonly property int holoCount: holos.length
     readonly property int holoSafe: Math.max(0, Math.min(holoCount - 1, holoIndex))
