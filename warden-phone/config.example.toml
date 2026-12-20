@@ -1,0 +1,58 @@
+# Warden Phone — local Twilio Media Streams voice agent.
+# Inbound calls (Twilio → this machine) are answered with local Whisper STT,
+# the Warden brain (Dockbox), and local Kokoro TTS. Nothing leaves the box.
+
+[server]
+host = "127.0.0.1"        # bind locally; the Tailscale funnel is the public face
+port = 8771               # local port the funnel proxies to
+stream_path = "/stream"   # WebSocket endpoint Twilio connects to
+twiml_path = "/twiml"     # HTTP endpoint that returns the <Connect><Stream> TwiML
+
+[public]
+# Leave base empty to resolve the current Tailscale MagicDNS host at startup
+# (auto-detected from tailscale, no hardcoded machine name). Set an explicit
+# wss:// URL only to override.
+base = ""
+port = 10000
+
+[brain]
+url = "http://127.0.0.1:3200"   # Warden / Dockbox server (already running)
+jid = "owner@local"             # chat the conversation lands in
+# Leave model empty to use the server's configured default.
+model = ""
+
+[stt]
+# English-only Whisper on V100 #1. The unit pins two cards, so cuda:0 is the
+# Quadro M2000 and cuda:1 is the V100. Whisper small.en plus ollama's 0.8b do
+# not fit in the M2000's 4 GB (measured 4434 MiB needed), and Kokoro is the
+# cheaper of the two to keep local — so Whisper takes the V100.
+# `base` was mishearing the passphrase; small.en is the accuracy compromise.
+model = "small.en"
+device = "cuda:1"
+language = "en"
+
+[tts]
+# Kokoro (the voice) on the Quadro M2000, cuda:0 within the pinned pair.
+voice = "bm_george"
+speed = "1.0"
+device = "cuda:0"
+
+[auth]
+# Secret token gating /twiml and /stream. Only Twilio (configured with this
+# token in the webhook URL) can use the endpoint; random internet hits get 403.
+secret = "REPLACE_WITH_A_LONG_RANDOM_TOKEN"
+# Owner-only line: only these caller numbers (Twilio `From`) may connect.
+# Everyone else is rejected and hung up. Comma-separated.
+owner_numbers = "+1XXXXXXXXXX"
+reject = "Access denied."
+
+[call]
+greeting = "You've reached Warden. How can I help?"
+# Seconds of silence after speech that ends the caller's turn.
+silence_seconds = 1.6
+# RMS threshold (16-bit) below which audio counts as silence.
+silence_rms = 400
+# Max seconds we record a single turn before forcing transcription.
+max_turn_seconds = 30.0
+# Seconds to wait for the brain's reply before saying "still working".
+reply_timeout = 90.0
