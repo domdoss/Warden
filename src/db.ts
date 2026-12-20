@@ -1796,6 +1796,8 @@ export function updateWorkTask(taskId: string, updates: Partial<Omit<WorkTask, '
 
 export function deleteWorkTask(taskId: string): boolean {
   const existing = getWorkTask(taskId);
+  // A deleted parent must not leave children pointing at a dead id.
+  try { db.prepare('UPDATE user_work_tasks SET parent_id = NULL WHERE parent_id = ?').run(taskId); } catch { /* best effort */ }
   const ok = (db.prepare('DELETE FROM user_work_tasks WHERE id = ?').run(taskId).changes as number) > 0;
   if (ok && existing && existing.project_id) {
     recalcProjectProgress(existing.project_id);
