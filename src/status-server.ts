@@ -5731,6 +5731,7 @@ export function startStatusServer(d: StatusDeps): void {
         setRouterState('task:last_plan_sig', '');
         setRouterState('task:briefing_start', new Date().toISOString());
         setRouterState('task:briefing', '');
+        setRouterState('task:contract', '');
         setRouterState('task:project_id', '');
         setRouterState('task:briefing_pending', '0');
         setRouterState('task:proposed_project_id', '');
@@ -5746,6 +5747,7 @@ export function startStatusServer(d: StatusDeps): void {
         setRouterState('task:proposed_project_id', '');
         setRouterState('task:proposed_project_name', '');
         setRouterState('task:briefing', '');
+        setRouterState('task:contract', '');
         setRouterState('task:briefing_start', '');
       };
       // Resolve the handoff target: explicit id, then existing project name/id.
@@ -5774,6 +5776,7 @@ export function startStatusServer(d: StatusDeps): void {
         let briefing = '';
         let rawPid = '';
         let rawName = '';
+        let contractRaw: any = undefined;
         try {
           const body = parseJson(await parseBody(req)) as {
             briefing?: string; project_id?: string; projectId?: string;
@@ -5782,10 +5785,16 @@ export function startStatusServer(d: StatusDeps): void {
           briefing = String(body?.briefing || '').trim();
           rawPid = String(body?.project_id || body?.projectId || '').trim();
           rawName = String(body?.project_name || body?.projectName || body?.project || '').trim();
+          contractRaw = (body as any)?.contract !== undefined ? (body as any).contract : (body as any)?.plan_contract;
         } catch { /* no body */ }
-        if (!briefing) return error(res, 'briefing is required', 400);
+        if (!briefing && contractRaw === undefined) return error(res, 'briefing or contract is required', 400);
         const resolved = resolveHandoffTarget(rawPid, rawName);
         if (!resolved.target) return error(res, resolved.error || 'project not found', 400);
+        if (contractRaw !== undefined) {
+          const pc = typeof contractRaw === 'string' ? contractRaw : JSON.stringify(contractRaw);
+          updateProject(resolved.target.id, { plan_contract: pc } as any);
+          setRouterState('task:contract', pc);
+        }
         setRouterState('task:briefing', briefing);
         setRouterState('task:proposed_project_id', resolved.target.id);
         setRouterState('task:proposed_project_name', resolved.target.name);
@@ -5800,6 +5809,7 @@ export function startStatusServer(d: StatusDeps): void {
         let briefing = '';
         let rawPid = '';
         let rawName = '';
+        let contractRaw: any = undefined;
         try {
           const body = parseJson(await parseBody(req)) as {
             briefing?: string; project_id?: string; projectId?: string;
@@ -5812,6 +5822,10 @@ export function startStatusServer(d: StatusDeps): void {
         // Fall back to the stored proposal from /propose so the handoff uses
         // exactly what the owner approved even if Atlas omits fields.
         if (!briefing) briefing = (getRouterState('task:briefing') || '').trim();
+        if (contractRaw === undefined) {
+          const storedContract = (getRouterState('task:contract') || '').trim();
+          if (storedContract) contractRaw = storedContract;
+        }
         if (!rawPid && !rawName) {
           rawPid = (getRouterState('task:proposed_project_id') || '').trim();
           rawName = (getRouterState('task:proposed_project_name') || '').trim();
@@ -5822,6 +5836,11 @@ export function startStatusServer(d: StatusDeps): void {
         setActivePlan(target.id);
         setRouterState('task:project_id', target.id);
         if (briefing) setRouterState('task:briefing', briefing);
+        if (contractRaw !== undefined) {
+          const pc = typeof contractRaw === 'string' ? contractRaw : JSON.stringify(contractRaw);
+          updateProject(target.id, { plan_contract: pc } as any);
+          setRouterState('task:contract', pc);
+        }
         setRouterState('task:phase', 'planning');
         setRouterState('task:plan_requested', '1');
         setRouterState('task:start_pending', '0');
