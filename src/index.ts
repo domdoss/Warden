@@ -3447,6 +3447,15 @@ async function runTaskmasterPlanning(): Promise<void> {
     for (const old of getWorkTasks().filter((t) => t.project_id === active.id && !['completed', 'review'].includes(t.status))) {
       deleteWorkTask(old.id);
     }
+    // Never leave dangling parent links on kept history — a re-plan that drops
+    // a parent must clear its children's parent_id.
+    try {
+      const kept = getWorkTasks().filter((t) => t.project_id === active.id);
+      const keptIds = new Set(kept.map((t) => t.id));
+      for (const t of kept) {
+        if (t.parent_id && !keptIds.has(t.parent_id)) updateWorkTask(t.id, { parent_id: '' } as any);
+      }
+    } catch { /* best effort */ }
     const refMap = new Map<string, string>();
     const pendingDeps: { taskId: string; refs: string[] }[] = [];
     const createTree = (items: any[], parentId: string | null): void => {
