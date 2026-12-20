@@ -229,3 +229,8 @@ scripts/.venv-face/
 
 # Flutter/Dart generated state
 .dart_tool/
+
+# ── Host-specific — never commit (personal training data + BC-AI host code) ──
+training/
+src/bcai-plan-gate.ts
+src/openai-bridge.ts
