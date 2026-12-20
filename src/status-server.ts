@@ -5207,7 +5207,7 @@ export function startStatusServer(d: StatusDeps): void {
       // The phone is a systemd user service (`warden-phone.service`, aiohttp on
       // :8771). This tab surfaces its state, config (secrets masked) and recent
       // call transcript, and lets the owner start/stop/restart the service.
-      const PHONE_DIR = '/home/user/warden-phone';
+      const PHONE_DIR = '/opt/Warden/warden-phone';
       const readPhoneConfig = () => {
         const cfg: Record<string, Record<string, string>> = {};
         let section = '';
