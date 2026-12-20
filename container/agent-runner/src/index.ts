@@ -7332,11 +7332,13 @@ Rules:
 - definition_of_done is REQUIRED on every task: array of strings "<criterion> — <proof>" (concrete proof, or "n/a: reason").
 - depends_on is an optional array of local "ref" values that must complete first.
 - priority: low | medium | high | urgent.
-- A research step: definition_of_done "research report on X exists" runs the deep-research pipeline as its worker body.`;
+- A research step: definition_of_done "research report on X exists" runs the deep-research pipeline as its worker body.
+- test_command runs from the contract's working_directory (the host chdirs there). Write it relative to that directory, non-interactive (no pagers/prompts), idempotent, bounded, exit 0 only on success. If the contract has no working_directory, do not invent one: use null and cite concrete file paths in definition_of_done.
+- definition_of_done proofs must name concrete, checkable output or file paths.`;
 
 const TASKMASTER_REASSESS_PROMPT = `You are Warden's Taskmaster — the failure reassessment pass for task mode.
 
-You are given task-loop tasks that failed during unattended execution, with the failure error and worker output. Diagnose each failure from the evidence and REWRITE the task so the next attempt can actually succeed: a clearer, self-contained description with the concrete steps and done-when; a realistic definition_of_done; and a test_command if useful. Do NOT hand back the same instructions — change what caused the failure. You have no tools; everything you need is inline.
+You are given task-loop tasks that failed during unattended execution, with the failure error and worker output. Diagnose each failure from the evidence and REWRITE the task so the next attempt can actually succeed: a clearer, self-contained description with the concrete steps and done-when; a realistic definition_of_done; and a test_command if useful. Do NOT hand back the same instructions — change what caused the failure. You have no tools; everything you need is inline. test_command is run from the contract's working_directory (if the failed task's test_command assumed another cwd, that is a bug to fix — make it runnable from the working_directory, non-interactive and idempotent).
 
 Return ONE JSON object and NOTHING else (no markdown fences, no commentary):
 {"repairs":[{"id":"<task id>","title":"...","description":"...","test_command":"optional shell command or null","definition_of_done":["<criterion> — <proof>"]}]}
