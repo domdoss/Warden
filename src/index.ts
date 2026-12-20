@@ -23,6 +23,7 @@ import { setDeepResearchDeps, handleDeepResearchChatCommand } from './deep-resea
 import { readGoalHeartbeatConfig, writeGoalHeartbeatConfig } from './goal-heartbeat.js';
 import { normalizeTaskStatus, verifyTaskCompletion } from './work-task-gate.js';
 import { parseDefinitionOfDone } from './definition-of-done.js';
+import { parsePlanContract, resolveContractGroundTruth, renderPlanContract, validateTaskTree } from './plan-contract.js';
 import { maybeClassifyMemoryTree } from './memory-tree.js';
 import { addTrainingFlag } from './training-flags.js';
 import {
@@ -3329,7 +3330,8 @@ async function runTaskmasterPlanning(): Promise<void> {
     prevGoal = (active.description || '').trim();
     prevPrompt = (active.loop_prompt || '').trim();
     const briefing = (getRouterState('task:briefing') || '').trim();
-    if (!briefing) throw new Error('Taskmaster planning has no briefing in task:briefing');
+    const contract = parsePlanContract((active as any).plan_contract || '');
+    if (!briefing && !contract) throw new Error('Taskmaster planning has no briefing or plan contract');
 
     const snapTarget = (): string => {
       try {
@@ -3343,7 +3345,18 @@ async function runTaskmasterPlanning(): Promise<void> {
     };
     beforePlanSnap = snapTarget();
     const model = (getRouterState('taskmaster:model') || '').replace(/^local:/, '').trim();
-    logger.info({ model, briefingChars: briefing.length }, 'task mode: running isolated Taskmaster planning (2 passes)');
+    logger.info({ model, briefingChars: briefing.length, hasContract: !!contract }, 'task mode: running isolated Taskmaster planning (2 passes)');
+    // Ground truth is attached verbatim from the contract's declared sources —
+    // never re-typed by a model. Resolved once and passed to BOTH passes.
+    let groundTruthText = '';
+    if (contract) {
+      try {
+        const gt = await resolveContractGroundTruth(contract, WORKSPACE_ROOT);
+        groundTruthText = gt.text;
+        if (gt.errors.length) logger.warn({ errors: gt.errors }, 'task mode: ground truth resolution warnings');
+      } catch (err) { logger.warn({ err }, 'task mode: ground truth resolution failed'); }
+    }
+    const contractText = contract ? renderPlanContract(contract) : '';
 
     const tmStatus = () => touchAgentStatus('taskmaster', tmLabel, 0);
     tmStatus();
@@ -3377,8 +3390,10 @@ async function runTaskmasterPlanning(): Promise<void> {
       `Existing open/review tasks (${handoverTasks.length}):`,
       ...(handoverTasks.length ? handoverTasks : ['(none)']),
       '',
+      ...(contractText ? ['# Plan contract (owner-confirmed)', contractText, ''] : []),
       '# Briefing (owner-confirmed)',
       briefing,
+      ...(groundTruthText ? ['', '# Ground truth — verbatim sources (authoritative; obey over any summary)', groundTruthText] : []),
     ].join('\n');
 
     // PASS 1 — context = system prompt + handover + briefing
@@ -3397,7 +3412,16 @@ async function runTaskmasterPlanning(): Promise<void> {
     // PASS 2 — context = system prompt + loop_prompt + goal ONLY (fresh context)
     tmLabel = 'planning — authoring task queue';
     tmStatus();
-    const tasksInput = `# Task loop prompt\n${newPrompt}\n\n# Task loop goal\n${newGoal}\n\n# Project handover\nProject: ${active.name} (${active.id})\nExisting open/review tasks (do not duplicate these):\n${handoverTasks.length ? handoverTasks.join('\n') : '(none)'}`;
+    // Pass 2 gets the full grounded context too — never drop the contract or the
+    // briefing after pass 1; the task authoring pass must obey the same sources.
+    const tasksInput = [
+      `# Task loop prompt\n${newPrompt}`,
+      `# Task loop goal\n${newGoal}`,
+      `# Project handover\nProject: ${active.name} (${active.id})\nExisting open/review tasks (do not duplicate these):\n${handoverTasks.length ? handoverTasks.join('\n') : '(none)'}`,
+      ...(contractText ? [`# Plan contract (keep every constraint and the output contract)\n${contractText}`] : []),
+      ...(briefing ? [`# Briefing (owner-confirmed)\n${briefing}`] : []),
+      ...(groundTruthText ? [`# Ground truth — verbatim sources (authoritative; obey over any summary)\n${groundTruthText}`] : []),
+    ].join('\n\n');
     const rawTasksText = await runTm('tasks', tasksInput);
     logger.info({ pass: 'tasks', chars: rawTasksText.length }, 'task mode: Taskmaster pass 2 done');
     const taskPlan = extractTaskmasterPlan(rawTasksText);
@@ -3415,6 +3439,10 @@ async function runTaskmasterPlanning(): Promise<void> {
       }
     };
     validateItems(rootTasks);
+    const contractProblems = validateTaskTree(contract, rootTasks);
+    if (contractProblems.length) {
+      throw new Error(`Taskmaster plan violates the plan contract: ${contractProblems.join('; ')}`);
+    }
     // Replace the open queue; keep completed/review history.
     for (const old of getWorkTasks().filter((t) => t.project_id === active.id && !['completed', 'review'].includes(t.status))) {
       deleteWorkTask(old.id);

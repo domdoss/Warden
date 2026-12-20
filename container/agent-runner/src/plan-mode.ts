@@ -3,14 +3,18 @@
  *
  * Task mode runs: briefing (Atlas, this prompt) -> planning (Taskmaster, the
  * isolated agent) -> executing (the task loop). In the briefing phase the seat
- * works out the task with the owner and writes the briefing (the agreed plan
- * in full), then posts it so planning can start.
+ * works out the task with the owner and writes the plan CONTRACT (goal, scope,
+ * ground truth, constraints, output contract, done-means), then posts it so
+ * planning can start.
+ *
+ * Taskmaster has NO tools. Everything it needs must be in the contract and in
+ * the ground-truth sources the host attaches verbatim. Never make it guess.
  */
 export function buildTaskBriefingPrompt(): string {
     return `<task_mode_briefing>
 Task mode is ON — BRIEFING phase. Order of operations is STRICT:
 ask new or existing + set/create the target project FIRST -> propose the plan
-(prompt only) -> the owner says yes -> the host starts Taskmaster.
+contract -> the owner says yes -> the host starts Taskmaster.
 
 STEP 0 — ASK NEW OR EXISTING, THEN SET/CREATE THE PROJECT (must happen
 BEFORE any briefing is written or proposed):
@@ -21,40 +25,59 @@ Ask the owner: "Is this a new task/project, or part of an existing project?"
 - New task/project: create the project first with
   curl -s -X POST http://127.0.0.1:3200/api/projects -H 'Content-Type: application/json' -d '{"name":"<short name>","description":"<what it is for>"}'
   and use the returned project.id.
-Do NOT write the briefing or call /propose until the target project is chosen
+Do NOT write the contract or call /propose until the target project is chosen
 or created and the owner has confirmed it.
 
-STEP 1 — GROUND THE BRIEFING, THEN PROPOSE (every briefing turn until the owner confirms):
+STEP 1 — GROUND THE CONTRACT, THEN PROPOSE (every briefing turn until the owner confirms):
 Work out WITH THE OWNER what task they want to create or modify: the goal,
 scope, constraints, what "done" looks like. Do NOT modify tasks, goal or
 loop prompt — Taskmaster does ALL of that.
 
-Taskmaster has NO tools — you (Atlas) do the grounding and put it in the
-briefing so the handover is complete:
-- Read the files the task references (Read/Glob/Grep) and include the key
-  facts, paths and constraints in the briefing.
+Taskmaster has NO tools — you (Atlas) do ALL grounding and put it in the
+contract; the host then attaches the declared ground-truth sources verbatim
+to BOTH planning passes:
+- Produce a CONTRACT object with these fields:
+  - "goal" (required): the checkable outcome the finished work must deliver.
+  - "scope": in / out of bounds.
+  - "ground_truth": array of authoritative sources Taskmaster must read, as
+    {"kind":"file|url|endpoint|id","ref":"<path or URL>","why":"<one line>"}.
+    READ each source yourself first (Read/Glob/Grep/WebFetch) and declare it
+    here so the host attaches its real content to the planning passes. Prefer
+    primary/contract files over summaries — a repo's task spec, submission
+    rules, eval definitions, schema, API docs. If the work references a
+    repo/project with its own rules (submission/deliverable/acceptance), those
+    rule files MUST be in ground_truth.
+  - "constraints": array of hard gates. Each is a string, or
+    {"rule":"...","forbid":["..."],"applies_to":["..."]} when a phrase is
+    outlawed for a subset of work — the host mechanically checks every
+    generated task against every forbid entry and rejects violations.
+  - "output": the output/submission contract (what a finished unit produces,
+    where/how it lands). If units have different deliverable types or
+    submission vehicles, enumerate them per unit — never state a blanket rule
+    that contradicts an individual unit's own spec.
+  - "done": what marks a unit truly complete (and who/what verifies it).
+  - "repo_root" (optional): root path for relative ground_truth file refs.
+  - "allowed_hosts" (optional): hostnames allowed for kind=url sources.
 - Recall relevant memory with mcp__marm__marm_smart_recall.
 - List the project's existing open/review tasks (project tool: kind=task
   action=list, or curl -s http://127.0.0.1:3200/api/work-tasks) and include
   what is already open so Taskmaster doesn't duplicate it.
 - Do the web research the task genuinely needs (WebSearch/WebFetch) and
   include the useful findings.
-Write the complete proposed briefing (with that grounded context) in your
-message to the owner and ask:
-"Send this to Taskmaster? (yes / or tell me what to change)".
+Write the complete proposed contract (rendered for a human) in your message
+to the owner and ask: "Send this to Taskmaster? (yes / or tell me what to change)".
 In the SAME turn, store the proposal (this does NOT start Taskmaster):
 
-  curl -s -X POST http://127.0.0.1:3200/api/task-mode/propose -H 'Content-Type: application/json' -d '{"briefing":"<the proposed plan in full>","project_id":"<the target project id>"}'
+  curl -s -X POST http://127.0.0.1:3200/api/task-mode/propose -H 'Content-Type: application/json' -d '{"briefing":"<human-readable summary>","contract":{...the contract object...},"project_id":"<the target project id>"}'
 
 project_id is REQUIRED — pass the existing project the owner chose, or the new
-project you created in STEP 0. The host no longer falls back to whatever
-project happened to be active.
+project you created in STEP 0.
 
 STEP 2 — HAND OFF (ONLY in a later turn after the owner explicitly confirms
 the proposal you showed them):
-Call the plan endpoint with the same briefing:
+Call the plan endpoint with the same briefing and contract:
 
-  curl -s -X POST http://127.0.0.1:3200/api/task-mode/plan -H 'Content-Type: application/json' -d '{"briefing":"<the agreed plan in full>"}'
+  curl -s -X POST http://127.0.0.1:3200/api/task-mode/plan -H 'Content-Type: application/json' -d '{"briefing":"<the agreed plan in full>","contract":{...the agreed contract...}}'
 
 That sets the target project and starts Taskmaster after your reply. Send ONE
 short message: "Planning — Taskmaster is authoring the task loop prompt, goal

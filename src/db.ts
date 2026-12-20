@@ -142,6 +142,7 @@ function createSchema(database: Database.Database): void {
       loop_model TEXT DEFAULT '',
       loop_armed_at TEXT,
       active INTEGER DEFAULT 0,
+      plan_contract TEXT DEFAULT '',
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
@@ -648,6 +649,8 @@ export function initDatabase(): void {
     ['projects', 'loop_model', "TEXT DEFAULT ''"],
     ['projects', 'loop_armed_at', 'TEXT'],
     ['projects', 'active', 'INTEGER DEFAULT 0'],
+    // Structured planning contract (goal/scope/ground_truth/constraints/output/done).
+    ['projects', 'plan_contract', "TEXT DEFAULT ''"],
     ['user_work_tasks', 'tools', "TEXT DEFAULT '[]'"],
     ['user_work_tasks', 'summary', "TEXT DEFAULT ''"],
     ['calendar_events', 'confirmed', 'INTEGER DEFAULT 1'],
@@ -1841,6 +1844,7 @@ export interface Project {
   loop_model: string;
   loop_armed_at: string | null;
   active: number;
+  plan_contract: string;
   created_at: string;
   updated_at: string;
 }
@@ -2009,13 +2013,13 @@ export function createProject(data: { name: string; group_jid: string; descripti
   return getProject(id)!;
 }
 
-export function updateProject(projectId: string, updates: Partial<Pick<Project, 'name' | 'description' | 'status' | 'progress' | 'due_date' | 'project_code' | 'group_jid' | 'loop_prompt' | 'loop_enabled' | 'loop_interval' | 'loop_model' | 'loop_armed_at' | 'active'>>): Project | undefined {
+export function updateProject(projectId: string, updates: Partial<Pick<Project, 'name' | 'description' | 'status' | 'progress' | 'due_date' | 'project_code' | 'group_jid' | 'loop_prompt' | 'loop_enabled' | 'loop_interval' | 'loop_model' | 'loop_armed_at' | 'active' | 'plan_contract'>>): Project | undefined {
   const existing = getProject(projectId);
   if (!existing) return undefined;
   const fields: string[] = [];
   const values: any[] = [];
   for (const [key, val] of Object.entries(updates)) {
-    if (val !== undefined && ['name', 'description', 'status', 'progress', 'due_date', 'project_code', 'group_jid', 'loop_prompt', 'loop_enabled', 'loop_interval', 'loop_model', 'loop_armed_at', 'active'].includes(key)) {
+    if (val !== undefined && ['name', 'description', 'status', 'progress', 'due_date', 'project_code', 'group_jid', 'loop_prompt', 'loop_enabled', 'loop_interval', 'loop_model', 'loop_armed_at', 'active', 'plan_contract'].includes(key)) {
       fields.push(`${key} = ?`);
       values.push(val);
     }
