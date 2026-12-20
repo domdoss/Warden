@@ -29,10 +29,9 @@ import {
 
 export const TASK_LOOP_TASK_ID = 'task-loop-owner';
 const TASK_LOOP_PROMPT = 'Run the next open work task for the task loop.';
-/** How many times the loop will retry one task before parking it as failed. */
-export const MAX_TASK_ATTEMPTS = 2;
-/** Consecutive failed tasks before the loop pauses itself. */
-const MAX_CONSECUTIVE_FAILURES = 3;
+// Consecutive failures are tracked for status only. Failures never stop the
+// loop: a failed task is parked and handed to Taskmaster to rewrite once the
+// rest of the queue has been tried.
 
 const DATA_DIR = path.resolve(process.env.WARDEN_DATA_DIR || path.join(process.cwd(), 'data'));
 const LOOP_DIR = path.join(DATA_DIR, 'task-loop');
@@ -48,6 +47,12 @@ export interface TaskLoopDeps {
   wakeSeat?: (text: string) => void;
   /** Kill the live worker child (STOP button / loop disabled). */
   killWorker?: () => void;
+  /** Taskmaster reassess pass: diagnose failed tasks and rewrite them so the
+   *  next attempt can succeed (never a verbatim retry). */
+  reassessFailed?: (
+    projectId: string | null,
+    failed: Array<{ id: string; title: string; description: string; error: string; workerOutput: string }>,
+  ) => Promise<Array<{ id: string; title?: string; description?: string; test_command?: string | null; definition_of_done?: string[]; tools?: string[] }>>;
 }
 
 let deps: TaskLoopDeps | null = null;
@@ -75,6 +80,7 @@ export interface TaskLoopState {
   lastTaskParentId: string | null;
   consecutiveFailures: number;
   failedRetries: Record<string, number>;
+  replanRetries: Record<string, number>;
   deferred: Record<string, DeferredEntry>;
   awaitingInput: boolean;
   answers: string | null;
@@ -169,6 +175,7 @@ function freshState(): TaskLoopState {
     lastTaskParentId: null,
     consecutiveFailures: 0,
     failedRetries: {},
+    replanRetries: {},
     deferred: {},
     awaitingInput: false,
     answers: null,
@@ -183,6 +190,7 @@ export function readTaskLoopState(): TaskLoopState {
       ...base,
       ...j,
       failedRetries: j && typeof j.failedRetries === 'object' && j.failedRetries ? j.failedRetries : {},
+      replanRetries: j && typeof j.replanRetries === 'object' && j.replanRetries ? j.replanRetries : {},
       deferred: j && typeof j.deferred === 'object' && j.deferred ? j.deferred : {},
     };
   } catch {
@@ -840,43 +848,12 @@ export async function runTaskLoopStep(): Promise<void> {
       return;
     }
 
-    // 1. Resume an in_progress task if attempts remain; an exhausted one is
-    //    parked as failed until the rest of the queue has been tried.
+    // 1. Resume an interrupted in_progress task (worker/process died mid-run).
+    //    A failed task is never re-run unchanged — it waits for Taskmaster to
+    //    reassess it once the rest of the queue is done.
     let chosen: WorkTask | undefined;
-    let parkedFailed = 0;
     for (const t of all.filter((x) => x.status === 'in_progress')) {
-      const attempts = Number(t.attempts) || 0;
-      if (attempts >= MAX_TASK_ATTEMPTS) {
-        updateWorkTask(t.id, { status: 'failed', attempts: 0, deferred: 0, completion_evidence: '' });
-        delete state.deferred[t.id];
-        state.consecutiveFailures = (Number(state.consecutiveFailures) || 0) + 1;
-        parkedFailed++;
-        continue;
-      }
       if (!chosen) chosen = t;
-    }
-    if (parkedFailed > 0) {
-      all = openTasks(projectId);
-      if (deps) {
-        deps.notify(`TASK LOOP ↻ ${parkedFailed} task(s) failed — will retry from the top once the rest are done.`, 'task-loop');
-      }
-      if (state.consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
-        if (deps) {
-          deps.notify(
-            `TASK LOOP ⏸ paused — ${state.consecutiveFailures} consecutive task failure(s). Fix the failing task/test, then restart the loop.`,
-            'task-loop',
-          );
-        }
-        writeLoopConfig({ ...cfg, enabled: false, armedAt: null });
-  endTaskMode();
-        state.phase = 'idle';
-        state.currentTaskId = null;
-        state.jobId = null;
-        state.planPath = null;
-        state.lastSummary = `paused after ${state.consecutiveFailures} consecutive failures`;
-        writeTaskLoopState(state);
-        return;
-      }
     }
 
     // 2. Otherwise pick the next runnable pending task in explicit position
@@ -896,42 +873,72 @@ export async function runTaskLoopStep(): Promise<void> {
       return;
     }
 
-    // 2c. Retry pass: only when the rest is done, requeue still-retryable
-    //     failed tasks at the top ONCE; if they fail again the loop stops so a
-    //     test that cannot be fixed does not loop forever.
+    // 2c. Failure repair pass. A failed task is never re-run unchanged. Once
+    //     the rest of the queue is done, hand the failed set to Taskmaster to
+    //     diagnose and REWRITE (bounded to one reassess per task). A task that
+    //     fails again after being remade, or that Taskmaster cannot repair, is
+    //     parked to review with an owner notification. Failures never disable
+    //     the loop.
     if (!chosen) {
       const failedNow = all.filter((t) => t.status === 'failed');
-      const retryable = failedNow.filter((t) => (Number(state.failedRetries?.[t.id]) || 0) < 1);
-      if (retryable.length > 0) {
-        for (const t of retryable) {
-          state.failedRetries[t.id] = (Number(state.failedRetries[t.id]) || 0) + 1;
-          updateWorkTask(t.id, { status: 'pending', attempts: 0, deferred: 0, priority: 'urgent', completion_evidence: '' });
+      if (failedNow.length > 0) {
+        const reassessable = failedNow.filter((t) => (Number(state.replanRetries?.[t.id]) || 0) < 1);
+        const repeated = failedNow.filter((t) => !reassessable.includes(t));
+        if (repeated.length > 0) {
+          for (const t of repeated) {
+            updateWorkTask(t.id, { status: 'review', summary: t.summary || 'Failed again after Taskmaster reassess; needs owner.' });
+          }
+          deps.notify(`TASK LOOP 👁 parked ${repeated.length} failed task(s) to review (still failing after reassess): ${repeated.map((t) => `[${t.id}] ${oneLine(t.title, 60)}`).join(', ')}`, 'task-loop');
         }
-        const refreshed = openTasks(projectId);
-        const allProj2 = projectTasksFor(projectId);
-        const byParent = childrenIndex(allProj2);
-        const byId = new Map(allProj2.map((t) => [t.id, t]));
-        const retryQueue = refreshed.filter((t) => isRunnablePending(t, byParent, byId));
-        chosen = sortPending(retryQueue)[0];
-        if (deps) {
-          deps.notify(`TASK LOOP ↻ retrying ${retryable.length} failed task(s) from the top.`, 'task-loop');
+        if (reassessable.length > 0) {
+          if (deps.reassessFailed) {
+            deps.notify(`TASK LOOP ↻ reassessing ${reassessable.length} failed task(s) with Taskmaster.`, 'task-loop');
+            let repairs: Array<{ id: string; title?: string; description?: string; test_command?: string | null; definition_of_done?: string[]; tools?: string[] }> = [];
+            try {
+              repairs = await deps.reassessFailed(projectId, reassessable.map((t) => ({
+                id: t.id,
+                title: t.title,
+                description: String(t.description || ''),
+                error: String(t.summary || ''),
+                workerOutput: String(t.completion_evidence || ''),
+              })));
+            } catch {
+              repairs = [];
+            }
+            const reapplied = new Set((repairs || []).map((r) => r.id));
+            for (const r of repairs || []) {
+              const t = reassessable.find((x) => x.id === r.id);
+              if (!t) continue;
+              const upd: any = { status: 'pending', attempts: 0, deferred: 0, priority: 'urgent', completion_evidence: '' };
+              if (r.title && r.title.trim()) upd.title = r.title.trim();
+              if (r.description && r.description.trim()) upd.description = r.description.trim();
+              if (r.test_command !== undefined) upd.test_command = r.test_command || null;
+              if (Array.isArray(r.definition_of_done) && r.definition_of_done.length) upd.definition_of_done = r.definition_of_done.map(String);
+              if (Array.isArray(r.tools) && r.tools.length) upd.tools = r.tools.map(String);
+              updateWorkTask(t.id, upd);
+              state.replanRetries[t.id] = (Number(state.replanRetries?.[t.id]) || 0) + 1;
+              delete state.failedRetries[t.id];
+            }
+            const leftover = reassessable.filter((t) => !reapplied.has(t.id));
+            for (const t of leftover) {
+              updateWorkTask(t.id, { status: 'review', summary: t.summary || 'Failed; Taskmaster reassess did not rewrite it.' });
+            }
+            if (leftover.length) {
+              deps.notify(`TASK LOOP 👁 parked ${leftover.length} failed task(s) to review (no reassess rewrite): ${leftover.map((t) => `[${t.id}] ${oneLine(t.title, 60)}`).join(', ')}`, 'task-loop');
+            }
+            const refreshed = openTasks(projectId);
+            const allProj2 = projectTasksFor(projectId);
+            const byParent = childrenIndex(allProj2);
+            const byId = new Map(allProj2.map((t) => [t.id, t]));
+            const retryQueue = refreshed.filter((t) => isRunnablePending(t, byParent, byId));
+            chosen = sortPending(retryQueue)[0];
+          } else {
+            for (const t of reassessable) {
+              updateWorkTask(t.id, { status: 'review', summary: t.summary || 'Failed; Taskmaster reassess unavailable.' });
+            }
+            deps.notify(`TASK LOOP 👁 parked ${reassessable.length} failed task(s) to review (reassess unavailable): ${reassessable.map((t) => `[${t.id}] ${oneLine(t.title, 60)}`).join(', ')}`, 'task-loop');
+          }
         }
-      } else if (failedNow.length > 0) {
-        if (deps) {
-          deps.notify(
-            `TASK LOOP ⛔ STOPPED — ${failedNow.length} task(s) failed after retries: ${failedNow.map((t) => `[${t.id}] ${oneLine(t.title, 60)}`).join(', ')}. Fix the task/test and reopen it, then restart the loop.`,
-            'task-loop',
-          );
-        }
-        writeLoopConfig({ ...cfg, enabled: false, armedAt: null });
-  endTaskMode();
-        state.phase = 'idle';
-        state.currentTaskId = null;
-        state.jobId = null;
-        state.planPath = null;
-        state.lastSummary = `stopped: ${failedNow.length} failed task(s) could not be fixed`;
-        writeTaskLoopState(state);
-        return;
       }
     }
 
@@ -1060,6 +1067,7 @@ export async function runTaskLoopStep(): Promise<void> {
     if (questions && questions.length) {
       updateWorkTask(chosen.id, { status: 'pending', deferred: 1, attempts: 0, completion_evidence: '' });
       delete state.failedRetries[chosen.id];
+      delete state.replanRetries[chosen.id];
       state.deferred[chosen.id] = { title: chosen.title, questions };
       state.phase = 'idle';
       state.currentTaskId = null;
@@ -1131,6 +1139,7 @@ export async function runTaskLoopStep(): Promise<void> {
       state.planPath = null;
       delete state.deferred[chosen.id];
       delete state.failedRetries[chosen.id];
+      delete state.replanRetries[chosen.id];
       // Clear stored answers once no deferred tasks remain open.
       const deferredRemain = getWorkTasks().some((t) => isOpen(t) && Number(t.deferred));
       if (!deferredRemain) state.answers = null;
@@ -1154,12 +1163,27 @@ export async function runTaskLoopStep(): Promise<void> {
       // chaining straight into the next task without waiting for the interval.
       if (!maybeAskDeferred(projectId, state)) chainNextSoon(projectId);
     } else {
-      // Leave in_progress so the next fire retries it (bounded by attempts) —
-      // clear evidence from this attempt so a stale proof cannot complete a
-      // later retry, then chain immediately instead of idling.
-      updateWorkTask(chosen.id, { completion_evidence: '' });
-      state.phase = 'executing';
+      // Fail fast — never re-run the same instructions. Mark failed with the
+      // reason + worker output for Taskmaster to diagnose later, then move on
+      // to the next task immediately.
+      const failReason = !evidenceGate.ok
+        ? String(evidenceGate.error || 'evidence gate failed')
+        : 'test_command failed';
+      updateWorkTask(chosen.id, {
+        status: 'failed',
+        attempts: 0,
+        completion_evidence: '',
+        summary: oneLine(`failed: ${failReason} :: ${stripDoneEvidenceLine(content)}`, 400),
+      });
+      state.consecutiveFailures = (Number(state.consecutiveFailures) || 0) + 1;
+      state.phase = 'idle';
+      state.currentTaskId = null;
+      state.jobId = null;
+      state.planPath = null;
       writeTaskLoopState(state);
+      if (deps) {
+        deps.notify(`TASK LOOP ↻ ${jobId} — [${chosen.id}] ${oneLine(chosen.title, 80)} failed (${oneLine(failReason, 160)}); parked for reassess.`, 'task-loop');
+      }
       chainNextSoon(projectId);
     }
   } catch (err: any) {
