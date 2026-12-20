@@ -30,6 +30,10 @@ export interface PlanContract {
   constraints?: Array<string | PlanConstraint>;
   output?: string;
   done?: string;
+  /** Directory task commands, tests and files run in (repo root or project dir). */
+  working_directory?: string;
+  /** How a task's completion is verified (the check command contract). */
+  verification?: string;
   allowed_hosts?: string[];
   repo_root?: string;
 }
@@ -124,6 +128,20 @@ export async function resolveContractGroundTruth(
   return { text: out.join('\n\n'), errors };
 }
 
+/** Resolve the project's working directory from the contract (absolute or ~
+ *  path); falls back to repo_root for older contracts. Undefined if missing or
+ *  not an existing directory. */
+export function resolveWorkingDirectory(contract: PlanContract | null): string | undefined {
+  const raw = String(contract?.working_directory || contract?.repo_root || '').trim();
+  if (!raw) return undefined;
+  const p = expandHome(raw);
+  try {
+    return fs.existsSync(p) && fs.statSync(p).isDirectory() ? p : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function renderPlanContract(c: PlanContract): string {
   const parts: string[] = [];
   const add = (label: string, v: unknown) => {
@@ -133,7 +151,9 @@ export function renderPlanContract(c: PlanContract): string {
   };
   add('Goal', c.goal);
   add('Scope', c.scope);
+  add('Working directory', c.working_directory);
   add('Output contract', c.output);
+  add('Verification', c.verification);
   add('Done means', c.done);
   if (Array.isArray(c.constraints) && c.constraints.length) {
     const lines = c.constraints.map((x) => {

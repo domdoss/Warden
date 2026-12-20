@@ -35,7 +35,9 @@ loop prompt — Taskmaster does ALL of that.
 
 Taskmaster has NO tools — you (Atlas) do ALL grounding and put it in the
 contract; the host then attaches the declared ground-truth sources verbatim
-to BOTH planning passes:
+to BOTH planning passes. Taskmaster receives this completed template and only
+converts it into the execution prompt, goal and task queue — it never guesses
+a field:
 - Produce a CONTRACT object with these fields:
   - "goal" (required): the checkable outcome the finished work must deliver.
   - "scope": in / out of bounds.
@@ -56,6 +58,12 @@ to BOTH planning passes:
     submission vehicles, enumerate them per unit — never state a blanket rule
     that contradicts an individual unit's own spec.
   - "done": what marks a unit truly complete (and who/what verifies it).
+  - "working_directory" (answer for every project that has files/commands):
+    the directory task commands, tests and files run in (repo root or
+    project dir, absolute or ~ path). The host runs every task's test_command
+    from here — never leave Taskmaster to guess a working directory.
+  - "verification": how a task's completion is checked here (the check
+    command/eval and what exit 0 means).
   - "repo_root" (optional): root path for relative ground_truth file refs.
   - "allowed_hosts" (optional): hostnames allowed for kind=url sources.
 - Recall relevant memory with mcp__marm__marm_smart_recall.

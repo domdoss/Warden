@@ -26,6 +26,7 @@ import {
   verifyDoneEvidence,
   stripDoneEvidenceLine,
 } from './definition-of-done.js';
+import { parsePlanContract, resolveWorkingDirectory } from './plan-contract.js';
 
 export const TASK_LOOP_TASK_ID = 'task-loop-owner';
 const TASK_LOOP_PROMPT = 'Run the next open work task for the task loop.';
@@ -323,11 +324,11 @@ function autoCompleteGroupParents(projectId: string | null): number {
 /** Run the host-side test gate without blocking Warden's event loop. spawnSync
  *  froze the whole status API (dashboard pill, telemetry, task-loop) for up to
  *  three minutes while a test suite ran. */
-function runTestCommand(cmd: string): Promise<boolean> {
+function runTestCommand(cmd: string, cwd?: string): Promise<boolean> {
   return new Promise((resolve) => {
     let child: ReturnType<typeof spawn>;
     try {
-      child = spawn('bash', ['-lc', cmd], { stdio: 'ignore' });
+      child = spawn('bash', ['-lc', cmd], { stdio: 'ignore', cwd: cwd || undefined });
     } catch {
       resolve(false);
       return;
@@ -1114,7 +1115,9 @@ export async function runTaskLoopStep(): Promise<void> {
         state.phase = 'testing';
         writeTaskLoopState(state);
         updateWorkTask(chosen.id, { completion_evidence: evidenceGate.json || '' });
-        outcome = (await runTestCommand(String(chosen.test_command))) ? 'completed' : 'retry';
+        const projForCwd = projectId ? getProject(projectId) : undefined;
+        const workdir = resolveWorkingDirectory(parsePlanContract((projForCwd as any)?.plan_contract || ''));
+        outcome = (await runTestCommand(String(chosen.test_command), workdir)) ? 'completed' : 'retry';
       } else {
         // A task WITHOUT a test_command never self-completes from the worker's
         // prose — it is parked in `review` for the owner with its evidence.
