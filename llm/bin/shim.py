@@ -31,6 +31,7 @@ import json
 import os
 import re
 import secrets
+import signal
 import shutil
 import socket
 import string
