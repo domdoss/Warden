@@ -5140,6 +5140,41 @@ async function main(): Promise<void> {
       timeoutMs: 45 * 60 * 1000,
       callbacks: buildAgentCallbacks(),
     } as any).then((r) => ({ content: r.content, exitCode: r.exitCode })),
+    reassessFailed: async (projectId, failedTasks) => {
+      const model = (getRouterState('taskmaster:model') || '').replace(/^local:/, '').trim();
+      const lines: string[] = [
+        '[TASKMASTER_PASS:reassess]',
+        '# Reassess failed task-loop tasks',
+        'These tasks failed during unattended execution. Diagnose why each failed from the error and worker output below, then REWRITE each task so the next attempt can succeed. Do not repeat the same instructions — change the instructions/approach/definition_of_done so the failure cause is addressed.',
+        '',
+      ];
+      for (const t of failedTasks) {
+        lines.push(`## [${t.id}] ${t.title}`, `Error: ${t.error || '(none)'}`, 'Description:', t.description || '(empty)', 'Worker output:', t.workerOutput || '(none)', '');
+      }
+      lines.push('Return ONE JSON object and NOTHING else: {"repairs":[{"id":"<task id>","title":"...","description":"...","test_command":"shell command or null","definition_of_done":["<criterion> — <proof>"]}]}');
+      const r = await runSubAgentSync({
+        agent: 'taskmaster',
+        prompt: lines.join('\n'),
+        model,
+        sessionId: 'taskmaster',
+        workspaceRoot: WORKSPACE_ROOT,
+        chatJid: OWNER_JID,
+        groupFolder: 'owner',
+        isMain: true,
+        timeoutMs: 10 * 60 * 1000,
+        callbacks: buildAgentCallbacks(),
+      } as any);
+      const parsed = extractTaskmasterPlan(String(r.content || '').trim());
+      const repairs = parsed && Array.isArray(parsed.repairs) ? parsed.repairs : [];
+      return repairs.map((x: any) => ({
+        id: String(x?.id || ''),
+        title: typeof x?.title === 'string' ? x.title : undefined,
+        description: typeof x?.description === 'string' ? x.description : undefined,
+        test_command: typeof x?.test_command === 'string' && x.test_command.trim() ? x.test_command.trim() : (x?.test_command === null ? null : undefined),
+        definition_of_done: Array.isArray(x?.definition_of_done) ? x.definition_of_done.map((d: any) => String(d)) : undefined,
+        tools: Array.isArray(x?.tools) ? x.tools.map((d: any) => String(d)) : undefined,
+      }));
+    },
     wakeSeat: (text: string) => {
       try {
         storeMessage({

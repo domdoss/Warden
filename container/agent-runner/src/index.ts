@@ -7334,6 +7334,15 @@ Rules:
 - priority: low | medium | high | urgent.
 - A research step: definition_of_done "research report on X exists" runs the deep-research pipeline as its worker body.`;
 
+const TASKMASTER_REASSESS_PROMPT = `You are Warden's Taskmaster — the failure reassessment pass for task mode.
+
+You are given task-loop tasks that failed during unattended execution, with the failure error and worker output. Diagnose each failure from the evidence and REWRITE the task so the next attempt can actually succeed: a clearer, self-contained description with the concrete steps and done-when; a realistic definition_of_done; and a test_command if useful. Do NOT hand back the same instructions — change what caused the failure. You have no tools; everything you need is inline.
+
+Return ONE JSON object and NOTHING else (no markdown fences, no commentary):
+{"repairs":[{"id":"<task id>","title":"...","description":"...","test_command":"optional shell command or null","definition_of_done":["<criterion> — <proof>"]}]}
+
+Your FINAL message must be the JSON object and nothing else.`;
+
 async function main() {
     let containerInput;
     try {
@@ -7530,8 +7539,9 @@ async function main() {
             const toolsDefs: any[] = [];
             const rawTmPrompt = String(containerInput.prompt || '');
             const tmPassTasks = /^\[TASKMASTER_PASS:tasks\]\s*/i.test(rawTmPrompt);
-            const tmPrompt = rawTmPrompt.replace(/^\[TASKMASTER_PASS:(?:plan|tasks)\]\s*/i, '');
-            const tmSystemPrompt = tmPassTasks ? TASKMASTER_TASKS_PROMPT : TASKMASTER_PLAN_PROMPT;
+            const tmPassReassess = /^\[TASKMASTER_PASS:reassess\]\s*/i.test(rawTmPrompt);
+            const tmPrompt = rawTmPrompt.replace(/^\[TASKMASTER_PASS:(?:plan|tasks|reassess)\]\s*/i, '');
+            const tmSystemPrompt = tmPassReassess ? TASKMASTER_REASSESS_PROMPT : (tmPassTasks ? TASKMASTER_TASKS_PROMPT : TASKMASTER_PLAN_PROMPT);
             const model = (containerInput.model || '').replace(/^local:/, '');
             if (!model) {
                 writeOutput({ status: 'error', result: null, error: 'No taskmaster model configured' });
