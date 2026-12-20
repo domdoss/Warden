@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Warden</title>
+    <title>Jarvis</title>
     <style>
         * {
             margin: 0;
@@ -247,7 +247,7 @@
         }
 
         // ======================================================================
-        // Hologram (adapted from warden-hologram.html, mic-free)
+        // Hologram (adapted from jarvis-hologram.html, mic-free)
         // The hologram itself IS the state indicator. setState(name) changes
         // the target color and motion parameters; animate() lerps toward them.
         // ======================================================================
@@ -330,7 +330,7 @@
         };
 
 
-        class WardenHologram {
+        class JarvisHologram {
             constructor(canvasId) {
                 this.canvas = document.getElementById(canvasId);
                 this.scene = new THREE.Scene();
@@ -966,11 +966,11 @@
         }
 
         // ======================================================================
-        // Warden — state management + public JS API
+        // Jarvis — state management + public JS API
         // ======================================================================
         const STATES = ['idle', 'listening', 'processing', 'speaking', 'working', 'error'];
 
-        const hologram = new WardenHologram('hologramCanvas');
+        const hologram = new JarvisHologram('hologramCanvas');
 
         const timerSlotEl = document.getElementById('timer-slot');
         const timerValueEl = document.getElementById('timer-value');
@@ -985,7 +985,7 @@
 
         function setState(state) {
             if (!STATES.includes(state)) {
-                console.warn('[warden] Unknown state:', state);
+                console.warn('[jarvis] Unknown state:', state);
                 return;
             }
             currentState = state;
@@ -1054,7 +1054,7 @@
                 }
             }
             if (targetIdx === -1) {
-                console.warn('[warden] No free mini-hologram slot');
+                console.warn('[jarvis] No free mini-hologram slot');
                 return;
             }
             const slot = slots[targetIdx];
@@ -1097,15 +1097,15 @@
         }
 
         // --- Public API ---
-        // Exposed on window.warden:
-        //   warden.setState(state)                      — 'idle'|'listening'|'processing'|'speaking'|'error'
-        //   warden.setAudioLevel(level)                 — number 0..2, drives hologram pulse
-        //   warden.setTimer({id, label, seconds_remaining})
-        //   warden.clearTimer(id)
-        //   warden.addMiniHologram({id, label})         — Phase 4 stub
-        //   warden.removeMiniHologram(id, status)       — 'success' | 'failure'
-        //   warden.ready()                              — true once three.js + DOM loaded
-        const warden = {
+        // Exposed on window.jarvis:
+        //   jarvis.setState(state)                      — 'idle'|'listening'|'processing'|'speaking'|'error'
+        //   jarvis.setAudioLevel(level)                 — number 0..2, drives hologram pulse
+        //   jarvis.setTimer({id, label, seconds_remaining})
+        //   jarvis.clearTimer(id)
+        //   jarvis.addMiniHologram({id, label})         — Phase 4 stub
+        //   jarvis.removeMiniHologram(id, status)       — 'success' | 'failure'
+        //   jarvis.ready()                              — true once three.js + DOM loaded
+        const jarvis = {
             setState: setState,
             setActivity: (kind) => hologram.setActivity(kind),
             pulse: () => hologram.pulse(),
@@ -1116,7 +1116,7 @@
             removeMiniHologram: removeMiniHologram,
             ready: () => !!hologram && hologram._ready === true && document.readyState === 'complete'
         };
-        window.warden = warden;
+        window.jarvis = jarvis;
 
         // ── Host → iframe state channel ──
         // panels.html evals holoBroadcast({cmd,...}) which postMessages here.
@@ -1124,13 +1124,13 @@
             var d = ev.data;
             if(!d || !d.__pm || !d.cmd) return;
             try {
-                if(d.cmd === 'state') warden.setState(d.state);
-                else if(d.cmd === 'audio') warden.setAudioLevel(d.level);
-                else if(d.cmd === 'timer') warden.setTimer(d.payload);
-                else if(d.cmd === 'cleartimer') warden.clearTimer(d.id);
-                else if(d.cmd === 'mini') warden.addMiniHologram(d.payload);
-                else if(d.cmd === 'removemini') warden.removeMiniHologram(d.id, d.status);
-            } catch(e) { console.log('[warden] holo cmd failed', d.cmd, e); }
+                if(d.cmd === 'state') jarvis.setState(d.state);
+                else if(d.cmd === 'audio') jarvis.setAudioLevel(d.level);
+                else if(d.cmd === 'timer') jarvis.setTimer(d.payload);
+                else if(d.cmd === 'cleartimer') jarvis.clearTimer(d.id);
+                else if(d.cmd === 'mini') jarvis.addMiniHologram(d.payload);
+                else if(d.cmd === 'removemini') jarvis.removeMiniHologram(d.id, d.status);
+            } catch(e) { console.log('[jarvis] holo cmd failed', d.cmd, e); }
         });
         // Tell the parent the hologram API is bound and ready for state.
         if(window.parent && window.parent !== window){
@@ -1146,14 +1146,14 @@
                     const result = window.pywebview.api[methodName](...args);
                     // pywebview returns a Promise; swallow rejections.
                     if (result && typeof result.catch === 'function') {
-                        result.catch(err => console.log('[warden] API', methodName, 'error:', err));
+                        result.catch(err => console.log('[jarvis] API', methodName, 'error:', err));
                     }
                     return result;
                 } else {
-                    console.log('[warden] pywebview.api.' + methodName + ' not ready');
+                    console.log('[jarvis] pywebview.api.' + methodName + ' not ready');
                 }
             } catch (err) {
-                console.log('[warden] API call failed:', methodName, err);
+                console.log('[jarvis] API call failed:', methodName, err);
             }
         }
 
@@ -1176,7 +1176,7 @@
 
         // pywebview readiness (only for logging; calls are guarded anyway)
         window.addEventListener('pywebviewready', () => {
-            console.log('[warden] pywebview ready');
+            console.log('[jarvis] pywebview ready');
         });
 
         // Initial state
