@@ -1,0 +1,113 @@
+[1mdryfire → toolcall-ft @ http://localhost:11434[0m  (50 cases: 45 iris single-shot, 5 digest run-mode)
+
+[32mPASS[0m [iris] Set a one-time reminder to check the oven in 2 minutes.
+      [2mcalls:[0m schedule_task  [2m| reply:[0m 
+[32mPASS[0m [iris] Set a one-time reminder to stand up and stretch in 90 seconds.
+      [2mcalls:[0m schedule_task  [2m| reply:[0m 
+[32mPASS[0m [iris] Set a one-time reminder to call mom in an hour and a half.
+      [2mcalls:[0m schedule_task  [2m| reply:[0m 
+[32mPASS[0m [iris] Set a one-time reminder to pay rent tomorrow.
+      [2mcalls:[0m schedule_task  [2m| reply:[0m 
+[32mPASS[0m [iris] Set a one-time reminder to pick up the kids at 3:00 PM today.
+      [2mcalls:[0m schedule_task  [2m| reply:[0m 
+[32mPASS[0m [iris] Set a one-time reminder to take medication at 5:00 AM tomorrow
+      [2mcalls:[0m schedule_task  [2m| reply:[0m 
+[32mPASS[0m [iris] Set a one-time reminder to water the plants at 8:00 PM today.
+      [2mcalls:[0m schedule_task  [2m| reply:[0m 
+[32mPASS[0m [iris] Set a recurring reminder daily at 10:30 AM to take medication.
+      [2mcalls:[0m schedule_task  [2m| reply:[0m 
+[32mPASS[0m [iris] Set a recurring reminder daily at 11:30 AM to take xyz medicat
+      [2mcalls:[0m schedule_task  [2m| reply:[0m 
+[32mPASS[0m [iris] Set a recurring reminder every day at 7 AM to meditate.
+      [2mcalls:[0m schedule_task  [2m| reply:[0m 
+[32mPASS[0m [iris] Set a recurring reminder weekdays at 9 AM to stand up.
+      [2mcalls:[0m schedule_task  [2m| reply:[0m 
+[32mPASS[0m [iris] Set a recurring reminder every Monday at 6 PM to take out the 
+      [2mcalls:[0m schedule_task  [2m| reply:[0m 
+[32mPASS[0m [iris] Set a recurring reminder weekdays at 12:30 PM to eat lunch.
+      [2mcalls:[0m schedule_task  [2m| reply:[0m 
+[32mPASS[0m [iris] Set a recurring interval reminder every 5 minutes to check the
+      [2mcalls:[0m schedule_task  [2m| reply:[0m 
+[32mPASS[0m [iris] Set a recurring interval reminder every 2 hours to stretch you
+      [2mcalls:[0m schedule_task  [2m| reply:[0m 
+[32mPASS[0m [iris] Cancel the reminder task task-cb-1788206097352-yadl0c (the dai
+      [2mcalls:[0m cancel_task  [2m| reply:[0m 
+[32mPASS[0m [iris] Pause the reminder task task-cb-1788206097352-abc123 (the dail
+      [2mcalls:[0m pause_task  [2m| reply:[0m 
+[32mPASS[0m [iris] Reschedule the reminder task task-cb-1788206097352-def456 (the
+      [2mcalls:[0m update_task  [2m| reply:[0m 
+[32mPASS[0m [iris] List my current reminders.
+      [2mcalls:[0m list_tasks  [2m| reply:[0m 
+[32mPASS[0m [iris] Create a calendar event tomorrow at 2:00 PM called "Project Re
+      [2mcalls:[0m create_calendar_event  [2m| reply:[0m 
+[32mPASS[0m [iris] Delete the calendar event ev-1001 (the "Project Review" meetin
+      [2mcalls:[0m delete_calendar_event  [2m| reply:[0m 
+[32mPASS[0m [iris] List this week's calendar events.
+      [2mcalls:[0m list_calendar_events  [2m| reply:[0m 
+[32mPASS[0m [iris] Set a one-time reminder about the team meeting at 2:00 PM toda
+      [2mcalls:[0m schedule_task → create_calendar_event  [2m| reply:[0m 
+[31mFAIL[0m [iris] Set a one-time reminder in 10 minutes.
+      [2mexpected:[0m (no tool — ask back, mention "content")
+      [2mactual:[0m   schedule_task{"prompt":"Do the reminder.","schedule_type":"once","schedule_value":"PT10M"}
+      [2mreply:[0m    
+[31mFAIL[0m [iris] Set a recurring reminder daily at 11:30 AM.
+      [2mexpected:[0m (no tool — ask back, mention "content")
+      [2mactual:[0m   schedule_task{"prompt":"Daily reminder","schedule_type":"cron","schedule_value":"30 11 * * *","conte...
+      [2mreply:[0m    
+[32mPASS[0m [iris] Set a reminder to take medication.
+      [2mcalls:[0m (asked back)  [2m| reply:[0m What time should the medication reminder be set for? Give me a clock time (e.g. "tomorrow 
+[32mPASS[0m [iris] Check my inbox — what emails are there?
+      [2mcalls:[0m read_emails  [2m| reply:[0m 
+[32mPASS[0m [iris] Search emails from Sarah about the Q4 budget.
+      [2mcalls:[0m read_emails  [2m| reply:[0m 
+[32mPASS[0m [iris] Reply to Sarah (sarah@acme.io) and tell her I will sign off th
+      [2mcalls:[0m send_email  [2m| reply:[0m 
+[32mPASS[0m [iris] Get the full body of email email-4f2a.
+      [2mcalls:[0m get_email  [2m| reply:[0m 
+[32mPASS[0m [iris] List my API keys.
+      [2mcalls:[0m list_api_keys  [2m| reply:[0m 
+[32mPASS[0m [iris] Fetch my 5 most recently updated GitHub repos using the github
+      [2mcalls:[0m api_request  [2m| reply:[0m 
+[32mPASS[0m [iris] add 'fix the login bug' to my list
+      [2mcalls:[0m create_work_task  [2m| reply:[0m 
+[32mPASS[0m [iris] add 'write the API spec' as a high priority task
+      [2mcalls:[0m create_work_task  [2m| reply:[0m 
+[32mPASS[0m [iris] add an urgent task to ship the hotfix
+      [2mcalls:[0m create_work_task  [2m| reply:[0m 
+[32mPASS[0m [iris] Add a to-do item: fix the kitchen sink.
+      [2mcalls:[0m create_work_task  [2m| reply:[0m 
+[32mPASS[0m [iris] add 'refactor the scheduler' to the Warden project (proj-warde
+      [2mcalls:[0m create_work_task  [2m| reply:[0m 
+[32mPASS[0m [iris] mark the Acme Migration project (proj-acme-02) as At Risk
+      [2mcalls:[0m update_project  [2m| reply:[0m 
+[32mPASS[0m [iris] mark Warden as Blocked (project id proj-warden-01)
+      [2mcalls:[0m update_project  [2m| reply:[0m 
+[32mPASS[0m [iris] add a blocker to Warden (proj-warden-01): CI is flaky on arm64
+      [2mcalls:[0m add_blocker  [2m| reply:[0m 
+[32mPASS[0m [iris] add a priority to Warden (proj-warden-01): improve test covera
+      [2mcalls:[0m add_priority  [2m| reply:[0m 
+[32mPASS[0m [iris] set the Warden project (proj-warden-01) budget to 50000 and sp
+      [2mcalls:[0m update_financials  [2m| reply:[0m 
+[32mPASS[0m [iris] log 3.5 hours on Warden (proj-warden-01) today for the schedul
+      [2mcalls:[0m log_time  [2m| reply:[0m 
+[32mPASS[0m [iris] what projects do I have?
+      [2mcalls:[0m list_projects  [2m| reply:[0m 
+[32mPASS[0m [iris] mark the 'Fix the login bug' task as done (work task id wt-200
+      [2mcalls:[0m update_work_task  [2m| reply:[0m 
+[31mFAIL[0m [digest:daily] since 2026-08-30T15:00…
+      [2m·[0m since not verbatim (got "undefined", want "2026-08-30T15:00:07.000Z")
+      [2m·[0m before not verbatim (got "undefined", want "2026-08-31T15:00:07.000Z")
+      [2m·[0m limit undefined (baked prompt says 100)
+      [2m·[0m preview_only not true (baked prompt requires it)
+      [2mcalls:[0m read_emails{}
+      [2mfinal:[0m {"title":"2026-08-31 8:00 AM","summary":"Good morning. Project Review at 2 PM and Dentist at 6 PM. Sarah needs the Q4 budget signed off by Friday.","alerts":["Q4 budget sign-off fr
+[32mPASS[0m [digest:hourly] since 2026-08-31T19:07…
+      [2mread_emails verbatim window ✓ → JSON valid; summary:[0m "Build #1284 failed (tests/test_scheduler.py assertion error). No other activity …"
+[32mPASS[0m [digest:hourly] since 2026-08-31T22:07…
+      [2mread_emails verbatim window ✓ → JSON valid; summary:[0m "Jason at PartnerCo signed the NDA — sign and return it by end of week.…"
+[32mPASS[0m [digest:weekly] since 2026-08-24T03:32…
+      [2mread_emails verbatim window ✓ → JSON valid; summary:[0m "A busy week with a project review and a finance report due. The Project Review i…"
+[32mPASS[0m [digest:hourly] since 2026-08-31T13:07…
+      [2mread_emails verbatim window ✓ → JSON valid; summary:[0m "Quiet hour — no new emails, no events, and no active tasks.…"
+
+[1m47/50 passed[0m, [31m3 failed[0m
