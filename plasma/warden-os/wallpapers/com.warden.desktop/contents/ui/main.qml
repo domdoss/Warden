@@ -386,8 +386,15 @@ WallpaperItem {
                     }
                     readonly property var prog: {
                         var g = statusPill.fgGroup;
-                        if (!g) return null;
-                        return { phase: g.livePhase || "tool", label: g.liveLabel || "", ts: g.liveTs || 0 };
+                        if (g) return { phase: g.livePhase || "tool", label: g.liveLabel || "", ts: g.liveTs || 0 };
+                        // No active foreground group: fall back to the newest
+                        // recent progress entry (covers Taskmaster heartbeats
+                        // that run outside the chat queue).
+                        var p = (root.status && root.status.progress) ? root.status.progress : [];
+                        if (!p.length) return null;
+                        var last = p[p.length - 1];
+                        if (!last || !last.ts || (Date.now() - last.ts) > 120000) return null;
+                        return last;
                     }
                     readonly property bool pillBusy: prog !== null
                     readonly property var hist: (root.tel.host && root.tel.host.utilHist)
