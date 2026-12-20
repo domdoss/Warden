@@ -602,7 +602,7 @@ interface PlanValidation {
 }
 
 /** Deterministic pre-flight graph validation: no self/cyclic depends_on, no
- *  unknown deps, and a warning for any step missing its DoD. */
+ *  missing parents/deps, and a warning for any step missing its DoD. */
 function validatePlanGraph(projectId: string | null): PlanValidation {
   const tasks = projectTasksFor(projectId);
   const byId = new Map(tasks.map((t) => [t.id, t]));
@@ -610,6 +610,8 @@ function validatePlanGraph(projectId: string | null): PlanValidation {
   const warnings: string[] = [];
   for (const t of tasks) {
     if (t.status === 'completed' || t.status === 'cancelled') continue;
+    if (t.parent_id && t.parent_id === t.id) fatal.push(`task [${t.id}] is its own parent`);
+    if (t.parent_id && !byId.has(t.parent_id)) warnings.push(`[${t.id}] ${oneLine(t.title, 40)} has missing parent ${t.parent_id}`);
     const dod = parseDefinitionOfDone(t.definition_of_done);
     if (!dod.ok) warnings.push(`missing definition_of_done: ${oneLine(t.title, 40)}`);
     for (const d of taskDependsOn(t)) {
