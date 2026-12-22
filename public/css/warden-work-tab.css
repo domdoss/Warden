@@ -1,0 +1,12 @@
+/* Work tab in the main Warden dashboard — hosts the Work surface (business.html)
+   in an iframe themed to the dashboard's own light/dark theme. */
+#view-work { padding: 0; }
+#workFrame.work-frame {
+  flex: 1 1 auto;
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  border: 0;
+  background: var(--bg);
+}

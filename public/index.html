@@ -27,6 +27,7 @@
 </script>
 <link rel="stylesheet" href="/css/userdash-extras.css">
 <link rel="stylesheet" href="/css/responsive.css">
+<link rel="stylesheet" href="/css/warden-work-tab.css?v=1">
 </head>
 <body>
 <div class="app" id="app">
@@ -38,6 +39,11 @@
       <div class="word">WARDEN<small>COMMAND DECK</small></div>
     </div>
     <div class="rail-nav">
+      <div class="rail-group-label">Work</div>
+      <button class="rail-btn" data-view="work" data-tip="Warden Work">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="4" width="14" height="18" rx="2"/><path d="M9 4V2h6v2"/><path d="M9 11h6"/><path d="M9 15h6"/></svg>
+        <span class="rail-label">Work</span>
+      </button>
       <div class="rail-group-label">Communicate</div>
       <button class="rail-btn active" data-view="chat" data-tip="Chat">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>
@@ -212,6 +218,10 @@
     </header>
 
     <div class="content">
+      <!-- ===== Work view (embedded Warden Work surface, themed to this dash) ===== -->
+      <section class="view" id="view-work" aria-label="Warden Work">
+        <iframe id="workFrame" class="work-frame" title="Warden Work" src="about:blank"></iframe>
+      </section>
       <!-- ===== Chat view ===== -->
       <section class="view active" id="view-chat">
         <div class="chat">
@@ -1895,6 +1905,7 @@ In parallel, delegate to Atlas: (1) screenshot example.com, AND
 
 <script src="/js/pim.js"></script>
 <script src="/js/app.js?v=20261213a"></script>
+<script src="/js/warden-work-tab.js?v=1"></script>
 <script src="/js/userdash-utils.js"></script>
 <script src="/js/userdash-extras.js?v=20261129a"></script>
 <script src="/js/mobile.js"></script>
