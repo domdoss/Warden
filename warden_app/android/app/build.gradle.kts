@@ -66,6 +66,10 @@ dependencies {
     // inside the app, so no separate Tailscale app is required.
     implementation(files("libs/tailscale.aar"))
 
+    // camera_android_camerax references CallbackToFutureAdapter from here; the
+    // release build fails to compile the camera-plugin jar without it.
+    implementation("androidx.concurrent:concurrent-futures:1.2.0")
+
     // Required by flutter_local_notifications for scheduled notifications.
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }
