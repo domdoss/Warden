@@ -23,7 +23,7 @@ class AppConfig {
   // The proxy dials the tailnet HTTPS `serve` endpoint (443), not :3200 —
   // Warden only accepts the owner API from loopback/LAN, and `serve` connects
   // to the app server from 127.0.0.1.
-  static const String wardenPeerHost = 'workstation.tail94d887.ts.net';
+  static const String wardenPeerHost = '';
   static const int wardenPeerPort = 443;
 
   /// Base URL once the embedded tunnel is up.
@@ -31,7 +31,7 @@ class AppConfig {
 
   /// Fallback when the tunnel is not up: the tailnet HTTPS address (works on a
   /// phone that has the Tailscale app installed).
-  static const String fallbackServerUrl = 'https://workstation.tail94d887.ts.net';
+  static const String fallbackServerUrl = '';
 
   // ---- Chat ----
   static const String senderName = 'Warden';
