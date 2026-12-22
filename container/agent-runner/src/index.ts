@@ -43,7 +43,7 @@ import {
   type Tool,
 } from './skills.js';
 import { ExternalMcpClient } from './mcp-client.js';
-import { buildTaskBriefingPrompt } from './plan-mode.js';
+import { buildTaskBriefingPrompt, buildTaskActivePrompt } from './plan-mode.js';
 import { setTaskPhase } from './mode-state.js';
 // Spawn guard: only the Warden host may start an agent-runner. The host
 // injects a one-shot WARDEN_SPAWN_TOKEN env var per spawn; consume and remove
@@ -4354,7 +4354,12 @@ async function runNativeOllama(input: RunnerInput) {
     // they need no browser.)
     // The seat IS atlas (mcpServers ['*']): every connected MCP tool is a seat
     // tool. Visibility within MCP is the RAG layer's job, not this gate's.
-    const orchToolBlocked = (_n: string): boolean => false;
+    const orchToolBlocked = (n: string): boolean => {
+        // Task mode: the seat never starts background jobs for plan/task work —
+        // plan changes go through Taskmaster, execution through the task loop.
+        if (TASK_PHASE && n === 'atlas_background') return true;
+        return false;
+    };
 
     /** Merge skill-layer tools into the core base. Only discovery, delegation
      *  bookkeeping and user pins are always in; everything else (core
@@ -5085,7 +5090,9 @@ const marmRecallSection = marmEnabled
         }
         const turnPrompt = TASK_PHASE === 'briefing'
             ? buildTaskBriefingPrompt() + '\n\n' + cleanedPrompt.trim()
-            : cleanedPrompt.trim() + BG_RULE;
+            : TASK_PHASE
+                ? buildTaskActivePrompt(TASK_PHASE) + '\n\n' + cleanedPrompt.trim()
+                : cleanedPrompt.trim() + BG_RULE;
         const userMsg: any = { role: 'user', content: (recallSection ? recallSection + '\n\n' : '') + turnPrompt };
         // Chat attachments: the host resolved the "[Image: attachments/…]" refs
         // to bytes and sent them here. Attach to this turn only — Atlas is a
@@ -6854,6 +6861,10 @@ async function executeXmlTool(toolName: string, args: any, context: any, modifie
         const urgent = args.urgent === true;
         if (!task) {
             result = 'Error: task is required';
+        } else if (TASK_PHASE) {
+            // Task mode: plan/task work is Taskmaster's job (planning) or the
+            // task loop's (execution) — never a background Atlas job.
+            result = 'Refused: task mode is ON — background jobs do not do plan or task work here. Hand plan/task changes to Taskmaster (POST /api/task-mode/propose, then /api/task-mode/plan after the owner confirms); the task loop executes queued tasks.';
         } else {
             const _tv = await embedQuery(task);
             const sp = spawnBackgroundJob('atlas', task, context, urgent, _tv);
