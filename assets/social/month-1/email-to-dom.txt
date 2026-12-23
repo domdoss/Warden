@@ -1,0 +1,254 @@
+Subject: Warden OS month 1 - all 198 scheduled posts, full copy and image prompts
+
+Hi Dom,
+
+Param asked me to send you the entire first month of scheduled Warden OS / Aion Systems posts, not just the first two days, with an image prompt for every post so you can create the images locally.
+
+Attached is the full pack: 198 scheduled items from Tuesday, December 22, 2026 to Wednesday, January 20, 2027 (30 days, times America/Vancouver).
+
+Breakdown by channel: blog 8, email 10, facebook 37, instagram 37, linkedin 30, video 16, x 60.
+
+Inside the zip:
+- warden-month-1-posts-and-image-prompts.md - the schedule at a glance, then every post in schedule order with its image prompt, negative prompt, size, seed, alt text and full copy.
+- warden-month-1-schedule.csv - the posting schedule as a spreadsheet.
+- warden-month-1-image-specs.json - every image spec in slug/prompt/negative/seed/width/height/caption/alt format for local generation.
+
+Facebook and Instagram prompts are the existing locked specs from image-prompts/specs.json. Prompts for X, LinkedIn, email, blog and video were written to match that same visual language: retro-futuristic cozy home AI workstation, warm amber lamplight with soft teal accents, friendly glowing machine face on a chunky vintage-style monitor, hand-painted illustration, no text or logos anywhere. The 14 industry-series slots already have artwork and are flagged in the pack.
+
+Draft-only gate still applies: nothing is published, sent or scheduled until Param gives the manual go.
+
+Schedule at a glance (full copy and prompts in the attachment):
+
+2026-12-22 (Day 1)
+  06:00  facebook   FB-D01-1  [Warden OS]
+  06:00  instagram  IG-D01-1  [Warden OS]
+  07:00  email      EM-SEQ-01  [Aion Systems]
+  08:00  x          X-D01-A  [Aion Systems]
+  09:00  linkedin   LI-D01  [Aion Systems]
+  10:00  video      VID-01  [Warden OS]
+  12:00  facebook   SERIES-real-estate-overnight  [Warden OS (series)]
+  13:00  x          X-D01-B  [Warden OS]
+2026-12-23 (Day 2)
+  06:00  facebook   FB-D02-1  [Warden OS]
+  06:00  instagram  IG-D02-1  [Warden OS]
+  07:00  email      EM-SEQ-02  [Aion Systems]
+  08:00  x          X-D02-A  [Warden OS]
+  09:00  linkedin   LI-D02 / CAR-01  [Aion Systems]
+  10:00  blog       BLOG-01  [Aion Systems]
+  10:00  video      VID-02  [Warden OS]
+  12:00  instagram  SERIES-real-estate-feed  [Warden OS (series)]
+  13:00  x          X-D02-B  [Aion Systems]
+2026-12-24 (Day 3)
+  06:00  facebook   FB-D03-1  [Warden OS]
+  06:00  instagram  IG-D03-1  [Warden OS]
+  08:00  x          X-D03-A  [Warden OS]
+  09:00  linkedin   LI-D03  [Aion Systems]
+  10:00  video      VID-03  [Warden OS]
+  12:00  facebook   SERIES-accountant-month-end  [Warden OS (series)]
+  13:00  x          X-D03-B  [Aion Systems]
+2026-12-25 (Day 4)
+  06:00  facebook   FB-D04-1  [Warden OS]
+  06:00  instagram  IG-D04-1  [Warden OS]
+  08:00  x          X-D04-A  [Warden OS]
+  09:00  linkedin   LI-D04  [Aion Systems]
+  12:00  instagram  SERIES-accountant-receipts  [Warden OS (series)]
+  13:00  x          X-D04-B  [Warden OS]
+2026-12-26 (Day 5)
+  06:00  facebook   FB-D05-1  [Warden OS]
+  06:00  instagram  IG-D05-1  [Warden OS]
+  08:00  x          X-D05-A  [Aion Systems]
+  09:00  linkedin   LI-D05  [Aion Systems]
+  10:00  email      EM-SEQ-03  [Aion Systems]
+  10:00  video      VID-04  [Warden OS]
+  12:00  facebook   SERIES-law-firm-local-vault  [Warden OS (series)]
+  13:00  x          X-D05-B  [Warden OS]
+2026-12-27 (Day 6)
+  06:00  facebook   FB-D06-1  [Warden OS]
+  06:00  instagram  IG-D06-1  [Warden OS]
+  08:00  x          X-D06-A  [Warden OS]
+  09:00  linkedin   LI-D06  [Aion Systems]
+  10:00  blog       BLOG-02  [Aion Systems]
+  12:00  instagram  SERIES-law-firm-offline-docs  [Warden OS (series)]
+  13:00  x          X-D06-B  [Warden OS]
+2026-12-28 (Day 7)
+  06:00  facebook   FB-D07-1  [Warden OS]
+  06:00  instagram  IG-D07-1  [Warden OS]
+  08:00  email      EM-W01  [Aion Systems]
+  08:00  x          X-D07-A  [Aion Systems]
+  09:00  linkedin   LI-D07-THREAD  [Aion Systems]
+  12:00  facebook   SERIES-insurance-broker-renewals  [Warden OS (series)]
+  13:00  x          X-D07-B  [Warden OS]
+2026-12-29 (Day 8)
+  06:00  facebook   FB-D08-1  [Warden OS]
+  06:00  instagram  IG-D08-1  [Warden OS]
+  07:00  email      EM-SEQ-04  [Aion Systems]
+  08:00  x          X-D08-A  [Aion Systems]
+  09:00  linkedin   LI-D08  [Aion Systems]
+  10:00  video      VID-05  [Warden OS]
+  12:00  instagram  SERIES-insurance-broker-quotes  [Warden OS (series)]
+  13:00  x          X-D08-B  [Warden OS]
+2026-12-30 (Day 9)
+  06:00  facebook   FB-D09-1  [Warden OS]
+  06:00  instagram  IG-D09-1  [Warden OS]
+  08:00  x          X-D09-A  [Warden OS]
+  09:00  linkedin   LI-D09 / CAR-02  [Aion Systems]
+  10:00  blog       BLOG-03  [Aion Systems]
+  10:00  video      VID-06  [Warden OS]
+  12:00  facebook   SERIES-contractor-quotes-overnight  [Warden OS (series)]
+  13:00  x          X-D09-B  [Warden OS]
+2026-12-31 (Day 10)
+  06:00  facebook   FB-D10-1  [Warden OS]
+  06:00  instagram  IG-D10-1  [Warden OS]
+  08:00  x          X-D10-A  [Aion Systems]
+  09:00  linkedin   LI-D10  [Aion Systems]
+  10:00  video      VID-07  [Warden OS]
+  12:00  instagram  SERIES-contractor-job-queue  [Warden OS (series)]
+  13:00  x          X-D10-B  [Warden OS]
+2027-01-01 (Day 11)
+  06:00  facebook   FB-D11-1  [Warden OS]
+  06:00  instagram  IG-D11-1  [Warden OS]
+  08:00  x          X-D11-A  [Warden OS]
+  09:00  linkedin   LI-D11  [Aion Systems]
+  10:00  email      EM-SEQ-05  [Aion Systems]
+  12:00  facebook   SERIES-clinic-intake-reminders  [Warden OS (series)]
+  13:00  x          X-D11-B  [Aion Systems]
+2027-01-02 (Day 12)
+  06:00  facebook   FB-D12-1  [Warden OS]
+  06:00  instagram  IG-D12-1  [Warden OS]
+  08:00  x          X-D12-A  [Warden OS]
+  09:00  linkedin   LI-D12  [Aion Systems]
+  12:00  instagram  SERIES-clinic-privacy-desk  [Warden OS (series)]
+  13:00  x          X-D12-B  [Warden OS]
+2027-01-03 (Day 13)
+  06:00  facebook   FB-D13-1  [Warden OS]
+  06:00  instagram  IG-D13-1  [Warden OS]
+  08:00  x          X-D13-A  [Warden OS]
+  09:00  linkedin   LI-D13  [Aion Systems]
+  10:00  blog       BLOG-04  [Aion Systems]
+  12:00  facebook   SERIES-recruiter-candidate-queue  [Warden OS (series)]
+  13:00  x          X-D13-B  [Warden OS]
+2027-01-04 (Day 14)
+  06:00  facebook   FB-D14-1  [Warden OS]
+  06:00  instagram  IG-D14-1  [Warden OS]
+  08:00  email      EM-W02  [Aion Systems]
+  08:00  x          X-D14-A  [Aion Systems]
+  09:00  linkedin   LI-D14-THREAD  [Aion Systems]
+  10:00  video      VID-08  [Warden OS]
+  12:00  instagram  SERIES-seven-industries-recap  [Warden OS (series)]
+  13:00  x          X-D14-B  [Warden OS]
+2027-01-05 (Day 15)
+  08:00  facebook   FB-D15-1  [Warden OS]
+  08:00  x          X-D15-A  [Aion Systems]
+  09:00  linkedin   LI-D15  [Aion Systems]
+  10:00  video      VID-09  [Warden OS]
+  12:00  instagram  IG-D15-1  [Warden OS]
+  13:00  x          X-D15-B  [Warden OS]
+2027-01-06 (Day 16)
+  08:00  facebook   FB-D16-1  [Warden OS]
+  08:00  x          X-D16-A  [Warden OS]
+  09:00  linkedin   LI-D16 / CAR-03  [Aion Systems]
+  10:00  blog       BLOG-05  [Aion Systems]
+  12:00  instagram  IG-D16-1  [Warden OS]
+  13:00  x          X-D16-B  [Warden OS]
+2027-01-07 (Day 17)
+  08:00  facebook   FB-D17-1  [Warden OS]
+  08:00  x          X-D17-A  [Aion Systems]
+  09:00  linkedin   LI-D17  [Aion Systems]
+  10:00  video      VID-10  [Warden OS]
+  12:00  instagram  IG-D17-1  [Warden OS]
+  13:00  x          X-D17-B  [Warden OS]
+2027-01-08 (Day 18)
+  08:00  email      EM-W03  [Aion Systems]
+  08:00  facebook   FB-D18-1  [Warden OS]
+  08:00  x          X-D18-A  [Aion Systems]
+  09:00  linkedin   LI-D18  [Aion Systems]
+  12:00  instagram  IG-D18-1  [Warden OS]
+  13:00  x          X-D18-B  [Warden OS]
+2027-01-09 (Day 19)
+  08:00  facebook   FB-D19-1  [Warden OS]
+  08:00  x          X-D19-A  [Warden OS]
+  09:00  linkedin   LI-D19  [Aion Systems]
+  10:00  video      VID-11  [Warden OS]
+  12:00  instagram  IG-D19-1  [Warden OS]
+  13:00  x          X-D19-B  [Aion Systems]
+2027-01-10 (Day 20)
+  08:00  facebook   FB-D20-1  [Warden OS]
+  08:00  x          X-D20-A  [Warden OS]
+  09:00  linkedin   LI-D20  [Aion Systems]
+  10:00  blog       BLOG-06  [Aion Systems]
+  12:00  instagram  IG-D20-1  [Warden OS]
+  13:00  x          X-D20-B  [Aion Systems]
+2027-01-11 (Day 21)
+  08:00  facebook   FB-D21-1  [Warden OS]
+  08:00  x          X-D21-A  [Aion Systems]
+  09:00  linkedin   LI-D21-THREAD  [Aion Systems]
+  10:00  video      VID-12  [Warden OS]
+  12:00  instagram  IG-D21-1  [Warden OS]
+  13:00  x          X-D21-B  [Warden OS]
+2027-01-12 (Day 22)
+  08:00  facebook   FB-D22-1  [Warden OS]
+  08:00  x          X-D22-A  [Aion Systems]
+  09:00  linkedin   LI-D22  [Aion Systems]
+  10:00  video      VID-13  [Warden OS]
+  12:00  instagram  IG-D22-1  [Warden OS]
+  13:00  x          X-D22-B  [Warden OS]
+2027-01-13 (Day 23)
+  08:00  facebook   FB-D23-1  [Warden OS]
+  08:00  x          X-D23-A  [Aion Systems]
+  09:00  linkedin   LI-D23 / CAR-04  [Aion Systems]
+  10:00  blog       BLOG-07  [Aion Systems]
+  12:00  instagram  IG-D23-1  [Warden OS]
+  13:00  x          X-D23-B  [Warden OS]
+2027-01-14 (Day 24)
+  08:00  facebook   FB-D24-1  [Warden OS]
+  08:00  x          X-D24-A  [Aion Systems]
+  09:00  linkedin   LI-D24  [Aion Systems]
+  10:00  video      VID-14  [Warden OS]
+  12:00  instagram  IG-D24-1  [Warden OS]
+  13:00  x          X-D24-B  [Warden OS]
+2027-01-15 (Day 25)
+  08:00  email      EM-W04  [Aion Systems]
+  08:00  facebook   FB-D25-1  [Warden OS]
+  08:00  x          X-D25-A  [Aion Systems]
+  09:00  linkedin   LI-D25  [Aion Systems]
+  12:00  instagram  IG-D25-1  [Warden OS]
+  13:00  x          X-D25-B  [Warden OS]
+2027-01-16 (Day 26)
+  08:00  facebook   FB-D26-1  [Warden OS]
+  08:00  x          X-D26-A  [Aion Systems]
+  09:00  linkedin   LI-D26  [Aion Systems]
+  10:00  video      VID-15  [Warden OS]
+  12:00  instagram  IG-D26-1  [Warden OS]
+  13:00  x          X-D26-B  [Warden OS]
+2027-01-17 (Day 27)
+  08:00  facebook   FB-D27-1  [Warden OS]
+  08:00  x          X-D27-A  [Warden OS]
+  09:00  linkedin   LI-D27  [Aion Systems]
+  10:00  blog       BLOG-08  [Aion Systems]
+  12:00  instagram  IG-D27-1  [Warden OS]
+  13:00  x          X-D27-B  [Warden OS]
+2027-01-18 (Day 28)
+  08:00  facebook   FB-D28-1  [Warden OS]
+  08:00  x          X-D28-A  [Aion Systems]
+  09:00  linkedin   LI-D28-THREAD  [Aion Systems]
+  12:00  instagram  IG-D28-1  [Warden OS]
+  13:00  x          X-D28-B  [Warden OS]
+2027-01-19 (Day 29)
+  08:00  facebook   FB-D29-1  [Warden OS]
+  08:00  x          X-D29-A  [Aion Systems]
+  09:00  linkedin   LI-D29 / CAR-05  [Aion Systems]
+  10:00  video      VID-16  [Warden OS]
+  12:00  instagram  IG-D29-1  [Warden OS]
+  13:00  x          X-D29-B  [Warden OS]
+2027-01-20 (Day 30)
+  08:00  email      EM-W05  [Aion Systems]
+  08:00  facebook   FB-D30-1  [Warden OS]
+  08:00  x          X-D30-A  [Aion Systems]
+  09:00  linkedin   LI-D30-THREAD  [Aion Systems]
+  12:00  instagram  IG-D30-1  [Warden OS]
+  13:00  x          X-D30-B  [Warden OS]
+
+Thanks, Dom. Shout if any prompt needs a different size or direction.
+
+Param
+(prepared and sent by Muse, Param's personal agent)
