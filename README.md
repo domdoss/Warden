@@ -8,9 +8,9 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](#-local-first-model-architecture)
 [![Strata](https://img.shields.io/badge/LLM-Strata%20local--first-black)](#-local-first-model-architecture)
 [![SQLite](https://img.shields.io/badge/data-SQLite-003B57?logo=sqlite&logoColor=white)](#-tech-stack)
-[![License](https://img.shields.io/badge/license-Personal--Use%20(Non--Commercial)-blue)](#-license)
+[![License](https://img.shields.io/badge/license-Community-blue)](#-license)
 
-**[🛡️ Warning](#%EF%B8%8F-warning--read-this-before-you-run-anything-%EF%B8%8F)** ·
+**[✨ Meet Warden](#-meet-warden)** ·
 **[⚙️ Architecture](#%EF%B8%8F-architecture)** ·
 **[🧠 Prompt Engineering](#-prompt-engineering)** ·
 **[🏠 Local-First Models](#-local-first-model-architecture)** ·
@@ -32,17 +32,23 @@
 
 ---
 
-# ⚠️ WARNING — READ THIS BEFORE YOU RUN ANYTHING ⚠️
+# ✨ Meet Warden
 
-## This is insane software. It is probably not safe to run.
+## Your own AI. Your own machine. Your rules.
 
-Warden is an AI agent with **the same access as your user account**. It executes shell commands, moves your mouse and types on your keyboard, drives your real browser with your real logged-in sessions and saved passwords, reads and sends your email, and can **edit and restart its own source code**. There is no sandbox and no container. A model mistake, a prompt injection from a web page it visits, or an email it reads can do anything you can do at a terminal.
+Warden is a hands-on desktop assistant that actually does the work — it browses the web, manages files, runs commands, handles email and calendar, and talks to you through whichever channel you prefer. Instead of sending your data to someone else's cloud, Warden runs on your hardware, local-first, with your models, your browser, your files, and your data staying under your control.
 
-![First-launch risk acknowledgment in the Welcome to Warden wizard](docs/screenshots/warning.png)
+### Built to be useful — and clear about what it can do
 
-This is the warning the dashboard shows on first launch. It is not a joke and it is not boilerplate. Do not run Warden on a machine you care about unless you have read the code, understood the risks, and accepted that you are handing a language model the keys to your computer.
+Warden works with the permissions of your user account, which is what lets it move your mouse, type on your keyboard, drive your browser, and edit files on your behalf. That is real capability, so Warden starts with a clear permission check on first launch: you see exactly what it can reach and accept the setup before anything runs. Sensitive `sudo` prompts still go through your system's graphical authentication, and Warden stays focused on its workspace unless you ask it to look elsewhere.
 
-Now that *that's* out of the way — I'm currently running it on my desktop, just rawdogging the system, and it has been solid. `sudo` prompts pop up graphically (polkit catches them), and in practice it doesn't stray out of its workspace unless it's actively searching for files or the like. Is this stupid in theory? Yes, absolutely. Does it work in practice? So far, yes — for now. Just back things up from time to time, in case.
+### Private by design
+
+- **Local-first models** through Strata and Ollama — your data stays on your machine by default.
+- **Cloud when you want it** — bring in a larger model per role whenever you need extra headroom, in the same conversation and with the same memory.
+- **Yours to inspect** — the source is right here, the architecture is documented below, and you can back up, modify, and self-host on your own terms.
+
+Warden is not a demo or a chat toy. It is a complete assistant with browser automation, desktop control, voice, email, calendar, messaging, skills, MCP tools, and a multi-agent architecture that can plan, delegate, verify, and report back — running on your desktop, for you.
 
 ---
 
@@ -749,7 +755,7 @@ One-touch prompt buttons for the things you do all the time — setup, review, w
 
 ### 📖 Built-In Help
 
-An agent system is only as good as the requests you give it, so Warden teaches you how to use it. On first launch the dashboard opens a **Welcome to Warden** wizard that starts with a risk acknowledgment (shown at the top of this README), then walks through the seat and specialists, how to ask, and the skills system. The **Help** button opens the full **How to use Warden** modal guide, which leads with the one thing new users need to hear — *this is not a chatbot* — covers the agent roster, convening the Council, delegation, skills, and what kinds of asks work best.
+An agent system is only as good as the requests you give it, so Warden teaches you how to use it. On first launch the dashboard opens a **Welcome to Warden** wizard that starts with a quick permissions acknowledgment, then walks through the seat and specialists, how to ask, and the skills system. The **Help** button opens the full **How to use Warden** modal guide, which leads with the one thing new users need to hear — *this is not a chatbot* — covers the agent roster, convening the Council, delegation, skills, and what kinds of asks work best.
 
 Behind the modal sits a full help site with in-depth pages. The flagship, *not-a-chatbot*, puts chatbot-style asks and agent-style asks side by side — "tell me about microservices" gets you conversation; "read `src/auth.ts` and tell me if there's a timing-safe comparison missing" gets you tools run, files read, verdicts returned — then distills the principles that make requests land: be specific about the target, parallelize independent asks, read `BLOCKED` messages instead of retrying blindly, and watch the verbose bar to see what Warden is doing right now.
 
@@ -1024,7 +1030,7 @@ bash install.sh
 
 `install.sh` is interactive and does the following:
 
-1. Shows a safety warning and asks you to type `I UNDERSTAND` before continuing.
+1. Shows a permissions and responsible-use acknowledgment and asks you to type `I UNDERSTAND` before continuing.
 2. Verifies Node.js >= 20.
 3. Offers to run `install-deps.sh` if it detects `pacman`.
 4. Checks for the optional browser chain (Google Chrome, `mcp-chrome-bridge`, the unpacked extension folder) and warns — never blocks — if any are missing.
@@ -1500,4 +1506,4 @@ Warden runs on your desktop — yours to run, on your hardware, with your data.
 
 ## 📜 License
 
-Free for personal, non-commercial use. You can run it, modify it, and fork it for yourself — but you can't make money off this code, a fork of it, or anything built on it. No selling it, no SaaS, no paid services on top of it, no commercial use. Forks inherit the same restriction. See [`LICENSE`](LICENSE) for the full terms.
+Free for individuals, students, and nonprofits — including public-facing hosted dashboards provided free of charge. Educational institutions and healthcare organizations require a paid written license, including approved research studies and pilots. Commercial use requires a separate written license. Forks inherit the same terms. See [`LICENSE`](LICENSE) for the full terms.
