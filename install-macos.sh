@@ -7,6 +7,7 @@ set -euo pipefail
 [ "$(uname -s)" = "Darwin" ] || { echo "This installer is for macOS." >&2; exit 1; }
 [ -f package.json ] || { echo "Run from the Warden repo root." >&2; exit 1; }
 REPO="$(pwd)"
+SUPPORT="$HOME/Library/Application Support/Warden"
 UID_NUM="$(id -u)"
 
 ok()   { echo "  ✓ $1"; }
@@ -43,18 +44,24 @@ npx tsc --noEmit
 npx tsc
 ok "Built dist/ + agent-runner"
 
-# 4. Data/env
-mkdir -p data/env logs
-if [ ! -f data/env/env ]; then
-  cat > data/env/env <<EOF
+# 4. Support dir (same cwd the .app uses) + data/env
+mkdir -p "$SUPPORT/logs" "$SUPPORT/data/env" "$SUPPORT/store" "$SUPPORT/groups" "$SUPPORT/workspace"
+for name in dist public node_modules package.json package-lock.json .opencode llm scripts src; do
+  [ -e "$REPO/$name" ] || continue
+  rm -f "$SUPPORT/$name"
+  ln -s "$REPO/$name" "$SUPPORT/$name"
+done
+if [ ! -f "$SUPPORT/data/env/env" ]; then
+  cat > "$SUPPORT/data/env/env" <<EOF
 ASSISTANT_NAME=Warden
-UPDATE_WORKSPACE=$REPO
+WORKSPACE_ROOT=$SUPPORT/workspace
 OLLAMA_URL=http://127.0.0.1:11434
+SHIM_PORT=11435
 STATUS_PORT=3200
 BIND_HOST=127.0.0.1
 DESKTOP_CONTROL_ENABLED=true
 EOF
-  warn "Created data/env/env — set model/credentials as needed."
+  warn "Created $SUPPORT/data/env/env — set model/credentials as needed."
 else
   ok "data/env/env present"
 fi
@@ -62,6 +69,7 @@ fi
 # 5. LaunchAgents
 PLISTS="$HOME/Library/LaunchAgents"
 mkdir -p "$PLISTS"
+LOGDIR="$SUPPORT/logs"
 write_plist() { # label program args-xml workdir
   local label="$1" prog="$2" args="$3" wd="$4"
   cat > "$PLISTS/${label}.plist" <<EOF
@@ -79,8 +87,8 @@ write_plist() { # label program args-xml workdir
   <key>EnvironmentVariables</key><dict>
     <key>PATH</key><string>${BREW_PREFIX}/bin:${BREW_PREFIX}/sbin:$HOME/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
   </dict>
-  <key>StandardOutPath</key><string>${wd}/logs/${label}.log</string>
-  <key>StandardErrorPath</key><string>${wd}/logs/${label}.error.log</string>
+  <key>StandardOutPath</key><string>${LOGDIR}/${label}.log</string>
+  <key>StandardErrorPath</key><string>${LOGDIR}/${label}.error.log</string>
 </dict></plist>
 EOF
   launchctl bootout "gui/${UID_NUM}/${label}" >/dev/null 2>&1 || true
@@ -89,7 +97,7 @@ EOF
 }
 
 NODE_BIN="$(command -v node)"
-write_plist "com.warden.warden" "$NODE_BIN" "<string>dist/index.js</string>" "$REPO"
+write_plist "com.warden.warden" "$NODE_BIN" "<string>dist/index.js</string>" "$SUPPORT"
 ok "LaunchAgent com.warden.warden"
 
 if [ -x "$HOME/.local/bin/marm-memory" ]; then
@@ -108,7 +116,7 @@ sleep 3
 if curl -sf -o /dev/null "http://127.0.0.1:${STATUS_PORT:-3200}/api/status"; then
   ok "Warden is up — http://localhost:${STATUS_PORT:-3200}"
 else
-  warn "Service loaded but health check failed — see $REPO/logs/com.warden.warden.error.log"
+  warn "Service loaded but health check failed — see $LOGDIR/com.warden.warden.error.log"
 fi
 
 cat <<EOF

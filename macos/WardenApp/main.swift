@@ -135,8 +135,21 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
             if fm.fileExists(atPath: dst.path) { try? fm.removeItem(at: dst) }
             try? fm.createSymbolicLink(at: dst, withDestinationURL: src)
         }
-        for d in ["data", "store", "logs", "groups"] {
+        for d in ["data/env", "store", "logs", "groups", "workspace"] {
             try? fm.createDirectory(at: supportDir.appendingPathComponent(d), withIntermediateDirectories: true)
+        }
+        let envFile = supportDir.appendingPathComponent("data/env/env")
+        if !fm.fileExists(atPath: envFile.path) {
+            let content = """
+            ASSISTANT_NAME=Warden
+            WORKSPACE_ROOT=\(supportDir.appendingPathComponent("workspace").path)
+            OLLAMA_URL=http://127.0.0.1:11434
+            SHIM_PORT=11435
+            STATUS_PORT=3200
+            BIND_HOST=127.0.0.1
+            DESKTOP_CONTROL_ENABLED=true
+            """
+            try? content.write(to: envFile, atomically: true, encoding: .utf8)
         }
     }
 
