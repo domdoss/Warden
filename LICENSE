@@ -1,27 +1,43 @@
-Warden Personal-Use License
+Warden Community License
 
 Copyright (c) 2026 Warden contributors
 
-Permission is hereby granted to any individual person to download, run,
-modify, and use the Warden software and its source code (the "Software")
-for personal, non-commercial purposes, subject to the conditions below.
+Permission is hereby granted, free of charge, to any person or organization
+("you") to download, run, modify, and use the Warden software and its source
+code (the "Software") for the purposes listed below, subject to the
+conditions in this license.
 
-1. Personal, non-commercial use only.
+1. Free use for individuals and public-benefit organizations.
 
-   You may use, study, modify, and run the Software for your own personal
-   purposes. "Personal use" means use by you, for yourself, with no
-   expectation or receipt of payment, revenue, or other commercial gain.
+   The Software is free to use — with no fee, subscription, or prior
+   permission required — for:
 
-2. No commercial use.
+     (a) personal, non-commercial use by any individual;
+     (b) educational institutions, including K-12 schools, school districts,
+         colleges, universities, libraries, and educational nonprofits, for
+         teaching, learning, research, and administration;
+     (c) nonprofit and charitable organizations, and foundations;
+     (d) healthcare providers and healthcare organizations, including
+         hospitals, clinics, practices, care providers, and health research
+         organizations, for patient care, operations, and administration;
+     (e) government agencies, public-sector bodies, and public services;
+     (f) research institutions and public-interest research;
+     (g) any other organization using the Software for a charitable,
+         public-benefit, or similar mission; and
+     (h) any organization evaluating the Software for the purposes above.
 
-   You may NOT use the Software — in whole or in part, in original or
-   modified form — for any commercial purpose. This includes, without
-   limitation, selling, licensing, leasing, or renting the Software;
-   offering it as a paid or ad-supported product or service; using it to
-   provide a paid service to others; embedding it in a product you sell;
-   or using it internally in a business to generate revenue. If you make
-   money — directly or indirectly — from the Software or anything built
-   on it, that use is not permitted.
+   "Free" means you may use, study, copy, modify, and run the Software for
+   these purposes, including internally in your organization, with no
+   payment to the copyright holder.
+
+2. Other commercial use requires permission.
+
+   For-profit commercial use outside the purposes in Section 1 requires a
+   separate commercial license from the copyright holder. This includes
+   selling, licensing, leasing, or renting the Software; offering it as a
+   paid or ad-supported product or service; using it to provide a paid
+   service to others; embedding it in a product you sell; or using it
+   internally in a for-profit business to generate revenue.
 
 3. Forks and derivatives inherit this license.
 
@@ -30,10 +46,11 @@ for personal, non-commercial purposes, subject to the conditions below.
      (a) every copy and derivative is licensed under these same terms;
      (b) this copyright notice and license are preserved; and
      (c) no fee, charge, or other commercial consideration is required to
-         obtain the Software or any derivative of it.
+         obtain the Software or any derivative of it for the free purposes
+         in Section 1.
    You may not relicense the Software or any derivative under more
-   permissive terms, and you may not commercialize a fork. A fork of this
-   code is bound by the same non-commercial restriction as the original.
+   permissive terms, and you may not commercialize a fork outside the
+   purposes in Section 1.
 
 4. No warranty.
 
