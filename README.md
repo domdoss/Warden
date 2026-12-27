@@ -26,9 +26,12 @@
 **[🔊 Audio Pipeline](#modular-audio-pipeline-runsh)** ·
 **[🗣️ Voice](#%EF%B8%8F-voice-assistant)** ·
 **[🛰️ Satellite](#-satellite-pi-audio-relay)** ·
-**[🚀 Quick Start](#%EF%B8%8F-quick-start)**
+**[🚀 Quick Start](#%EF%B8%8F-quick-start)** ·
+**[💿 Download ISO](https://warden.it.com)**
 
 </div>
+
+<img src="assets/social/warden-gate-1080p.png" alt="Warden, the horned knight, standing guard at the castle gate under a full moon" width="100%">
 
 ---
 
@@ -49,6 +52,21 @@ Warden works with the permissions of your user account, which is what lets it mo
 - **Yours to inspect** — the source is right here, the architecture is documented below, and you can back up, modify, and self-host on your own terms.
 
 Warden is not a demo or a chat toy. It is a complete assistant with browser automation, desktop control, voice, email, calendar, messaging, skills, MCP tools, and a multi-agent architecture that can plan, delegate, verify, and report back — running on your desktop, for you.
+
+### The Warden art gallery
+
+<table>
+  <tr>
+    <td width="50%"><img src="assets/social/warden-nightwatch-1080p.png" alt="Warden on night watch above the keep"></td>
+    <td width="50%"><img src="assets/social/warden-ramparts-1080p.png" alt="Warden standing watch on the castle ramparts"></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="assets/social/crimson-warden-candlelit-castle.png" alt="The crimson Warden in a candlelit castle hall"></td>
+    <td width="50%"><img src="assets/social/chibi-warden-knight-sticker-collection.png" alt="Chibi Warden knight sticker collection"></td>
+  </tr>
+</table>
+
+*Warden keeps watch over your machine — and looks good doing it.*
 
 ---
 
@@ -978,6 +996,8 @@ All LLM communication is raw HTTP fetch to the local model endpoints (the Strata
 ---
 
 ## 🚀 Quick Start
+
+> 💿 **Want the ready-to-run image?** Download the Warden ISO from [warden.it.com](https://warden.it.com).
 
 ### What you need
 
