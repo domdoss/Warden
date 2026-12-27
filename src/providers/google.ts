@@ -399,7 +399,7 @@ export class GoogleProvider implements OAuthProvider {
     // The granted scopes are calendar + gmail.readonly + gmail.send — NOT
     // userinfo/email. oauth2/v2/userinfo therefore returns 403/empty even with
     // a perfectly valid token, which is why the account address never persisted
-    // and the agent invented one (owner@workstation.local). Gmail's own
+    // and the agent invented one (dominic@doms-laptop.local). Gmail's own
     // profile endpoint uses the gmail scope we DO have and returns the address.
     // Try Gmail first, then fall back to userinfo for tokens that carry it.
     try {

@@ -396,7 +396,7 @@ const REFRESH_BUFFER_MS = 5 * 60 * 1000; // 5 minutes
  * Self-heal a missing account email. The connect flow can complete while the
  * provider userinfo call fails (DNS hiccup, 5xx), leaving oauth_accounts.email
  * and the linked email_accounts.email empty. With no address the agent has no
- * idea what "my email" is and invents one (e.g. owner@workstation.local).
+ * idea what "my email" is and invents one (e.g. dominic@doms-laptop.local).
  * Fetch it from the provider and write it onto both rows whenever it is blank.
  * Best-effort: never blocks or fails the token flow.
  */

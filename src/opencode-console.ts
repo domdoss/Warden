@@ -18,7 +18,7 @@ const pexec = promisify(execFile);
 const DATA_DIR = path.resolve(process.env.WARDEN_DATA_DIR || path.join(process.cwd(), 'data'));
 const STATE_FILE = path.join(DATA_DIR, 'opencode-dash.json');
 const TITLE = 'Warden Dash';
-const CWD = process.env.OPENCODE_DASH_CWD || '/home/user';
+const CWD = process.env.OPENCODE_DASH_CWD || '/home/dominic';
 
 interface DashState {
     id: string | null;

@@ -321,7 +321,7 @@ export async function sendEmail(
   // ALWAYS require at least one real recipient address, regardless of the
   // outbound_guard setting. A send must never leave for a string that isn't an
   // email address ("Dana at Northwind Realty", "me", a contact name, etc.), nor
-  // for a non-routable/local domain ("owner@workstation.local" is a hostname,
+  // for a non-routable/local domain ("dominic@doms-laptop.local" is a hostname,
   // not a deliverable address, and the model invents it from the hostname).
   // This is the hard floor: no parseable, routable address -> no send, full stop.
   const NON_ROUTABLE_TLD = /\.(local|localhost|localdomain|internal|intranet|lan|home|corp|invalid|test|example|arpa|onion)$/i;

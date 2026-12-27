@@ -307,7 +307,7 @@ function ensureOpencodePty(): PtySession {
   const p = spawnPty({
     cols: 140,
     rows: 42,
-    cwd: process.env.HOME || '/home/user',
+    cwd: process.env.HOME || '/home/dominic',
     command: 'opencode',
     args: dashSession ? ['--session', dashSession] : [],
   });
@@ -339,7 +339,9 @@ import { handleServicesRequest } from './services.js';
 import { handleVideoRequest } from './video.js';
 import { handleVideogenRequest } from './videogen.js';
 import {
+  CT_BLOCKED_ERROR,
   isVisualPipelineBusy,
+  isVisualsBlocked,
   reloadStrata,
   setVisualPipelineBusy,
   stopStrata,
@@ -348,6 +350,7 @@ import {
 import { handleCloudbotRequest } from './cloudbot.js';
 import { handleGptBridgeRequest } from './gpt-bridge.js';
 import { handleAgentsRequest } from './agents.js';
+import { startBcaiBridge, cancelBcaiPlanGate, isBcaiPlanGateActive, isBcaiPlanGateVeto, vetoBcaiPlanGate } from './openai-bridge.js';
 import { handleSudoRequest } from './sudo-broker.js';
 import { handleDesktopStateRequest } from './desktop-state.js';
 import { handleVoiceRequest as handleVoiceLevelRequest } from './voice.js';
@@ -633,7 +636,7 @@ function error(res: http.ServerResponse, msg: string, status = 400): void {
  *
  * Requires TAILSCALE_API_KEY (a tskey-api-… API key, or an OAuth access token)
  * in the environment. The tailnet is TAILSCALE_TAILNET when set, otherwise it
- * is derived from this host's MagicDNS name (workstation.tailnet.invalid ->
+ * is derived from this host's MagicDNS name (doms-laptop.tailnet.invalid ->
  * tailnet.invalid). The minted key is cached in router state pair:authkey.
  */
 async function mintTailscaleAuthKey(): Promise<{ key: string; error?: string }> {
@@ -999,7 +1002,7 @@ function addSummary(span: string, text: string): Summary {
 const WEB_DASHBOARD_JID = 'web:dashboard';
 // The single human owner's display name — used as the chat sender label and as
 // the sender_name the model sees, instead of the generic "Admin".
-const OWNER_NAME = process.env.OWNER_NAME || 'Owner';
+const OWNER_NAME = process.env.OWNER_NAME || 'Dominic';
 function getMainJid(): string | null {
   const groups = deps.registeredGroups();
   for (const [jid, g] of Object.entries(groups)) {
@@ -1048,6 +1051,33 @@ async function handleMessages(
 
     const jid = body.jid || getMainJid() || WEB_DASHBOARD_JID;
 
+    // BC-AI plan gate: an owner veto (no/stop/cancel/...) within the auto-run
+    // window cancels the pending plan instead of becoming a chat turn or the
+    // hard-kill control word. Stored with channel='ct-confirm' so it shows in
+    // the dashboard but is excluded from agent pickup.
+    if (!body.is_bot_message && String(body.sender_name || '') !== 'BC-AI'
+        && isBcaiPlanGateActive() && isBcaiPlanGateVeto(body.text)) {
+      const canceled = await vetoBcaiPlanGate();
+      if (canceled) {
+        const vetoMsg: NewMessage = {
+          id: `dashboard-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+          chat_jid: jid,
+          sender: 'dashboard',
+          sender_name: body.sender_name || OWNER_NAME,
+          content: body.text,
+          timestamp: new Date().toISOString(),
+          is_from_me: true,
+          is_bot_message: false,
+          idea: '',
+          attachment: '',
+          channel: 'ct-confirm',
+        };
+        deps.storeMessage(vetoMsg);
+        logger.info({ jid, text: body.text.trim().toLowerCase() }, 'BC-AI plan gate vetoed from chat');
+        return json(res, { ok: true, id: vetoMsg.id, planGateCancelled: true });
+      }
+    }
+
     // Panic word: a bare "stop" hard-kills the whole system instead of being
     // delivered to the agent as a chat message. The message is NOT stored,
     // relayed, or queued — it is a control word, not a chat message.
@@ -1078,6 +1108,64 @@ async function handleMessages(
         });
       }
       return json(res, { ok: true, id: msg.id });
+    }
+
+    // BC-AI / CommunityTokens visual control commands: "block BC-AI visuals" /
+    // "unblock BC-AI visuals" are deterministic control input, NOT messages for
+    // the Warden text seat (which would otherwise try to answer them with the
+    // text model). Forward to the wrapper and store with channel='ct-confirm'
+    // so they appear in the dashboard but are excluded from agent pickup.
+    if (!body.is_bot_message) {
+      const rawText = body.text.trim();
+      const blockCmd = /^(?:block|disable|pause|turn off)\s+(?:bc-ai|ct|communitytokens)(?:\s+(?:visuals?|images?|videos?|imagegen))?[.!]?$/i.test(rawText);
+      const unblockCmd = /^(?:unblock|enable|resume|allow|turn on)\s+(?:bc-ai|ct|communitytokens)(?:\s+(?:visuals?|images?|videos?|imagegen))?[.!]?$/i.test(rawText);
+      if (blockCmd || unblockCmd) {
+        let blocked = blockCmd;
+        try {
+          const ctPort = Number(process.env.BCAI_PORT || 3202);
+          const r = await fetch(`http://127.0.0.1:${ctPort}/api/ct/block`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ blocked }),
+            signal: AbortSignal.timeout(3000),
+          });
+          if (r.ok) {
+            const d = (await r.json()) as any;
+            if (typeof d?.visualsBlocked === 'boolean') blocked = d.visualsBlocked;
+          }
+        } catch (err: any) {
+          logger.warn({ err: err?.message ?? err }, 'BC-AI block relay failed');
+        }
+        const msg: NewMessage = {
+          id: `dashboard-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+          chat_jid: jid,
+          sender: 'dashboard',
+          sender_name: body.sender_name || OWNER_NAME,
+          content: body.text,
+          timestamp: new Date().toISOString(),
+          is_from_me: true,
+          is_bot_message: false,
+          idea: '',
+          attachment: '',
+          channel: 'ct-confirm',
+        };
+        deps.storeMessage(msg);
+        deps.storeMessage({
+          id: `bot-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+          chat_jid: jid,
+          sender: 'assistant',
+          sender_name: 'BC-AI',
+          content: blocked
+            ? 'BC-AI visuals are now BLOCKED — image/video requests will be refused without unloading the text model.'
+            : 'BC-AI visuals are now allowed — image/video requests auto-approve and unload the text model for the job.',
+          timestamp: new Date().toISOString(),
+          is_from_me: false,
+          is_bot_message: true,
+          idea: '',
+        });
+        logger.info({ jid, blocked }, 'BC-AI visuals block state changed from chat');
+        return json(res, { ok: true, id: msg.id, visualsBlocked: blocked });
+      }
     }
 
     // Store model/mode preference for this JID — only when explicitly provided.
@@ -1186,7 +1274,7 @@ async function handlePlanModeToggle(
   const jid = body.jid || getMainJid() || WEB_DASHBOARD_JID;
   const on = body.planMode === true;
   setPlanModeState(on);
-  if (!on) { clearPlanReady(); } // leaving plan mode drops any pending approval/gate
+  if (!on) { clearPlanReady(); cancelBcaiPlanGate(); } // leaving plan mode drops any pending approval/gate
   logger.info({ jid, on }, 'plan mode toggled');
   return json(res, { ok: true, planMode: on });
 }
@@ -1197,6 +1285,7 @@ async function handlePlanApprove(
 ): Promise<void> {
   const body = parseJsonBody(await parseBody(req)) as { jid?: string };
   const jid = body.jid || getMainJid() || WEB_DASHBOARD_JID;
+  cancelBcaiPlanGate();
   const ready = readPlanReady();
   // Turn off plan mode and clear the pending card regardless, so the user can
   // always get back to write mode even if the card data is stale.
@@ -1246,6 +1335,7 @@ async function handlePlanKeep(
 ): Promise<void> {
   const body = parseJsonBody(await parseBody(req)) as { jid?: string };
   const jid = body.jid || getMainJid() || WEB_DASHBOARD_JID;
+  cancelBcaiPlanGate();
   clearPlanReady();
   logger.info({ jid }, 'plan approval dismissed — staying in plan mode');
   return json(res, { ok: true });
@@ -1724,6 +1814,7 @@ async function handleSettings(res: http.ServerResponse): Promise<void> {
     maxOutputTokens: getRouterState('local:max_output_tokens') || '',
     vulkanModel: getRouterState('vulkan:model') || '',
     taskmasterModel: getRouterState('taskmaster:model') || '',
+    taskLoopModel: getRouterState('task-loop:model') || '',
     // Which model runs the plan-mode planning stage: atlas (default) or vulkan.
     planModel: (getRouterState('plan:model') || 'atlas') === 'vulkan' ? 'vulkan' : 'atlas',
     // One-tap escalation: while on, Atlas (the chat/background seat) runs the
@@ -1883,6 +1974,9 @@ async function handleSettingsSave(
   if (body.taskmasterModel !== undefined) {
     setRouterState('taskmaster:model', String(body.taskmasterModel || ''));
   }
+if (body.taskLoopModel !== undefined) {
+    setRouterState('task-loop:model', String(body.taskLoopModel || ''));
+}
   if (body.planModel !== undefined) {
     // Plan-stage model: 'vulkan' hands the whole plan-mode planning stage to
     // the step-up; anything else resets it to Atlas.
@@ -2131,7 +2225,7 @@ async function handleSettingsSave(
     body.irisModel !== undefined || body.artemisModel !== undefined ||
     body.sentryModel !== undefined ||
     body.irisCtx !== undefined || body.artemisCtx !== undefined ||
-    body.vulkanCtx !== undefined || body.taskmasterModel !== undefined || body.taskmasterCtx !== undefined ||
+    body.vulkanCtx !== undefined || body.taskmasterModel !== undefined || body.taskLoopModel !== undefined || body.taskmasterCtx !== undefined ||
     body.atlasModel !== undefined || body.atlasCtx !== undefined ||
     body.sentryCtx !== undefined ||
     body.councilSkepticModel !== undefined ||
@@ -3253,7 +3347,7 @@ const DEFAULT_BLOG_CRON = '0 2 * * *';
 const BLOG_TASK_PROMPT =
   'Run the blog-autoposter skill (data/skills/blog-autoposter/SKILL.md): ' +
   'research one genuinely interesting story, write the post yourself, ' +
-  'queue it in /home/user/Warden/blog-queue.json, publish it through ' +
+  'queue it in /home/dominic/Warden/blog-queue.json, publish it through ' +
   'http://127.0.0.1:3200/api/blog/publish, and verify the live URL returns 200.';
 
 function syncBlogAutoposterTask(cfg: { enabled: boolean; cron: string }): void {
@@ -4692,6 +4786,7 @@ export function startStatusServer(d: StatusDeps): void {
         try {
           if (imagegenJob.running) return json(res, { ok: false, error: 'An image is already generating.' });
           if (isVisualPipelineBusy()) return json(res, { ok: false, error: 'Visual pipeline busy (text model reloading). Try again shortly.' }, 409);
+          if (isVisualsBlocked()) return json(res, { ok: false, error: CT_BLOCKED_ERROR }, 409);
           const body = parseJson(await parseBody(req)) as any;
           const w = Number.isInteger(body?.width) && body.width >= 512 && body.width <= 2048 ? body.width : 1024;
           const h = Number.isInteger(body?.height) && body.height >= 512 && body.height <= 2048 ? body.height : 1024;
@@ -5299,11 +5394,11 @@ export function startStatusServer(d: StatusDeps): void {
         }
       }
 
-      // ── local-bug-pipeline local bug-fix loop (iframe-embedded webapp) ────────────
+      // ── MentaraIQ local bug-fix loop (iframe-embedded webapp) ────────────
       // Own Node app (server.mjs) on 127.0.0.1:4317. Spawned on demand like the
       // Alpha Stack webapp; the tab embeds its UI in an iframe. Active-run state
       // drives the chat lock (see chat-lock.ts).
-      const BUGLOOP_DIR = '/home/user/Projects/local-bug-pipeline/local-bug-pipeline';
+      const BUGLOOP_DIR = '/home/user/Projects/MentaraIQ/local-bug-pipeline';
       const BUGLOOP_CONFIG = path.join(BUGLOOP_DIR, 'config.json');
       const bugloopUp = async () => {
         try {
@@ -6678,7 +6773,7 @@ export function startStatusServer(d: StatusDeps): void {
       // /api/admin/* and /api/users/:id/* return 410 Gone via the early check above.
       if (pathname === '/api/voice' && req.method === 'POST')
         return await handleVoice(req, res);
-      if (pathname === '/api/voice/level' || pathname === '/api/voice/listen' || pathname === '/api/voice/state')
+      if (pathname === '/api/voice/level' || pathname === '/api/voice/listen' || pathname === '/api/voice/state' || pathname === '/api/voice/wake')
         return await handleVoiceLevelRequest(req, res, pathname);
       if (pathname.startsWith('/api/agent/sessions'))
         return await handleAgentSessions(req, res, pathname);
@@ -6856,6 +6951,11 @@ export function startStatusServer(d: StatusDeps): void {
   // them /api/settings, /api/sudo, bot key retrieval, etc. This second listener
   // serves ONLY the bot-facing contract and 404s everything else; management
   // stays on the main port, which is never mounted on the tailnet.
+  // BC-AI: loopback OpenAI surface answered by Warden chat (sender BC-AI).
+  if (process.env.WARDEN_DISABLE_BCAI !== '1') {
+    try { startBcaiBridge(); } catch { /* optional */ }
+  }
+
   const BOT_GATEWAY_PORT = Number(process.env.CLOUD_BOT_GATEWAY_PORT || 3201);
   const BOT_PATHS = new Set([
     '/api/cloudbot/docs',

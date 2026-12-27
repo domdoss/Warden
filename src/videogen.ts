@@ -13,14 +13,16 @@ import { spawn } from 'child_process';
 import { logger } from './logger.js';
 import { clearChatLock, setChatLock } from './chat-lock.js';
 import {
+    CT_BLOCKED_ERROR,
     isVisualPipelineBusy,
+    isVisualsBlocked,
     reloadStrata,
     setVisualPipelineBusy,
     strataResident,
     stopStrata,
 } from './visual-pipeline.js';
 
-const HOME = process.env.HOME || '/home/user';
+const HOME = process.env.HOME || '/home/dominic';
 const DATA_DIR = path.resolve(process.env.WARDEN_DATA_DIR || path.join(process.cwd(), 'data'));
 const SD_CLI = process.env.SD_CLI_BIN || path.join(HOME, 'src/stable-diffusion.cpp/build-v100/bin/sd-cli');
 const WAN_T2V_DIR = process.env.WAN_T2V_DIR || path.join(HOME, 'models/wan2.2');
@@ -157,6 +159,7 @@ export async function handleVideogenRequest(
         try {
             if (videoJob.running) return writeJson(res, 200, { ok: false, error: 'A video is already generating.' }), true;
             if (isVisualPipelineBusy()) return writeJson(res, 409, { ok: false, error: 'Visual pipeline busy (text model reloading). Try again shortly.' }), true;
+            if (isVisualsBlocked()) return writeJson(res, 409, { ok: false, error: CT_BLOCKED_ERROR }), true;
             const body = await readBody(req, readBodyFn);
             let prompt = String(body?.prompt || '').trim();
             let imagePath: string | null = null;
@@ -214,7 +217,7 @@ export async function handleVideogenRequest(
                         '--t5xxl', WAN_TE,
                         '-p', prompt,
                         '--cfg-scale', '3.5', '--sampling-method', 'euler', '--steps', '10',
-                        '--high-noise-cfg-scale', '3.5', '--high-noise-sampling-method', 'euler', '--high-noise-steps', '8',
+                        '--high-noise-steps', '8',
                         '-W', String(width), '-H', String(height),
                         '--video-frames', String(frames), '--flow-shift', '3.0',
                         '--backend', 'diffusion=cuda0&cuda1,te=cuda0&cuda1', '--split-mode', 'layer',

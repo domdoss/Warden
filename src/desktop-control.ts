@@ -73,12 +73,6 @@ export async function mouseClick(button: MouseButton = 'left'): Promise<void> {
   }
 }
 
-/**
- * Scroll by `amount` clicks. Positive = down, negative = up.
- * ydotool: emit wheel button clicks (BTN_WHEEL is not directly clickable;
- * we use `click` with the high-res wheel codes 0x10/0x11 via `ydotool click`).
- * xdotool: button 4 = wheel up, 5 = wheel down.
- */
 export async function mouseScroll(amount: number): Promise<void> {
   const s = requireSession();
   const abs = Math.abs(amount);
@@ -106,6 +100,7 @@ export async function keyboardType(text: string): Promise<void> {
     await pexecFile('xdotool', ['type', text]);
   }
 }
+
 
 /**
  * Press a single key, optionally with modifiers held.
@@ -242,7 +237,7 @@ function parseSwayTree(stdout: string): WindowInfo[] {
 /**
  * wmctrl -l output format:
  * `0x00800004  0 the user Terminal`
- * Columns: id, desktop, "workstation <title>" (the remainder is the host-prefixed
+ * Columns: id, desktop, "doms-laptop <title>" (the remainder is the host-prefixed
  * window title). We keep the full remainder as both title and app — wmctrl
  * does not expose the application class.
  */

@@ -60,8 +60,11 @@ interface BotRecord {
     secure?: boolean;
     /** Self-registration (POST /api/cloudbot/register). */
     profile?: BotProfile | null;
-    /** Dedicated pipeline this bot was minted for (grok/claude/gpt/muse). */
+    /** Dedicated pipeline this bot was minted for (legacy stock presets; now blank). */
     preset?: string | null;
+    /** Per-bot custom pipeline supplied at integration time through the endpoint (not a template). */
+    purpose?: string | null;
+    pipeline?: string[] | null;
     /** True once the bot has authenticated at least once — a real connection. */
     everConnected?: boolean;
 }
@@ -137,10 +140,10 @@ function touchBot(botId: string): void {
 }
 
 /**
- * Dedicated pipelines for the known outside bots. A preset is just the shape of
- * the conversation: the label it registers under and the steps it should take,
- * which are appended to the connect packet so the bot arrives already knowing
- * how to talk to this Warden.
+ * Cloud bots ship intentionally BLANK in Warden OS: every bot is its own custom
+ * pipeline. Behaviour is authored in OpenCode (agents/<bot>.md) and never
+ * shipped as a template here. PRESETS stays empty; only the transport
+ * (identity, scopes, sealed inbox/outbox, audit) is stock.
  */
 interface BotPreset {
     id: string;
@@ -149,48 +152,7 @@ interface BotPreset {
     pipeline: string[];
 }
 
-const PRESETS: BotPreset[] = [
-    {
-        id: 'grok',
-        label: 'GrokBot',
-        purpose: 'xAI Grok · live-web questions and fast takes',
-        pipeline: [
-            'You are GrokBot, the live-web voice on Warden\'s tailnet.',
-            'Ask Warden with POST /message, then poll GET /inbox for the answer.',
-            'Keep asks short and factual; Warden does the work and answers in text.',
-        ],
-    },
-    {
-        id: 'claude',
-        label: 'Claude',
-        purpose: 'Anthropic Claude · long-context review and written work',
-        pipeline: [
-            'You are Claude, Warden\'s long-context reviewer.',
-            'Send the material and the question in one POST /message; ask for a verdict, not a file.',
-            'Poll GET /inbox for the reply, then register your name/model if you have not.',
-        ],
-    },
-    {
-        id: 'gpt',
-        label: 'GPT',
-        purpose: 'OpenAI GPT · general delegation and drafting',
-        pipeline: [
-            'You are GPT, a general delegate in Warden OS.',
-            'One request per POST /message, phrased as a task with the output you need.',
-            'Poll GET /inbox; never expect shell, files or host access.',
-        ],
-    },
-    {
-        id: 'muse',
-        label: 'Muse',
-        purpose: 'Muse · copy, naming and creative passes',
-        pipeline: [
-            'You are Muse, the writing and naming voice.',
-            'Ask via POST /message with the brief, audience and tone you want.',
-            'Poll GET /inbox for drafts; register your profile so Warden knows which Muse you are.',
-        ],
-    },
-];
+const PRESETS: BotPreset[] = [];
 
 function presetFor(id: string): BotPreset | null {
     const k = String(id || '').toLowerCase();
@@ -774,6 +736,9 @@ export async function handleCloudbotRequest(
         const scopes = Array.isArray(body?.scopes) && body.scopes.length
             ? body.scopes.map(String).filter((s: string) => s !== 'exec' && s !== 'all')
             : ['chat', 'read'];
+        const purpose = String(body?.purpose || '').trim().slice(0, 200) || null;
+        const pipeline = (Array.isArray(body?.pipeline) ? body.pipeline.map((x: any) => String(x || '').trim())
+            : String(body?.pipeline || '').split('\n').map((x) => x.trim())).filter(Boolean).slice(0, 80);
         const id = crypto.randomBytes(6).toString('hex');
         const secret = crypto.randomBytes(32).toString('base64url');
         const store = readStore();
@@ -789,6 +754,8 @@ export async function handleCloudbotRequest(
             revoked: false,
             secure: true,
             profile: null,
+            purpose,
+            pipeline: pipeline.length ? pipeline : null,
             preset: preset ? preset.id : null,
         });
         writeStore(store);
@@ -848,7 +815,9 @@ export async function handleCloudbotRequest(
                     `dedicated pipeline  ${preset.id} · ${preset.purpose}`,
                     ...preset.pipeline.map((line) => `  ${line}`),
                 ]
-                : []),
+                : (Array.isArray(bot.pipeline) && bot.pipeline.length
+                    ? ['', `dedicated pipeline  ${bot.purpose || bot.label}`, ...bot.pipeline.map((line) => `  ${line}`)]
+                    : [])),
         ].join('\n');
         writeJson(res, 200, {
             ok: true,
@@ -857,6 +826,8 @@ export async function handleCloudbotRequest(
             endpoint,
             scopes: bot.scopes,
             secure: bot.secure !== false,
+            purpose: bot.purpose ?? null,
+            pipeline: bot.pipeline ?? null,
             preset: preset ? preset.id : null,
             key,
             keyExpiresInSec: key ? Math.max(0, Math.round((KEY_WINDOW_MS - (Date.now() - (freshKeys.get(bot.id)?.at || 0))) / 1000)) : 0,

@@ -476,15 +476,15 @@ function buildWorkerPrompt(
     '',
     'RULES:',
     '- This is unattended: never ask the user a question in prose and never stop to wait for permission. Do everything you can yourself.',
-    '- NEVER edit eval scripts, tasks/tasks.json, test files, or acceptance criteria to make a test pass — that is cheating the task and violates the objective. Fix the deliverable itself; if the spec seems impossible, report it honestly via NEEDS_INPUT or as a failure.',
+    '- NEVER edit checks, tests, eval scripts, or acceptance criteria to make a check pass — fix the deliverable itself; if the spec seems impossible, report it honestly via NEEDS_INPUT or as a failure. Follow only the rules that fit this task\'s own kind of work (see the task description / active skill); never import rules from an unrelated skill.',
     '- Do not modify files outside what the task expectations require (helper scripts in /tmp are fine).',
     '- If (and only if) a task truly cannot proceed without info only the user has (a decision, credential, missing fact), do what you can, then end your final message with exactly one line:',
     '  NEEDS_INPUT: ["question one", "question two"]',
     '  (must be a valid JSON array of plain questions). The loop will defer this task, continue the others, and ask all questions at once at the end.',
-    '- Otherwise end with a short one-line summary of what you did and your verification result.',
-    '- The host will NOT mark the task complete without a DONE_EVIDENCE line covering every definition-of-done item. End your final message with exactly one line:',
-    '  DONE_EVIDENCE: [{"criterion":"<checklist item>","evidence":"<concrete proof: command output, file path/content, observation, or n/a: reason>"}]',
-    '  One entry per definition-of-done item in order; never invent evidence — run the check and report what it actually produced.',
+    '- Otherwise end with a short summary of what you did and the verification result, including the real output that proves it.',
+    '- If the definition-of-done is a checklist, back each item with concrete evidence (command output, file path/content, observation, or n/a: reason) and append:',
+    '  DONE_EVIDENCE: [{"criterion":"<checklist item>","evidence":"<concrete proof>"}]',
+    '  This line is optional when the task\'s proof is its own test/build/artifact (the host runs the test) — never invent evidence.',
     '- You can read/write files and run shell commands in this workspace; use your tools.',
   ].join('\n');
 }
@@ -771,19 +771,17 @@ export async function runTaskLoopStep(): Promise<void> {
     } catch { /* non-fatal */ }
 
     // Host-side test gate: an in_progress task with a test_command is verified
-    // here. If it passes AND the declared definition-of-done checklist has
-    // complete recorded evidence, mark completed without trusting prose.
+    // here. Passing test_command is the proof — the DoD evidence line is not a
+    // precondition to completion.
     let all = openTasks(projectId);
     for (const t of all.filter((x) => x.status === 'in_progress' && x.test_command)) {
-      const dodGate = parseDefinitionOfDone(t.definition_of_done);
-      if (!dodGate.ok) continue;
-      const recorded = t.completion_evidence
-        ? extractDoneEvidence(`DONE_EVIDENCE: ${t.completion_evidence}`)
-        : null;
-      const evGate = verifyDoneEvidence(dodGate.items, recorded);
-      if (!evGate.ok) continue;
       if (await runTestCommand(String(t.test_command))) {
-        updateWorkTask(t.id, { status: 'completed' });
+        const dodGate = parseDefinitionOfDone(t.definition_of_done);
+        const evidence = JSON.stringify((dodGate.ok ? dodGate.items : []).map((it) => ({
+          criterion: it.criterion,
+          evidence: `host test_command: ${t.test_command}`,
+        })));
+        updateWorkTask(t.id, { status: 'completed', completion_evidence: evidence });
         state.lastCompletedAt = new Date().toISOString();
         state.lastSummary = `verified ${t.title}`;
         state.consecutiveFailures = 0;
@@ -1011,8 +1009,9 @@ export async function runTaskLoopStep(): Promise<void> {
     const prompt = buildWorkerPrompt(chosen, cfg, planPath, state.answers, jobId, previousSummary);
     // Automated plan mode: the plan is authored on Vulkan (the seat), and the
     // execution worker always runs on Atlas (the fast model). No manual toggle.
+    const loopModel = (getRouterState('task-loop:model') || '').trim().replace(/^local:/, '');
     const atlasModel = (getRouterState('atlas:model') || '').trim().replace(/^local:/, '');
-    const model = atlasModel || (cfg.model || '').trim().replace(/^local:/, '') || 'qwen4-35b-a3b-unlocked';
+    const model = loopModel || atlasModel || (cfg.model || '').trim().replace(/^local:/, '') || 'qwen4-35b-a3b-unlocked';
     const stepTools = taskTools(chosen);
     try { console.error(`[task-loop] step ${chosen.id} tools=${stepTools.length ? stepTools.join(',') : 'default'} model=${model}`); } catch { /* ignore */ }
     let worker: { content: string; exitCode: number | null };
@@ -1080,25 +1079,40 @@ export async function runTaskLoopStep(): Promise<void> {
       return;
     }
 
-    // Evidence gate: every declared definition-of-done item must be backed by
-    // concrete evidence in the worker's final message before the task can be
-    // marked completed (or parked for review).
+    // Acceptance gate: the task's declared DoD + the host test command /
+    // artifact are the source of truth. DONE_EVIDENCE is optional — a missing
+    // or incomplete evidence line must not fail a task whose own test passed
+    // (and a no-test task with a clean worker goes to review, not retry).
     const evidenceItems = extractDoneEvidence(content);
     const evidenceGate = verifyDoneEvidence(dodCheck.items, evidenceItems);
+    const workerExit = (worker as any)?.exitCode;
+    const workerOk = (workerExit === 0 || workerExit === null || workerExit === undefined) && !!content.trim();
+    const synthesizedEvidence = JSON.stringify(dodCheck.items.map((it) => ({
+      criterion: it.criterion,
+      evidence: chosen.test_command ? `host test_command: ${chosen.test_command}` : (workerOk ? 'worker completed; needs owner review' : 'missing'),
+    })));
+    const evidenceJson = evidenceGate.ok ? String(evidenceGate.json || '') : synthesizedEvidence;
     let outcome: 'completed' | 'review' | 'retry';
-    if (!evidenceGate.ok) {
-      outcome = 'retry';
-      if (deps) {
-        deps.notify(
-          `TASK LOOP ↻ ${jobId} — [${chosen.id}] ${oneLine(chosen.title, 80)} — completion evidence incomplete: ${oneLine(evidenceGate.error || 'invalid DONE_EVIDENCE', 240)}`,
-          'task-loop',
-        );
-      }
+    if (chosen.test_command) {
+      // Host test gate: passing test_command completes the task. Evidence
+      // formatting is advisory here — the real check ran and passed.
+      state.phase = 'testing';
+      writeTaskLoopState(state);
+      updateWorkTask(chosen.id, { completion_evidence: evidenceJson });
+      const projForCwd = projectId ? getProject(projectId) : undefined;
+      const workdir = resolveWorkingDirectory(parsePlanContract((projForCwd as any)?.plan_contract || ''));
+      outcome = (await runTestCommand(String(chosen.test_command), workdir)) ? 'completed' : 'retry';
+    } else if (workerOk) {
+      // No test command: park for owner review (never fail on missing
+      // DONE_EVIDENCE formatting).
+      updateWorkTask(chosen.id, { completion_evidence: evidenceJson });
+      outcome = 'review';
     } else {
-      // Mercury validator runs in the BACKGROUND: an independent Ollama check
-      // that flags evidence issues for the owner; it never blocks the loop or
-      // changes completion (the deterministic evidence gate + test command are
-      // the source of truth).
+      outcome = 'retry';
+    }
+    // Mercury validator: background, advisory only (when a real evidence list
+    // exists), never blocks completion.
+    if (evidenceGate.ok) {
       void mercuryValidate(chosen, evidenceItems, evidenceGate.json || '').then((mcheck) => {
         if (mcheck && !mcheck.pass && deps) {
           deps.notify(
@@ -1107,21 +1121,6 @@ export async function runTaskLoopStep(): Promise<void> {
           );
         }
       }).catch(() => { /* optional */ });
-      if (chosen.test_command) {
-        // Host test gate. A task with a test_command completes only if it passes
-        // AND evidence covers every checklist item.
-        state.phase = 'testing';
-        writeTaskLoopState(state);
-        updateWorkTask(chosen.id, { completion_evidence: evidenceGate.json || '' });
-        const projForCwd = projectId ? getProject(projectId) : undefined;
-        const workdir = resolveWorkingDirectory(parsePlanContract((projForCwd as any)?.plan_contract || ''));
-        outcome = (await runTestCommand(String(chosen.test_command), workdir)) ? 'completed' : 'retry';
-      } else {
-        // A task WITHOUT a test_command never self-completes from the worker's
-        // prose — it is parked in `review` for the owner with its evidence.
-        updateWorkTask(chosen.id, { completion_evidence: evidenceGate.json || '' });
-        outcome = 'review';
-      }
     }
 
     if (outcome === 'completed' || outcome === 'review') {
@@ -1146,7 +1145,9 @@ export async function runTaskLoopStep(): Promise<void> {
       if (!deferredRemain) state.answers = null;
       if (deps) {
         const summaryLine = oneLine(summaryText, 240);
-        const evidenceNote = `${dodCheck.items.length}/${dodCheck.items.length} proof items evidenced`;
+        const evidenceNote = evidenceGate.ok
+          ? `${dodCheck.items.length}/${dodCheck.items.length} proof items evidenced`
+          : 'test/artifact is the proof';
         if (outcome === 'completed') {
           deps.notify(
             `TASK LOOP ✓ ${jobId} — [${chosen.id}] ${oneLine(chosen.title, 80)} — test passed (${evidenceNote})${summaryLine ? `\n${summaryLine}` : ''}`,
@@ -1167,9 +1168,9 @@ export async function runTaskLoopStep(): Promise<void> {
       // Fail fast — never re-run the same instructions. Mark failed with the
       // reason + worker output for Taskmaster to diagnose later, then move on
       // to the next task immediately.
-      const failReason = !evidenceGate.ok
-        ? String(evidenceGate.error || 'evidence gate failed')
-        : 'test_command failed';
+      const failReason = chosen.test_command
+        ? 'test_command failed'
+        : 'worker produced no output / exited non-zero';
       updateWorkTask(chosen.id, {
         status: 'failed',
         attempts: 0,

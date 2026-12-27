@@ -218,14 +218,14 @@ registry.register({
                     const start = e.start || e.start_time || '';
                     const end = e.end || e.end_time || '';
                     const allDay = e.all_day || e.allDay;
-                    // State the weekday in Example City time. Handing the model a bare
+                    // State the weekday in Vancouver time. Handing the model a bare
                     // ISO timestamp made it compute the day itself and it drifted a
                     // day ("Wed Nov 17" for a Tuesday, 2026-11-13).
                     const vc = (iso: string, opts: Intl.DateTimeFormatOptions) => {
                         const d = new Date(iso);
                         return Number.isNaN(d.getTime())
                             ? iso
-                            : d.toLocaleString('en-CA', { timeZone: 'America/Los_Angeles', ...opts });
+                            : d.toLocaleString('en-CA', { timeZone: 'America/Vancouver', ...opts });
                     };
                     const day = (iso: string) => vc(iso, { weekday: 'short', month: 'short', day: 'numeric' });
                     const tm = (iso: string) => vc(iso, { hour: 'numeric', minute: '2-digit' });

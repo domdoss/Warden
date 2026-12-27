@@ -17,8 +17,8 @@ import { ollamaChat, ollamaChatStream, type OllamaTool, type OllamaMessage, type
 
 const execFileAsync = promisify(execFile);
 
-const ADB = '/home/user/.local/share/android-platform-tools/platform-tools/adb';
-const PHONE = '/home/user/.opencode/skills/phone-control/scripts/phone-control';
+const ADB = '/home/dominic/.local/share/android-platform-tools/platform-tools/adb';
+const PHONE = '/home/dominic/.opencode/skills/phone-control/scripts/phone-control';
 
 const STATE_PATH = path.join(DATA_DIR, 'mobile-state.json');
 const JOURNAL_PATH = path.join(DATA_DIR, 'mobile-journal.jsonl');
@@ -124,9 +124,9 @@ function journal(action: string, text: string, result: string, error?: string): 
 }
 
 const TOOL_PATH = [
-  '/home/user/.local/share/android-platform-tools/platform-tools',
-  '/home/user/.opencode/skills/phone-control/scripts',
-  '/home/user/.local/bin',
+  '/home/dominic/.local/share/android-platform-tools/platform-tools',
+  '/home/dominic/.opencode/skills/phone-control/scripts',
+  '/home/dominic/.local/bin',
   '/usr/local/bin', '/usr/bin', '/bin',
 ].join(':');
 

@@ -1,7 +1,7 @@
 /**
  * Definition-of-done checklist + completion evidence.
  *
- * Evidence discipline (ADR 0021):
+ * Evidence discipline borrowed from the BC-AI ADR 0021 review process:
  * every task must declare what would count as proof BEFORE it starts, item by
  * item, with an honest "n/a: <reason>" where a proof does not apply. The task
  * loop refuses to start tasks without a valid checklist, and only marks a task

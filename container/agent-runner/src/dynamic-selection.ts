@@ -117,7 +117,7 @@ export function extractKeywords(messages: ChatMessage[], limit = KEYWORD_LIMIT):
         // Prior turns' keywords must not follow the user into an unrelated ask:
         // "how much disk space is left" ranked `calendar` top because the
         // previous turns were about a calendar event (2026-11-13). But a
-        // REFERENTIAL follow-up ("the local ones ... go to them", "do that
+        // REFERENTIAL follow-up ("the surrey ones ... go to parm", "do that
         // again") needs the previous turn's context, or the menu collapses to
         // one irrelevant tool. Include prior turns when the latest ask points
         // back at them, and rank latest-only otherwise.

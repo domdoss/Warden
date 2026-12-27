@@ -27,6 +27,7 @@ const UNIT_RE = /^[A-Za-z0-9@:_.\-]+\.service$/;
 const ACTIONS = new Set(['start', 'stop', 'restart', 'enable', 'disable']);
 const DATA_DIR = path.resolve(process.env.WARDEN_DATA_DIR || path.join(process.cwd(), 'data'));
 const SERVICES_FILE = path.join(DATA_DIR, 'services.json');
+const CT_PORT = Number(process.env.BCAI_PORT || 3202);
 
 export interface UnitInfo {
     unit: string;
@@ -40,7 +41,7 @@ export interface ManagedService {
     id: string;
     name: string;
     group: string;
-    kind: 'systemd' | 'strata' | 'imagegen' | 'videogen';
+    kind: 'systemd' | 'strata' | 'imagegen' | 'videogen' | 'ct-wrapper';
     description?: string;
     unit?: string;
     ports?: number[];
@@ -169,6 +170,18 @@ async function probeHttp(port: number, pathname: string): Promise<boolean> {
     }
 }
 
+async function getCtStatus(): Promise<any | null> {
+    try {
+        const r = await fetch(`http://127.0.0.1:${CT_PORT}/api/ct/status`, {
+            signal: AbortSignal.timeout(1500),
+        });
+        if (!r.ok) return null;
+        return await r.json();
+    } catch {
+        return null;
+    }
+}
+
 async function strataPids(): Promise<number[]> {
     const pats = ['serve/server.py --engine strata', 'strata --serve --pack', 'strata-vision'];
     const pids = new Set<number>();
@@ -259,7 +272,9 @@ async function buildManagedOverview(): Promise<{
     updatedAt: string;
 }> {
     const manifest = readManifest();
-    const [pids, gpus] = await Promise.all([strataPids(), getGpus()]);
+    const [ctStatus, pids, gpus] = await Promise.all([getCtStatus(), strataPids(), getGpus()]);
+    const visualJob = ctStatus?.visualJob || {};
+    const lastJob = ctStatus?.lastJob || null;
 
     const services: ManagedStatus[] = [];
     for (const svc of manifest.services) {
@@ -299,11 +314,12 @@ async function buildManagedOverview(): Promise<{
 
         if (svc.kind === 'strata') {
             const running = pids.length > 0;
+            const unloadedForVisual = !running && !!visualJob?.active;
             services.push({
                 ...base,
                 running,
-                state: running ? `${pids.length} proc${pids.length === 1 ? '' : 's'}` : 'unloaded',
-                health: running ? 'ok' : 'stopped',
+                state: running ? `${pids.length} proc${pids.length === 1 ? '' : 's'}` : (unloadedForVisual ? 'unloaded (visual job)' : 'unloaded'),
+                health: running ? 'ok' : (unloadedForVisual ? 'busy' : 'stopped'),
                 detail: svc.description || '',
                 meta: { pids, strataResident: running },
             });
@@ -314,13 +330,14 @@ async function buildManagedOverview(): Promise<{
             const bin = path.resolve((svc.binary || '~/src/stable-diffusion.cpp/build-v100/bin/sd-cli').replace(/^~(?=\/|$)/, os.homedir()));
             let exists = false;
             try { fs.accessSync(bin, fs.constants.X_OK); exists = true; } catch { /* missing */ }
+            const activeImage = !!visualJob?.active && visualJob?.kind === 'image';
             services.push({
                 ...base,
                 running: exists,
-                state: exists ? 'ready' : 'missing',
-                health: exists ? 'ok' : 'error',
+                state: exists ? (activeImage ? 'generating' : 'ready') : 'missing',
+                health: exists ? (activeImage ? 'busy' : 'ok') : 'error',
                 detail: exists ? (svc.description || '') : `sd-cli missing or not executable: ${bin}`,
-                meta: { binary: bin },
+                meta: { binary: bin, lastJob },
             });
             continue;
         }
@@ -354,6 +371,34 @@ async function buildManagedOverview(): Promise<{
                 health: missing.length ? 'error' : (busy ? 'busy' : (lastErr ? 'error' : 'ok')),
                 detail: missing.length ? `missing: ${missing[0]}` : (lastErr ? `last error: ${lastErr.slice(0, 100)}` : (svc.description || '')),
                 meta: { missing, busy, lastError: lastErr || null },
+            });
+            continue;
+        }
+
+        if (svc.kind === 'ct-wrapper') {
+            const running = !!ctStatus?.ok;
+            const blocked = !!ctStatus?.visualsBlocked;
+            const busy = !!visualJob?.active;
+            const health: ManagedStatus['health'] = !running ? 'error' : (blocked ? 'blocked' : (busy ? 'busy' : 'ok'));
+            const state = !running ? 'offline' : (blocked ? 'blocked' : (busy ? `busy (${visualJob.kind || 'visual'})` : 'online'));
+            const parts = [
+                ctStatus?.strataResident ? 'strata resident' : 'strata unloaded',
+                blocked ? 'visuals BLOCKED' : 'visuals auto-approve',
+            ];
+            if (busy) parts.push(`job: ${visualJob.kind || 'visual'} ${visualJob.phase || ''}`.trim());
+            if (lastJob) parts.push(`last: ${lastJob.kind} ${lastJob.ok ? 'ok' : 'failed'}`);
+            services.push({
+                ...base,
+                running,
+                state,
+                health,
+                detail: parts.join(' · '),
+                meta: {
+                    visualsBlocked: blocked,
+                    strataResident: !!ctStatus?.strataResident,
+                    visualJob,
+                    lastJob,
+                },
             });
             continue;
         }
@@ -395,6 +440,22 @@ async function managedAction(id: string, action: string): Promise<{ status: numb
         await runSystemctlUser([action, unit], 20000);
         const status = await unitStatus(unit);
         return { status: 200, body: { ok: true, id, action, unit, ...status } };
+    }
+
+    if (svc.kind === 'ct-wrapper' && (action === 'block' || action === 'unblock')) {
+        try {
+            const r = await fetch(`http://127.0.0.1:${CT_PORT}/api/ct/block`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ blocked: action === 'block' }),
+                signal: AbortSignal.timeout(4000),
+            });
+            const data = await r.json().catch(() => ({}));
+            if (!r.ok) return { status: r.status, body: { error: (data as any)?.error?.message || `wrapper returned ${r.status}` } };
+            return { status: 200, body: { ok: true, id, action, ...(data as any) } };
+        } catch (err: any) {
+            return { status: 502, body: { error: String(err?.message ?? err) } };
+        }
     }
 
     return { status: 400, body: { error: `action "${action}" is not supported for ${svc.kind} service "${id}"` } };

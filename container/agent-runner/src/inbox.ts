@@ -72,7 +72,10 @@ export function all(): InboxItem[] {
 
 /** Resolves when the next item is pushed. Race against IPC input while idle. */
 export function waitForItem(): Promise<void> {
-    return new Promise((resolve) => waiters.push(resolve));
+    return new Promise((resolve) => {
+        if (unread().length > 0) { resolve(); return; }
+        waiters.push(resolve);
+    });
 }
 
 /** One-line summary used in drain prompts and read_job_result listings. */
