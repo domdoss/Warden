@@ -27,41 +27,33 @@ jobs:
           npx tsc --noEmit
           npx tsc
 
+      - name: Build Swift wrapper
+        run: |
+          set -e
+          mkdir -p build
+          xcrun swiftc -O -target arm64-apple-macos13.0 \
+            -framework Cocoa -framework WebKit \
+            macos/WardenApp/main.swift -o build/Warden
+
       - name: Assemble Warden.app
         run: |
           set -e
           APP=build/Warden.app
           rm -rf "$APP"
           mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+          cp build/Warden "$APP/Contents/MacOS/Warden"
+          VERSION=$(node -p "require('./package.json').version")
+          sed "s/__VERSION__/${VERSION}/g" macos/Info.plist > "$APP/Contents/Info.plist"
+          plutil -lint "$APP/Contents/Info.plist"
           cp package.json package-lock.json "$APP/Contents/Resources/"
           cp -R dist "$APP/Contents/Resources/dist"
-          cp -R container/agent-runner/dist "$APP/Contents/Resources/agent-runner-dist" 2>/dev/null || true
+          cp -R public "$APP/Contents/Resources/public"
           mkdir -p "$APP/Contents/Resources/node_modules"
           rsync -a node_modules/ "$APP/Contents/Resources/node_modules/"
-          cp -R src public scripts install-macos.sh install-deps.sh "$APP/Contents/Resources/" 2>/dev/null || true
-          cat > "$APP/Contents/MacOS/Warden" <<'EOF'
-          #!/bin/bash
-          DIR="$(cd "$(dirname "$0")/../Resources" && pwd)"
-          cd "$DIR"
-          NODE="$(command -v node || true)"
-          [ -n "$NODE" ] || for c in /opt/homebrew/bin/node /usr/local/bin/node; do [ -x "$c" ] && NODE="$c" && break; done
-          [ -n "$NODE" ] || { echo "Node.js not found — install with: brew install node" >&2; exit 1; }
-          exec "$NODE" dist/index.js "$@"
-          EOF
-          chmod +x "$APP/Contents/MacOS/Warden"
-          cat > "$APP/Contents/Info.plist" <<'EOF'
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0"><dict>
-            <key>CFBundleName</key><string>Warden</string>
-            <key>CFBundleIdentifier</key><string>com.warden.warden</string>
-            <key>CFBundleVersion</key><string>1.0</string>
-            <key>CFBundleShortVersionString</key><string>1.0</string>
-            <key>CFBundleExecutable</key><string>Warden</string>
-            <key>CFBundlePackageType</key><string>APPL</string>
-            <key>LSMinimumSystemVersion</key><string>13.0</string>
-          </dict></plist>
-          EOF
+          for d in .opencode llm scripts src; do
+            [ -e "$d" ] && cp -R "$d" "$APP/Contents/Resources/" || true
+          done
+          codesign --force --deep --sign - "$APP"
 
       - name: Create DMG
         run: |
