@@ -1,0 +1,2160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Warden OS — Agent Control Plane</title>
+<style>
+  :root {
+    --ink: #050304;
+    --bg: #0a0607;
+    --card: #100b0c;
+    --card-2: #0c0809;
+    --red: #ff2f3c;
+    --deep-red: #b3121a;
+    --ember: #ff7a45;
+    --gold: #ffbd73;
+    --border: #2a0f13;
+    --border-hi: #5b1a20;
+    --dim: #8a5a5f;
+    --muted: #5a3d41;
+    --text: #f2e9ea;
+    --green: #7dffb2;
+    --amber: #ffc06a;
+    --blue: #88b4ff;
+    --mono: ui-monospace, "JetBrains Mono", "Fira Code", "Cascadia Mono", "SFMono-Regular", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    background:
+      radial-gradient(ellipse 80% 55% at 50% -10%, rgba(255,122,69,.13), transparent 60%),
+      radial-gradient(ellipse 50% 50% at 90% 110%, rgba(179,18,26,.10), transparent 60%),
+      var(--ink);
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 13px;
+    line-height: 1.45;
+    overflow-x: hidden;
+  }
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    background-image:
+      linear-gradient(rgba(255,47,60,.025) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255,47,60,.025) 1px, transparent 1px);
+    background-size: 48px 48px;
+    mask-image: radial-gradient(ellipse at 50% 40%, #000 25%, transparent 85%);
+    z-index: 0;
+  }
+  body::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    background: repeating-linear-gradient(0deg, rgba(255,255,255,.012) 0 1px, transparent 1px 3px);
+    z-index: 50;
+    opacity: .55;
+  }
+  button, input, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; background: none; border: none; }
+  a { color: var(--ember); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ::selection { background: rgba(255,47,60,.35); color: #fff; }
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-thumb { background: #35151a; border-radius: 8px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+
+  .os {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-height: 100vh;
+    max-width: 1920px;
+    margin: 0 auto;
+    padding: 12px 14px 10px;
+  }
+
+  /* ── top header ─────────────────────────────────────────── */
+  .topbar {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    min-height: 66px;
+    flex-wrap: wrap;
+  }
+  .brand { display: flex; align-items: center; gap: 12px; min-width: 260px; }
+  .brand-mark {
+    width: 50px; height: 50px; border-radius: 11px;
+    background: #140a0c;
+    border: 1px solid var(--deep-red);
+    display: grid; place-items: center;
+    box-shadow: 0 0 22px rgba(255,47,60,.16), inset 0 0 18px rgba(255,122,69,.08);
+    flex: 0 0 auto;
+  }
+  .brand-mark svg { width: 38px; height: 38px; }
+  .brand-copy { display: flex; align-items: center; gap: 12px; }
+  .brand-rule { width: 3px; height: 42px; border-radius: 2px; background: var(--red); box-shadow: 0 0 10px rgba(255,47,60,.5); }
+  .brand-title { font-size: 25px; font-weight: 800; letter-spacing: 4px; line-height: 1; }
+  .brand-sub { font-size: 9px; letter-spacing: 3.2px; color: var(--dim); margin-top: 6px; text-transform: uppercase; }
+  .top-stats {
+    display: flex; align-items: center; gap: 12px;
+    padding: 7px 12px;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    background: rgba(12,8,9,.8);
+    white-space: nowrap;
+  }
+  .stat { display: flex; align-items: baseline; gap: 6px; font-size: 11px; }
+  .stat b { color: var(--dim); font-weight: 500; letter-spacing: .4px; }
+  .stat span { color: var(--ember); font-weight: 700; }
+  .stat-divider { width: 1px; height: 18px; background: var(--border); }
+  .status-pill {
+    display: flex; align-items: center; gap: 10px;
+    padding: 7px 13px;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    background: rgba(12,8,9,.8);
+    min-width: 210px;
+  }
+  .status-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--dim); box-shadow: 0 0 8px rgba(255,122,69,.45); flex: 0 0 auto; }
+  .status-dot.live { background: var(--ember); animation: pulseDot 2.2s ease-in-out infinite; }
+  @keyframes pulseDot { 0%,100% { opacity: 1; box-shadow: 0 0 5px var(--ember); } 50% { opacity: .55; box-shadow: 0 0 14px var(--ember); } }
+  .status-copy { display: flex; flex-direction: column; gap: 1px; min-width: 96px; }
+  .status-main { font-size: 11px; color: var(--text); }
+  .status-sub { font-size: 9px; color: var(--dim); }
+  .spark { width: 76px; height: 20px; opacity: .85; }
+  .top-spacer { flex: 1; }
+  .top-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .pill-btn {
+    border: 1px solid var(--border);
+    background: rgba(17,11,12,.85);
+    color: var(--dim);
+    border-radius: 6px;
+    padding: 8px 11px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 1.1px;
+    text-transform: uppercase;
+    transition: .15s ease;
+    white-space: nowrap;
+  }
+  .pill-btn:hover { color: var(--text); border-color: var(--border-hi); background: #1b0e10; }
+  .pill-btn.red { border-color: var(--deep-red); color: var(--ember); }
+  .pill-btn.red:hover { border-color: var(--red); color: var(--text); box-shadow: 0 0 16px rgba(255,47,60,.15); }
+  .clock { text-align: right; line-height: 1; flex: 0 0 auto; }
+  .clock-time { color: var(--red); font-size: 24px; font-weight: 700; letter-spacing: 1px; text-shadow: 0 0 14px rgba(255,47,60,.28); }
+  .clock-date { margin-top: 5px; color: var(--dim); font-size: 8.5px; letter-spacing: 1.8px; text-transform: uppercase; }
+
+  /* ── tabs ──────────────────────────────────────────────── */
+  .tabs {
+    display: flex; align-items: center; gap: 5px;
+    overflow-x: auto; scrollbar-width: none;
+    padding: 2px 0 1px;
+    border-bottom: 1px solid rgba(42,15,19,.65);
+    flex: 0 0 auto;
+  }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tab {
+    flex: 0 0 auto;
+    padding: 7px 12px;
+    border-radius: 4px;
+    border: 1px solid transparent;
+    color: var(--dim);
+    font-size: 11.5px;
+    font-weight: 600;
+    letter-spacing: .6px;
+    text-transform: uppercase;
+    white-space: nowrap;
+    transition: .14s ease;
+  }
+  .tab:hover { color: var(--text); background: rgba(42,13,16,.45); }
+  .tab.active {
+    color: var(--text);
+    background: #2a0d10;
+    border-color: var(--red);
+    box-shadow: inset 0 -2px 0 var(--red), 0 0 16px rgba(255,47,60,.09);
+  }
+
+  /* ── workspace ─────────────────────────────────────────── */
+  .workspace { display: flex; gap: 14px; flex: 1 1 auto; min-height: 0; }
+  .panel {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 520px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background:
+      linear-gradient(180deg, rgba(255,154,110,.11) 0%, rgba(49,22,20,.48) 8%, rgba(20,12,13,.92) 24%, #0d0809 100%);
+    box-shadow: inset 0 1px 0 rgba(255,160,120,.12), 0 18px 50px rgba(0,0,0,.35);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .panel-head {
+    display: flex; align-items: center; gap: 10px;
+    padding: 11px 14px 7px;
+    flex: 0 0 auto;
+  }
+  .panel-bar { width: 4px; height: 24px; border-radius: 2px; background: var(--red); box-shadow: 0 0 10px rgba(255,47,60,.55); }
+  .panel-head h1 { font-size: 18px; letter-spacing: 3.4px; font-weight: 700; }
+  .panel-count { color: var(--dim); font-size: 11px; letter-spacing: .5px; }
+  .live-tag { margin-left: auto; color: var(--red); font-size: 10px; letter-spacing: 1.6px; font-weight: 700; display: flex; align-items: center; gap: 5px; }
+  .live-tag::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--red); box-shadow: 0 0 8px var(--red); }
+  .page-note {
+    margin: 0 14px 8px;
+    padding: 6px 9px;
+    border-left: 2px solid var(--border-hi);
+    background: rgba(10,6,7,.5);
+    color: var(--dim);
+    font-size: 10px;
+    line-height: 1.5;
+    flex: 0 0 auto;
+  }
+  .page-note b { color: var(--ember); font-weight: 600; }
+  .panel-body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 4px 14px 14px; }
+
+  .sidebar {
+    flex: 0 0 260px;
+    width: 260px;
+    min-height: 0;
+    overflow: auto;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: linear-gradient(180deg, #151213 0%, #0f0d0e 22%, #060506 100%);
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .sb-card {
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    background: rgba(9,6,7,.65);
+    padding: 9px 10px;
+  }
+  .sb-card h4 {
+    color: var(--red);
+    font-size: 9.5px;
+    letter-spacing: 1.5px;
+    font-weight: 700;
+    margin-bottom: 7px;
+    text-transform: uppercase;
+  }
+  .sb-row { display: flex; justify-content: space-between; gap: 8px; font-size: 10px; color: var(--dim); margin: 4px 0; }
+  .sb-row b { color: var(--text); font-weight: 600; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sb-row .ok { color: var(--ember); }
+  .sb-btn {
+    display: block; width: 100%;
+    margin-top: 7px;
+    padding: 7px 8px;
+    border-radius: 5px;
+    border: 1px solid var(--border-hi);
+    background: rgba(255,47,60,.06);
+    color: var(--dim);
+    font-size: 9.5px;
+    letter-spacing: .8px;
+    text-transform: uppercase;
+    text-align: left;
+    transition: .15s;
+  }
+  .sb-btn:hover { border-color: var(--red); color: var(--text); background: rgba(255,47,60,.14); }
+  .sb-list { list-style: none; display: flex; flex-direction: column; gap: 5px; }
+  .sb-list li { font-size: 9.5px; color: var(--dim); line-height: 1.4; word-break: break-word; }
+  .sb-list .ember { color: var(--ember); }
+  .sb-list .red { color: var(--red); }
+  .sb-list .green { color: var(--green); }
+  .sb-list .arr { color: var(--muted); margin-right: 4px; }
+
+  /* ── bottom console ───────────────────────────────────── */
+  .console {
+    display: flex; align-items: center; gap: 12px;
+    flex: 0 0 auto;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    background: linear-gradient(180deg, rgba(22,13,14,.96), rgba(8,5,6,.98));
+    box-shadow: 0 -8px 28px rgba(0,0,0,.35);
+  }
+  .dpad { display: grid; grid-template-columns: 26px 36px 26px; grid-template-rows: 26px 36px 26px; gap: 3px; flex: 0 0 auto; }
+  .dpad button {
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    color: var(--dim);
+    background: rgba(8,5,6,.75);
+    font-size: 12px;
+    transition: .12s;
+  }
+  .dpad button:hover { border-color: var(--red); color: var(--text); background: #2a0d10; }
+  .dpad .up { grid-column: 2; grid-row: 1; }
+  .dpad .left { grid-column: 1; grid-row: 2; }
+  .dpad .ok { grid-column: 2; grid-row: 2; border-color: var(--deep-red); color: var(--ember); font-size: 9px; font-weight: 700; background: #1d0c0e; }
+  .dpad .right { grid-column: 3; grid-row: 2; }
+  .dpad .down { grid-column: 2; grid-row: 3; }
+  .console-readout { min-width: 122px; flex: 0 0 auto; }
+  .console-readout .lbl { font-size: 8px; letter-spacing: 1.5px; color: var(--dim); text-transform: uppercase; }
+  .console-readout .verb { color: var(--ember); font-size: 12px; font-weight: 700; letter-spacing: .5px; }
+  .console-readout .sub { color: var(--muted); font-size: 9px; }
+  .composer { flex: 1 1 auto; display: flex; gap: 7px; align-items: center; min-width: 0; }
+  .composer input {
+    flex: 1 1 auto; min-width: 0;
+    background: rgba(5,3,4,.85);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 10px 11px;
+    font-size: 11px;
+    color: var(--text);
+    outline: none;
+    transition: border-color .15s, box-shadow .15s;
+  }
+  .composer input::placeholder { color: var(--muted); }
+  .composer input:focus { border-color: var(--red); box-shadow: 0 0 0 2px rgba(255,47,60,.10); }
+  .send-btn {
+    padding: 9px 18px;
+    border: 1px solid var(--border-hi);
+    border-radius: 5px;
+    background: #130a0b;
+    color: var(--dim);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    transition: .15s;
+  }
+  .send-btn:hover { border-color: var(--red); color: var(--text); background: #2a0d10; }
+  .console-meta { flex: 0 0 auto; color: var(--muted); font-size: 8.5px; letter-spacing: .8px; text-align: right; line-height: 1.5; display: none; }
+  @media (min-width: 1500px) { .console-meta { display: block; } }
+
+  /* ── shared page bits ─────────────────────────────────── */
+  .mini-card {
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: rgba(12,8,9,.72);
+    padding: 8px 9px;
+    font-size: 10px;
+    color: var(--dim);
+    line-height: 1.45;
+  }
+  .mini-card h5 { color: var(--red); font-size: 8.5px; letter-spacing: 1.4px; font-weight: 700; margin-bottom: 4px; text-transform: uppercase; }
+  .mini-card .val { color: var(--text); font-size: 11px; font-weight: 600; }
+  .mini-card .hi { color: var(--ember); }
+  .kv { display: flex; justify-content: space-between; gap: 8px; margin: 3px 0; }
+  .kv b { color: var(--text); font-weight: 500; text-align: right; }
+  .pill { display: inline-flex; align-items: center; padding: 1px 6px; border-radius: 20px; border: 1px solid var(--border); font-size: 8.5px; letter-spacing: .8px; text-transform: uppercase; color: var(--dim); white-space: nowrap; }
+  .pill.red { color: var(--ember); border-color: var(--border-hi); background: rgba(255,47,60,.08); }
+  .pill.amber { color: var(--amber); border-color: #553716; background: rgba(255,192,106,.07); }
+  .pill.green { color: var(--green); border-color: #1c4a31; background: rgba(125,255,178,.06); }
+  .pill.blue { color: var(--blue); border-color: #1c3054; background: rgba(136,180,255,.06); }
+  .divider { height: 1px; background: var(--border); margin: 10px 0; opacity: .7; }
+  .section-label { color: var(--red); font-size: 9.5px; letter-spacing: 1.8px; font-weight: 700; text-transform: uppercase; margin: 8px 0 6px; }
+  .muted { color: var(--dim); }
+  .mono-sm { font-size: 10px; }
+  .good { color: var(--green); }
+
+  /* ── VOICE ────────────────────────────────────────────── */
+  .voice-grid {
+    display: grid;
+    grid-template-columns: 245px minmax(0,1fr) 220px;
+    gap: 10px;
+    flex: 1 1 auto;
+    min-height: 490px;
+    overflow: hidden;
+  }
+  .voice-col { display: flex; flex-direction: column; gap: 6px; overflow: auto; padding-right: 2px; }
+  .voice-col .mini-card { padding: 6px 8px; font-size: 9.5px; }
+  .voice-col .mini-card h5 { margin-bottom: 3px; }
+  .voice-stage {
+    position: relative;
+    min-height: 480px;
+    overflow: hidden;
+    border-radius: 8px;
+    border: 1px solid rgba(42,15,19,.4);
+    background:
+      radial-gradient(ellipse 60% 55% at 50% 48%, rgba(255,150,90,.12), transparent 65%),
+      radial-gradient(ellipse at 50% 50%, rgba(255,60,50,.06), transparent 55%),
+      #070405;
+  }
+  .holo-frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: transparent; display: block; }
+  .holo-overlay { position: absolute; inset: 0; pointer-events: none; display: flex; flex-direction: column; justify-content: space-between; padding: 12px; }
+  .holo-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; color: var(--dim); font-size: 8px; letter-spacing: 1px; text-transform: uppercase; }
+  .holo-variant { display: flex; align-items: center; gap: 5px; pointer-events: auto; }
+  .holo-variant button { width: 18px; height: 18px; border: 1px solid var(--border); border-radius: 3px; color: var(--dim); background: rgba(5,3,4,.65); font-size: 10px; line-height: 1; }
+  .holo-variant button:hover { border-color: var(--red); color: var(--text); }
+  .holo-variant span { min-width: 62px; text-align: center; font-size: 8px; letter-spacing: 1.2px; color: var(--dim); }
+  .holo-bottom { text-align: center; padding-bottom: 4px; }
+  .holo-status { color: var(--text); font-size: 14px; font-weight: 700; letter-spacing: 2.5px; }
+  .holo-sub { color: var(--dim); font-size: 9px; margin-top: 4px; letter-spacing: 1.2px; text-transform: uppercase; }
+  .holo-live { color: var(--red); }
+  .voice-mini-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 3px; }
+  .voice-stat { border: 1px solid var(--border); border-radius: 5px; padding: 5px 6px; background: rgba(8,5,6,.6); }
+  .voice-stat .n { color: var(--ember); font-size: 14px; font-weight: 700; line-height: 1.1; }
+  .voice-stat .t { color: var(--dim); font-size: 6.5px; letter-spacing: .6px; margin-top: 2px; text-transform: uppercase; }
+  .bar-row { display: grid; grid-template-columns: 32px 1fr 40px; align-items: center; gap: 5px; margin: 3px 0; font-size: 8px; color: var(--dim); }
+  .bar { height: 3px; border-radius: 2px; background: #241013; overflow: hidden; }
+  .bar > i { display: block; height: 100%; border-radius: 2px; background: linear-gradient(90deg, var(--deep-red), var(--ember)); }
+  .bar-row b { color: var(--text); font-weight: 500; text-align: right; }
+  .agent-line { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; padding: 3px 0; border-bottom: 1px solid rgba(42,15,19,.55); font-size: 9px; }
+  .agent-line:last-child { border-bottom: 0; }
+  .agent-line b { color: var(--text); letter-spacing: .4px; }
+  .agent-line span { color: var(--muted); font-size: 8px; }
+  .tag-dot { display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: var(--red); margin-right: 5px; vertical-align: 1px; }
+  .tag-dot.off { background: var(--muted); }
+
+  /* ── CHAT ─────────────────────────────────────────────── */
+  .chat-wrap { display: flex; flex-direction: column; height: 100%; min-height: 430px; }
+  .token-bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 7px 10px; border: 1px solid var(--border); border-radius: 6px; background: rgba(8,5,6,.65); font-size: 9.5px; color: var(--dim); flex: 0 0 auto; }
+  .token-bar b { color: var(--text); font-weight: 500; }
+  .chat-stream { flex: 1 1 auto; overflow: auto; padding: 10px 2px 4px; display: flex; flex-direction: column; gap: 9px; }
+  .msg { border: 1px solid var(--border); border-radius: 7px; padding: 8px 10px; background: rgba(10,6,7,.55); }
+  .msg.user { border-color: var(--border-hi); background: rgba(255,47,60,.055); }
+  .msg-meta { display: flex; justify-content: space-between; gap: 10px; color: var(--dim); font-size: 8.5px; letter-spacing: 1px; text-transform: uppercase; margin-bottom: 4px; }
+  .msg-meta .who { color: var(--ember); font-weight: 700; }
+  .msg.user .msg-meta .who { color: #ff8a93; }
+  .msg-text { white-space: pre-wrap; font-size: 11.5px; line-height: 1.55; color: var(--text); }
+  .msg-text code { color: var(--ember); background: rgba(255,122,69,.08); padding: 1px 4px; border-radius: 3px; font-size: 10.5px; }
+  .tool-line { color: var(--dim); font-size: 9.5px; margin-top: 6px; padding-left: 8px; border-left: 2px solid var(--border-hi); }
+  .tool-line b { color: var(--ember); font-weight: 500; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 7px; flex: 0 0 auto; }
+  .chip { border: 1px solid var(--border); border-radius: 20px; padding: 4px 10px; font-size: 9px; color: var(--dim); background: rgba(10,6,7,.6); transition: .14s; }
+  .chip:hover { color: var(--text); border-color: var(--border-hi); }
+
+  /* ── SYSTEM ───────────────────────────────────────────── */
+  .gpu-grid { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 8px; }
+  .gpu-card { border: 1px solid var(--border); border-radius: 8px; padding: 10px; background: rgba(10,6,7,.55); }
+  .gpu-top { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; margin-bottom: 7px; }
+  .gpu-name { font-weight: 700; font-size: 11px; letter-spacing: .5px; }
+  .gpu-util { color: var(--ember); font-size: 15px; font-weight: 700; }
+  .gpu-bar { height: 5px; background: #241013; border-radius: 3px; overflow: hidden; margin: 6px 0; }
+  .gpu-bar > i { display: block; height: 100%; background: linear-gradient(90deg, var(--deep-red), var(--ember)); border-radius: 3px; transition: width .5s ease; }
+  .gpu-meta { display: flex; justify-content: space-between; gap: 6px; color: var(--dim); font-size: 8.5px; }
+  .log-panel { border: 1px solid var(--border); border-radius: 7px; background: rgba(7,4,5,.7); padding: 8px; margin: 8px 0; font-size: 9px; line-height: 1.65; color: var(--dim); overflow: auto; }
+  .log-panel .t { color: var(--muted); margin-right: 6px; }
+  .log-panel .em { color: var(--ember); }
+  .log-panel .gr { color: var(--green); }
+  .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+  .svc-list { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; font-size: 9px; color: var(--dim); }
+  .svc { display: flex; justify-content: space-between; gap: 6px; border-bottom: 1px solid rgba(42,15,19,.35); padding: 2px 0; }
+  .svc .on { color: var(--green); }
+  .svc .off { color: var(--muted); }
+
+  /* ── AGENTS ───────────────────────────────────────────── */
+  .agent-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+  .agent-card {
+    display: flex; gap: 10px;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 10px;
+    background: rgba(10,6,7,.6);
+    transition: .15s;
+    cursor: pointer;
+    min-height: 104px;
+  }
+  .agent-card:hover { border-color: var(--border-hi); background: rgba(25,12,14,.72); }
+  .agent-card.active { border-color: var(--red); box-shadow: 0 0 0 1px rgba(255,47,60,.15), inset 0 0 26px rgba(255,47,60,.06); }
+  .agent-glyph {
+    width: 44px; height: 44px; border-radius: 6px;
+    border: 1px solid var(--border-hi);
+    background: radial-gradient(circle at 40% 30%, #3b1518, #150a0b);
+    display: grid; place-items: center;
+    color: var(--ember); font-size: 15px; font-weight: 700;
+    flex: 0 0 auto;
+  }
+  .agent-info { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+  .agent-name { display: flex; align-items: baseline; gap: 7px; flex-wrap: wrap; }
+  .agent-name b { font-size: 12.5px; letter-spacing: .8px; }
+  .agent-role { color: var(--red); font-size: 8.5px; letter-spacing: 1px; text-transform: uppercase; }
+  .agent-desc { color: var(--dim); font-size: 9.5px; line-height: 1.45; }
+  .agent-model { color: var(--muted); font-size: 8.5px; margin-top: auto; }
+  .agent-model b { color: var(--ember); font-weight: 500; }
+
+  /* ── CLOUD BOTS ───────────────────────────────────────── */
+  .bots-wrap { display: grid; grid-template-columns: 240px minmax(0,1fr); gap: 12px; }
+  .bot-list { display: flex; flex-direction: column; gap: 6px; }
+  .bot-row { display: flex; gap: 8px; align-items: center; border: 1px solid var(--border); border-radius: 6px; padding: 7px 8px; background: rgba(10,6,7,.55); cursor: pointer; transition: .14s; }
+  .bot-row:hover { border-color: var(--border-hi); }
+  .bot-row.active { border-color: var(--red); background: rgba(255,47,60,.06); }
+  .bot-ico { width: 27px; height: 27px; border-radius: 50%; border: 1px solid var(--border-hi); display: grid; place-items: center; color: var(--ember); font-size: 9px; font-weight: 700; flex: 0 0 auto; }
+  .bot-meta { min-width: 0; }
+  .bot-meta b { display: block; font-size: 10.5px; }
+  .bot-meta span { color: var(--dim); font-size: 8.5px; }
+  .bot-handoff { border: 1px solid var(--border); border-radius: 8px; padding: 12px; background: rgba(10,6,7,.55); display: grid; grid-template-columns: 190px minmax(0,1fr); gap: 14px; align-items: start; }
+  .qr-box { background: #f5eee9; border-radius: 8px; padding: 10px; display: grid; place-items: center; }
+  #qrCanvas { width: 170px; height: 170px; display: block; }
+  .qr-cap { color: var(--dim); font-size: 8.5px; text-align: center; margin-top: 6px; line-height: 1.4; }
+  .handoff-title { color: var(--red); font-size: 10px; letter-spacing: 1.4px; font-weight: 700; margin-bottom: 6px; }
+  .handoff-url { color: var(--ember); font-size: 10px; word-break: break-all; margin-bottom: 10px; }
+  .handoff-copy { color: var(--dim); font-size: 10px; line-height: 1.55; margin: 8px 0; }
+  .proto { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin: 9px 0; font-size: 8.5px; color: var(--dim); }
+  .proto span { border: 1px solid var(--border); border-radius: 4px; padding: 4px 6px; background: rgba(5,3,4,.55); }
+  .proto i { color: var(--muted); font-style: normal; }
+  .bot-detail { margin-top: 10px; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; background: rgba(10,6,7,.55); display: grid; grid-template-columns: 1fr 1fr; gap: 4px 18px; font-size: 10px; }
+
+  /* ── MEMORY ───────────────────────────────────────────── */
+  .memory-wrap { display: flex; flex-direction: column; gap: 10px; flex: 1 1 auto; min-height: 0; }
+  .memory-map { border: 1px solid var(--border); border-radius: 8px; background: #070304; overflow: hidden; flex: 1 1 auto; min-height: 0; position: relative; }
+  .memory-frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; background: #070304; }
+  .memory-hint { position: absolute; left: 12px; bottom: 10px; z-index: 2; color: var(--muted); font-size: 8px; letter-spacing: 1px; background: rgba(7,3,4,.65); border: 1px solid var(--border); border-radius: 4px; padding: 3px 6px; pointer-events: none; }
+  .mem-chips { display: flex; flex-wrap: wrap; gap: 5px; flex: 0 0 auto; }
+  .mem-chips .chip.active { color: var(--text); border-color: var(--red); background: rgba(255,47,60,.12); }
+  .memory-detail { display: grid; grid-template-columns: 1.2fr 1fr; gap: 10px; flex: 0 0 auto; min-height: 0; }
+  .mem-box { border: 1px solid var(--border); border-radius: 7px; padding: 9px 11px; background: rgba(10,6,7,.6); min-height: 86px; }
+  .mem-box h4 { color: var(--red); letter-spacing: 1.5px; font-size: 9.5px; margin-bottom: 6px; }
+  .mem-fact { color: var(--dim); font-size: 10px; padding: 3px 0; border-bottom: 1px solid rgba(42,15,19,.35); }
+  .mem-fact:last-child { border-bottom: 0; }
+  .mem-fact b { color: var(--ember); font-weight: 500; }
+
+  /* ── AUTOMATIONS ──────────────────────────────────────── */
+  .auto-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-bottom: 8px; }
+  .auto-head b { color: var(--ember); font-size: 10px; letter-spacing: 1px; }
+  .auto-grid { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 8px; margin-bottom: 10px; }
+  .auto-card { border: 1px solid var(--border); border-radius: 7px; padding: 9px 10px; background: rgba(10,6,7,.6); display: flex; flex-direction: column; gap: 4px; transition: .15s; }
+  .auto-card.on { border-color: var(--border-hi); background: rgba(30,13,14,.55); }
+  .auto-card.paused { opacity: .62; }
+  .auto-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+  .auto-name { font-size: 10.5px; font-weight: 600; color: var(--text); }
+  .auto-card.on .auto-name { color: var(--ember); }
+  .auto-kind { color: var(--muted); font-size: 8px; letter-spacing: 1px; text-transform: uppercase; }
+  .auto-desc { color: var(--dim); font-size: 9px; line-height: 1.4; }
+  .auto-meta { color: var(--muted); font-size: 8px; margin-top: 2px; }
+  .toggle { position: relative; width: 30px; height: 16px; border-radius: 10px; border: 1px solid var(--border); background: #120a0b; flex: 0 0 auto; transition: .15s; }
+  .toggle::after { content: ""; position: absolute; width: 10px; height: 10px; border-radius: 50%; top: 2px; left: 2px; background: var(--muted); transition: .15s; }
+  .toggle.on { border-color: var(--deep-red); background: rgba(255,47,60,.18); }
+  .toggle.on::after { left: 16px; background: var(--red); box-shadow: 0 0 7px rgba(255,47,60,.6); }
+  .paused-group { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px; }
+  .pause-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 4px; border-bottom: 1px solid rgba(42,15,19,.4); font-size: 9.5px; color: var(--dim); }
+  .pause-row b { color: var(--text); font-weight: 500; display: block; font-size: 10px; }
+  .pause-row small { color: var(--muted); font-size: 8px; }
+
+  /* ── CALENDAR ─────────────────────────────────────────── */
+  .cal-wrap { display: flex; flex-direction: column; gap: 8px; }
+  .cal-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  .cal-title { font-size: 13px; letter-spacing: 2px; font-weight: 700; }
+  .cal-nav { display: flex; gap: 6px; }
+  .cal-nav button { border: 1px solid var(--border); border-radius: 4px; padding: 4px 9px; color: var(--dim); font-size: 10px; }
+  .cal-nav button:hover { border-color: var(--red); color: var(--text); }
+  .cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0,1fr)); gap: 3px; }
+  .cal-dow { color: var(--dim); font-size: 8px; text-align: center; padding: 3px 0; letter-spacing: 1px; }
+  .cal-day { min-height: 68px; border: 1px solid rgba(42,15,19,.55); border-radius: 4px; padding: 4px 5px; background: rgba(8,5,6,.38); font-size: 9px; color: var(--dim); overflow: hidden; }
+  .cal-day.other { opacity: .28; }
+  .cal-day.today { border-color: var(--red); box-shadow: inset 0 0 14px rgba(255,47,60,.10); }
+  .cal-num { color: var(--text); font-weight: 600; font-size: 10px; margin-bottom: 3px; }
+  .cal-ev { display: block; width: 100%; text-align: left; color: var(--ember); font-size: 8px; line-height: 1.3; border-left: 2px solid var(--red); padding: 1px 0 1px 4px; margin: 2px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cal-ev:hover { color: #fff; background: rgba(255,47,60,.1); }
+  .cal-detail { border: 1px solid var(--border); border-radius: 7px; padding: 9px 11px; background: rgba(10,6,7,.6); min-height: 58px; }
+  .cal-detail b { color: var(--ember); font-size: 11px; }
+  .cal-detail div { color: var(--dim); font-size: 9.5px; margin-top: 3px; }
+
+  /* ── PROJECTS ─────────────────────────────────────────── */
+  .proj-wrap { display: grid; grid-template-columns: 225px minmax(0,1fr); gap: 12px; min-height: 420px; }
+  .proj-list { display: flex; flex-direction: column; gap: 7px; }
+  .proj-item { border: 1px solid var(--border); border-radius: 6px; padding: 8px 9px; background: rgba(10,6,7,.55); cursor: pointer; transition: .14s; }
+  .proj-item:hover { border-color: var(--border-hi); }
+  .proj-item.active { border-color: var(--red); background: rgba(255,47,60,.07); }
+  .proj-item b { display: block; font-size: 10.5px; color: var(--text); }
+  .proj-item .pmeta { display: flex; justify-content: space-between; gap: 6px; color: var(--dim); font-size: 8px; margin-top: 4px; }
+  .proj-detail h3 { color: var(--ember); font-size: 13px; letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 3px; }
+  .proj-detail .pdesc { color: var(--dim); font-size: 9.5px; margin-bottom: 10px; line-height: 1.5; }
+  .task-row { display: flex; align-items: center; gap: 9px; border: 1px solid var(--border); border-radius: 5px; padding: 8px 9px; margin-bottom: 6px; background: rgba(10,6,7,.5); transition: .15s; }
+  .task-row.done { opacity: .5; }
+  .task-row .box { width: 12px; height: 12px; border-radius: 3px; border: 1px solid var(--deep-red); background: var(--red); flex: 0 0 auto; cursor: pointer; box-shadow: 0 0 8px rgba(255,47,60,.35); }
+  .task-row.done .box { background: transparent; box-shadow: none; border-color: var(--muted); }
+  .task-row .ttl { flex: 1; font-size: 10.5px; }
+  .task-row.done .ttl { text-decoration: line-through; color: var(--dim); }
+
+  /* ── GOAL ─────────────────────────────────────────────── */
+  .goal-top { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
+  .goal-stat { border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; background: rgba(10,6,7,.55); text-align: center; }
+  .goal-stat .k { color: var(--dim); font-size: 8px; letter-spacing: 1.5px; text-transform: uppercase; }
+  .goal-stat .v { color: var(--ember); font-size: 14px; font-weight: 700; margin-top: 4px; }
+  .goal-stat .v.off { color: var(--red); }
+  .goal-box { border: 1px solid var(--border); border-radius: 8px; background: rgba(7,4,5,.6); padding: 10px 12px; margin-bottom: 10px; }
+  .goal-box h4 { color: var(--red); font-size: 9.5px; letter-spacing: 1.5px; margin-bottom: 7px; }
+  .goal-box textarea { width: 100%; min-height: 86px; background: transparent; border: 0; outline: none; resize: vertical; color: var(--text); font-size: 12px; line-height: 1.55; }
+  .goal-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+  .btn { border: 1px solid var(--border-hi); border-radius: 5px; padding: 7px 12px; font-size: 9.5px; letter-spacing: .9px; text-transform: uppercase; color: var(--dim); background: rgba(10,6,7,.5); transition: .15s; }
+  .btn:hover { border-color: var(--red); color: var(--text); background: #2a0d10; }
+  .btn.primary { border-color: var(--deep-red); color: var(--ember); background: rgba(255,47,60,.12); }
+  .btn.primary:hover { border-color: var(--red); color: #fff; }
+  .goal-note { color: var(--muted); font-size: 9px; line-height: 1.5; }
+
+  /* ── OPENCODE ─────────────────────────────────────────── */
+  .oc-wrap { display: flex; flex-direction: column; height: 100%; min-height: 430px; }
+  .oc-meta { display: flex; flex-wrap: wrap; gap: 12px; padding: 7px 10px; border: 1px solid var(--border); border-radius: 6px; background: rgba(8,5,6,.65); font-size: 9px; color: var(--dim); margin-bottom: 8px; }
+  .oc-meta b { color: var(--text); font-weight: 500; }
+  .oc-stream { flex: 1 1 auto; overflow: auto; display: flex; flex-direction: column; gap: 8px; padding: 2px 0; }
+  .oc-msg { border: 1px solid var(--border); border-radius: 7px; padding: 8px 10px; background: rgba(10,6,7,.55); }
+  .oc-msg.user { border-color: var(--border-hi); background: rgba(255,47,60,.05); }
+  .oc-msg .meta { color: var(--dim); font-size: 8.5px; display: flex; justify-content: space-between; margin-bottom: 4px; }
+  .oc-msg .meta b { color: var(--ember); }
+  .oc-text { white-space: pre-wrap; font-size: 11px; line-height: 1.55; }
+  .oc-code { color: var(--dim); background: rgba(5,3,4,.6); border: 1px solid var(--border); border-radius: 4px; padding: 6px 8px; font-size: 9.5px; margin-top: 6px; white-space: pre-wrap; }
+
+  /* ── CONSOLE interactions / modal / tour ─────────────── */
+  .modal-backdrop {
+    position: fixed; inset: 0; z-index: 100;
+    background: rgba(3,2,2,.78);
+    backdrop-filter: blur(6px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 22px;
+    overflow: auto;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal {
+    width: min(900px, 100%);
+    max-height: 92vh;
+    overflow: auto;
+    border: 1px solid var(--border-hi);
+    border-radius: 14px;
+    background:
+      linear-gradient(180deg, rgba(255,140,100,.12), rgba(20,12,13,.97) 16%, #090607 100%);
+    box-shadow: 0 30px 100px rgba(0,0,0,.7), 0 0 80px rgba(255,47,60,.08);
+    padding: 20px 22px;
+  }
+  .modal-head { display: flex; justify-content: space-between; gap: 14px; align-items: flex-start; margin-bottom: 12px; }
+  .modal-kicker { color: var(--red); font-size: 9px; letter-spacing: 2px; font-weight: 700; text-transform: uppercase; }
+  .modal h2 { font-size: 22px; letter-spacing: 1.5px; margin: 4px 0 6px; line-height: 1.2; }
+  .modal-lead { color: var(--dim); font-size: 12px; line-height: 1.55; max-width: 680px; }
+  .modal-close { border: 1px solid var(--border); border-radius: 5px; width: 30px; height: 30px; color: var(--dim); font-size: 16px; flex: 0 0 auto; }
+  .modal-close:hover { border-color: var(--red); color: var(--text); }
+  .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 15px 0 12px; }
+  .compare-box { border: 1px solid var(--border); border-radius: 9px; padding: 12px 13px; background: rgba(8,5,6,.6); }
+  .compare-box.win { border-color: var(--border-hi); background: rgba(255,47,60,.055); }
+  .compare-box h3 { font-size: 11px; letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 8px; color: var(--dim); }
+  .compare-box.win h3 { color: var(--ember); }
+  .compare-box ul { list-style: none; display: flex; flex-direction: column; gap: 6px; }
+  .compare-box li { font-size: 10.5px; line-height: 1.5; color: var(--dim); padding-left: 15px; position: relative; }
+  .compare-box li::before { content: "·"; position: absolute; left: 3px; color: var(--muted); }
+  .compare-box.win li { color: var(--text); }
+  .compare-box.win li::before { content: "▸"; color: var(--red); }
+  .manifesto-line {
+    border-left: 3px solid var(--red);
+    padding: 8px 12px;
+    background: rgba(255,47,60,.06);
+    border-radius: 0 6px 6px 0;
+    font-size: 12px;
+    line-height: 1.55;
+    color: var(--text);
+    margin: 12px 0;
+  }
+  .modal-foot { display: flex; justify-content: space-between; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
+  .tiny-note { color: var(--muted); font-size: 9px; line-height: 1.5; }
+
+  .tour-overlay { position: fixed; inset: 0; z-index: 90; display: none; pointer-events: none; }
+  .tour-overlay.open { display: block; }
+  .tour-hole {
+    position: fixed;
+    border-radius: 10px;
+    border: 1px solid var(--red);
+    box-shadow: 0 0 0 9999px rgba(2,1,1,.72), 0 0 30px rgba(255,47,60,.28);
+    transition: all .28s cubic-bezier(.2,.8,.2,1);
+    pointer-events: none;
+  }
+  .tour-card {
+    position: fixed;
+    width: min(370px, calc(100vw - 28px));
+    pointer-events: auto;
+    border: 1px solid var(--border-hi);
+    border-radius: 10px;
+    background: #100b0c;
+    box-shadow: 0 18px 55px rgba(0,0,0,.65), 0 0 30px rgba(255,47,60,.10);
+    padding: 13px 14px;
+    transition: all .28s cubic-bezier(.2,.8,.2,1);
+  }
+  .tour-step { color: var(--red); font-size: 8.5px; letter-spacing: 1.8px; font-weight: 700; text-transform: uppercase; margin-bottom: 5px; }
+  .tour-text { font-size: 11px; line-height: 1.55; color: var(--text); }
+  .tour-btns { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 11px; }
+  .tour-count { color: var(--muted); font-size: 8.5px; letter-spacing: 1px; }
+  .toast {
+    position: fixed; right: 18px; bottom: 102px; z-index: 120;
+    background: #150b0d;
+    border: 1px solid var(--border-hi);
+    border-radius: 8px;
+    padding: 10px 13px;
+    color: var(--text);
+    font-size: 10px;
+    box-shadow: 0 12px 36px rgba(0,0,0,.55);
+    opacity: 0; transform: translateY(8px);
+    transition: .22s;
+    pointer-events: none;
+    max-width: 360px;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+  .toast b { color: var(--ember); }
+
+  @media (min-width: 901px) {
+    html, body { overflow: hidden; }
+    .os { height: 100vh; min-height: 0; overflow: hidden; }
+    .workspace { min-height: 0; overflow: hidden; }
+    .panel, .sidebar { min-height: 0; }
+  }
+  @media (min-width: 901px) and (max-height: 960px) {
+    .voice-grid { min-height: 420px; }
+    .voice-stage { min-height: 420px; }
+    .voice-col { gap: 4px; }
+    .voice-col .mini-card { padding: 4px 7px; font-size: 8.5px; line-height: 1.35; }
+    .voice-col .mini-card h5 { margin-bottom: 2px; font-size: 7.5px; }
+    .voice-stat { padding: 3px 5px; }
+    .voice-stat .n { font-size: 12px; }
+    .bar-row { margin: 2px 0; }
+    .agent-line { padding: 2px 0; }
+  }
+  @media (max-width: 1180px) {
+    .sidebar { width: 220px; flex-basis: 220px; }
+    .voice-grid { grid-template-columns: 200px minmax(0,1fr) 185px; }
+    .agent-grid { grid-template-columns: 1fr; }
+    .auto-grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  }
+  @media (max-width: 900px) {
+    .os { padding: 8px; min-height: 100vh; }
+    .topbar { gap: 8px; min-height: 0; }
+    .brand-title { font-size: 20px; }
+    .top-stats { order: 3; }
+    .status-pill { order: 4; }
+    .top-spacer { display: none; }
+    .clock { margin-left: auto; }
+    .workspace { flex-direction: column; }
+    .panel { min-height: 560px; }
+    .sidebar { width: 100%; flex: 0 0 auto; max-height: 260px; }
+    .voice-grid { grid-template-columns: 1fr; }
+    .voice-stage { min-height: 360px; order: 1; }
+    .voice-col.left { order: 2; }
+    .voice-col.right { order: 3; }
+    .console { flex-wrap: wrap; }
+    .console-readout { display: none; }
+    .composer { flex-basis: 100%; }
+    .gpu-grid, .goal-top, .auto-grid, .two-col, .compare { grid-template-columns: 1fr; }
+    .bots-wrap, .bot-handoff, .proj-wrap, .memory-detail { grid-template-columns: 1fr; }
+    .paused-group { grid-template-columns: 1fr; }
+    .cal-day { min-height: 52px; }
+  }
+</style>
+</head>
+<body>
+<div class="os" id="os">
+  <header class="topbar" id="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+          <polygon points="32,4 57,18 57,46 32,60 7,46 7,18" fill="#140a0c" stroke="#ff7a45" stroke-width="3.2" stroke-linejoin="round"/>
+          <path d="M19 21 L24 44 L32 29 L40 44 L45 21" fill="none" stroke="#ff7a45" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </div>
+      <div class="brand-copy">
+        <div class="brand-rule"></div>
+        <div>
+          <div class="brand-title">WARDEN OS</div>
+          <div class="brand-sub">Agent Control Plane</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="top-stats" aria-label="Live system stats">
+      <div class="stat"><b>CPU</b> <span id="statCpu">14%</span></div>
+      <div class="stat-divider"></div>
+      <div class="stat"><b>MEM</b> <span id="statMem">62%</span></div>
+      <div class="stat-divider"></div>
+      <div class="stat"><b>BOTS</b> <span id="statBots">5</span></div>
+    </div>
+
+    <div class="status-pill" aria-label="Warden status">
+      <span class="status-dot live"></span>
+      <div class="status-copy">
+        <span class="status-main" id="statusMain">idle</span>
+        <span class="status-sub" id="statusSub">waiting for something to do</span>
+      </div>
+      <svg class="spark" viewBox="0 0 76 20" aria-hidden="true">
+        <polyline points="0,13 8,12 14,14 20,9 27,11 34,17 41,13 48,10 55,6 62,9 69,11 76,8" fill="none" stroke="#ff7a45" stroke-width="1.2" opacity=".8"/>
+      </svg>
+    </div>
+
+    <div class="top-spacer"></div>
+
+    <div class="top-actions">
+      <button class="pill-btn" id="tourBtn" type="button">⌘ Guided tour</button>
+      <button class="pill-btn red" id="whyBtn" type="button">◈ Why not a dashboard</button>
+    </div>
+
+    <div class="clock">
+      <div class="clock-time" id="clockTime">--:--:--</div>
+      <div class="clock-date" id="clockDate">--- -- ---</div>
+    </div>
+  </header>
+
+  <nav class="tabs" id="tabs" aria-label="Warden OS pages"></nav>
+
+  <main class="workspace" id="workspace">
+    <section class="panel" id="panel" aria-live="polite"></section>
+    <aside class="sidebar" id="sidebar" aria-label="Page context"></aside>
+  </main>
+
+  <footer class="console" id="console" aria-label="Warden OS console">
+    <div class="dpad" aria-label="Page navigation">
+      <button class="up" type="button" data-dpad="prev" title="Previous page">▲</button>
+      <button class="left" type="button" data-dpad="prev" title="Previous page">◀</button>
+      <button class="ok" type="button" data-dpad="ok" title="Primary action">OK</button>
+      <button class="right" type="button" data-dpad="next" title="Next page">▶</button>
+      <button class="down" type="button" data-dpad="next" title="Next page">▼</button>
+    </div>
+    <div class="console-readout">
+      <div class="lbl" id="consoleLbl">Console</div>
+      <div class="verb" id="consoleVerb">SELECT</div>
+      <div class="sub" id="consoleSub">OK · open</div>
+    </div>
+    <form class="composer" id="composer" autocomplete="off">
+      <input id="composerInput" type="text" placeholder="message Warden…" aria-label="Message Warden">
+      <button class="send-btn" type="submit">SEND</button>
+    </form>
+    <div class="console-meta">DEMO · NO BACKEND<br>LOCAL-FIRST · CLOUD-FRIENDLY</div>
+  </footer>
+</div>
+
+<!-- Why not a dashboard modal -->
+<div class="modal-backdrop" id="whyModal" role="dialog" aria-modal="true" aria-labelledby="whyTitle">
+  <div class="modal">
+    <div class="modal-head">
+      <div>
+        <div class="modal-kicker">The thesis</div>
+        <h2 id="whyTitle">Most “agent OS” launches are dashboards.</h2>
+        <div class="modal-lead">A management dashboard shows you what a model did. An operating system is the place where the agent actually works. Warden OS is the desktop, the agent runtime, and the control surface in one system — not a status page bolted onto a chat box.</div>
+      </div>
+      <button class="modal-close" id="whyClose" type="button" aria-label="Close">×</button>
+    </div>
+
+    <div class="compare">
+      <div class="compare-box">
+        <h3>Management dashboard</h3>
+        <ul>
+          <li>A grid of status cards, logs, and toggles sitting on top of apps you still have to drive yourself.</li>
+          <li>A chat sidebar that narrates what an agent “would” do — then you go open the browser, terminal, or inbox.</li>
+          <li>A queue viewer with a nicer font. The model is a guest in someone else’s UI.</li>
+          <li>Another tab you close and forget about.</li>
+        </ul>
+      </div>
+      <div class="compare-box win">
+        <h3>Warden OS · agent OS</h3>
+        <ul>
+          <li><strong>The desktop is the agent’s body.</strong> KDE Plasma wallpaper + widgets render live state and drive the system through <code>/api/desktop/*</code>.</li>
+          <li><strong>It operates the machine:</strong> real browser, shell, files, email, calendar, memory, model endpoints, cloud bots, and scheduled work.</li>
+          <li><strong>The pages are telemetry and controls for work in flight</strong> — Voice hologram, Chat, System GPUs, Agents, Memory map, Automations, Projects, Goal, OpenCode.</li>
+          <li><strong>Local-first:</strong> local models by default — the local <strong>Strata</strong> engine for the seat and Vulkan, Ollama for the toolcall and embedding models; cloud models are welcome per role whenever you want them.</li>
+          <li><strong>It closes the loop:</strong> the task loop picks open work, runs it, tests it, marks it done, and retries failures after the queue.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="manifesto-line">Other “agent OSes” are a management dashboard for a model. Warden OS is the OS the agent lives in. The dashboard is a side effect — the system is the product.</div>
+
+    <div class="modal-foot">
+      <div class="tiny-note">You’re looking at an interactive web demo of Warden OS. The real thing runs on KDE Plasma on your own hardware — and the panels here mirror its live pages. No data leaves this page; every bit of content is demo data.</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn" id="whyTourBtn" type="button">Take the tour</button>
+        <button class="btn primary" id="whyBackBtn" type="button">Back to the desktop</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Guided tour -->
+<div class="tour-overlay" id="tourOverlay">
+  <div class="tour-hole" id="tourHole"></div>
+  <div class="tour-card" id="tourCard">
+    <div class="tour-step" id="tourStep">01 / 05</div>
+    <div class="tour-text" id="tourText"></div>
+    <div class="tour-btns">
+      <button class="btn" id="tourSkip" type="button">Skip</button>
+      <div style="display:flex;gap:7px;align-items:center">
+        <span class="tour-count" id="tourCount">1 / 5</span>
+        <button class="btn" id="tourPrev" type="button">Back</button>
+        <button class="btn primary" id="tourNext" type="button">Next</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ─────────────────────────────────────────────────────────────
+     State & helpers
+     ───────────────────────────────────────────────────────────── */
+  const PAGES = [
+    { id: 'voice', label: 'VOICE', n: 1, verb: 'TOGGLE', sub: 'OK · listen' },
+    { id: 'chat', label: 'CHAT', n: 2, verb: 'REPLY', sub: 'OK · reply' },
+    { id: 'system', label: 'SYSTEM', n: 3, verb: 'RESTART', sub: 'OK · restart' },
+    { id: 'agents', label: 'AGENTS', n: 4, verb: 'MODEL', sub: 'OK · model' },
+    { id: 'bots', label: 'CLOUD BOTS', n: 5, verb: 'KEY', sub: 'OK · key' },
+    { id: 'memory', label: 'MEMORY', n: 6, verb: 'OPEN', sub: 'OK · open' },
+    { id: 'automations', label: 'AUTOMATIONS', n: 7, verb: 'TOGGLE', sub: 'OK · toggle' },
+    { id: 'calendar', label: 'CALENDAR', n: 8, verb: 'POSTPONE', sub: 'OK · postpone' },
+    { id: 'projects', label: 'PROJECTS', n: 9, verb: 'OPEN', sub: 'OK · open' },
+    { id: 'goal', label: 'GOAL', n: 10, verb: 'TOGGLE', sub: 'OK · toggle' },
+    { id: 'opencode', label: 'OPENCODE', n: 11, verb: 'APPLY', sub: 'OK · apply' },
+  ];
+
+  const STATE = {
+    page: 'voice',
+    holoState: 'IDLE',
+    holoMode: 0,
+    holoVariant: 0,
+    agentSelected: 'atlas',
+    agentModels: {},
+    botSelected: 'bc-ai',
+    memoryNode: 'projects',
+    calSelected: null,
+    projectSelected: 'warden-os',
+    projectTasks: {},
+    automations: {},
+    goal: {
+      enabled: false,
+      interval: 'every 5 min',
+      last: '2h ago',
+      text: 'Complete each open work task with a passing eval and submission, then report the queue as clear.'
+    },
+    chatExtra: [],
+    pageTimers: [],
+    holoRaf: null,
+    memoryStage: 0
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  let toastTimer = null;
+  function toast(html) {
+    const t = $('toast');
+    t.innerHTML = html;
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove('show'), 3800);
+  }
+  function clearTimers() {
+    STATE.pageTimers.forEach((t) => { clearInterval(t); clearTimeout(t); });
+    STATE.pageTimers = [];
+    if (STATE.holoRaf) { cancelAnimationFrame(STATE.holoRaf); STATE.holoRaf = null; }
+  }
+  function later(fn, ms) { const id = setTimeout(fn, ms); STATE.pageTimers.push(id); return id; }
+  function every(fn, ms) { const id = setInterval(fn, ms); STATE.pageTimers.push(id); return id; }
+
+  /* ─────────────────────────────────────────────────────────────
+     Topbar clock / stats / tabs
+     ───────────────────────────────────────────────────────────── */
+  function updateClock() {
+    const d = new Date();
+    $('clockTime').textContent = d.toLocaleTimeString([], { hour12: false });
+    $('clockDate').textContent = d.toLocaleDateString('en-US', { weekday: 'short', day: '2-digit', month: 'short' }).toUpperCase();
+  }
+  setInterval(updateClock, 1000);
+  updateClock();
+
+  function jitterStats() {
+    const cpu = 11 + Math.round(Math.random() * 14);
+    const mem = 61 + Math.round(Math.random() * 3);
+    $('statCpu').textContent = cpu + '%';
+    $('statMem').textContent = mem + '%';
+  }
+  setInterval(jitterStats, 4200);
+
+  function renderTabs() {
+    $('tabs').innerHTML = PAGES.map(p =>
+      `<button class="tab${p.id === STATE.page ? ' active' : ''}" data-page="${p.id}" type="button">${esc(p.label)}</button>`
+    ).join('');
+  }
+
+  /* ─────────────────────────────────────────────────────────────
+     Sidebar helpers
+     ───────────────────────────────────────────────────────────── */
+  function sidebarBase(sections) {
+    return sections.map(s => `
+      <div class="sb-card">
+        <h4>${esc(s.title)}</h4>
+        ${s.rows ? s.rows.map(r => `<div class="sb-row"><span>${esc(r.k)}</span><b>${r.html || esc(r.v)}</b></div>`).join('') : ''}
+        ${s.list ? `<ul class="sb-list">${s.list.map(li => `<li>${li}</li>`).join('')}</ul>` : ''}
+        ${s.note ? `<div class="tiny-note" style="margin-top:6px">${s.note}</div>` : ''}
+        ${s.button ? `<button class="sb-btn" type="button" data-side-action="${esc(s.button.action)}">${esc(s.button.label)}</button>` : ''}
+      </div>`).join('');
+  }
+
+  /* ─────────────────────────────────────────────────────────────
+     PAGE: VOICE
+     ───────────────────────────────────────────────────────────── */
+  const VOICE_AGENTS = [
+    ['ATLAS', 'seat', 'qwen4-35b-a3b-unlocked'],
+    ['VULKAN', 'builder', 'qwen3.8-flash-next'],
+    ['IRIS', 'toolcall', 'qwen4-35b-a3b-unlocked'],
+    ['ARTEMIS', 'auditor', 'qwen3.8-flash-next'],
+    ['MERCURY', 'memory', 'qwen3.5:0.8b'],
+  ];
+  const VOICE_BOTS = [
+    ['Muse', 'muse-spark · assistant', false],
+    ['BC-AI', 'community share · bot', true],
+    ['Claude', 'claude · assistant', false],
+    ['Grok-xai', 'grok-4 · assistant', false],
+  ];
+
+  // The real hologram variants shipped with Warden OS (Plasma wallpaper assets).
+  const HOLO_VARIANTS = [
+    { file: 'jarvis-lattice.html', label: 'LATTICE' },
+    { file: 'jarvis-instrument.html', label: 'INSTRUMENT' },
+    { file: 'jarvis-fire-eye.html', label: 'FIRE EYE' },
+    { file: 'jarvis-wireframe.html', label: 'WIREFRAME' },
+  ];
+  const HOLO_MODES = [
+    { key: 'IDLE', state: 'idle', activity: 'tool', sub: 'standby · click the hologram to wake Warden', top: 'IDLE 0%' },
+    { key: 'LISTENING', state: 'listening', activity: 'read', sub: 'voice ready · local microphone · click to advance', top: 'LISTENING 40%' },
+    { key: 'THINKING', state: 'processing', activity: 'code', sub: 'qwen4-35b-a3b-unlocked · composing a brief', top: 'THINKING 72%' },
+    { key: 'WORKING', state: 'working', activity: 'tool', sub: 'tool call · browser · read / write', top: 'WORKING 88%' },
+    { key: 'SPEAKING', state: 'speaking', activity: 'write', sub: 'local TTS · Kokoro · nothing leaves the box', top: 'SPEAKING 65%' },
+  ];
+
+  function renderVoice() {
+    $('sidebar').style.display = 'none';
+    $('panel').innerHTML = `
+      <div class="panel-head">
+        <span class="panel-bar"></span>
+        <h1>VOICE</h1><span class="panel-count">1 / 11</span>
+        <span class="live-tag">LIVE</span>
+      </div>
+      <div class="panel-body" style="padding:0 14px 12px;display:flex;flex-direction:column;min-height:0;flex:1">
+        <div class="voice-grid">
+          <div class="voice-col left">
+            <div class="mini-card">
+              <h5>Warden</h5>
+              <div class="val">qwen4-35b-a3b-unlocked</div>
+              <div style="margin-top:4px">waiting for something to do</div>
+              <div class="kv"><span>no jobs</span><span class="hi">idle</span></div>
+            </div>
+            <div class="mini-card">
+              <h5>Pages</h5>
+              <div class="voice-mini-grid">
+                <div class="voice-stat"><div class="n">0</div><div class="t">Tasks</div></div>
+                <div class="voice-stat"><div class="n">4</div><div class="t">Autor</div></div>
+                <div class="voice-stat"><div class="n">20</div><div class="t">Emails</div></div>
+                <div class="voice-stat"><div class="n">40</div><div class="t">Events</div></div>
+                <div class="voice-stat"><div class="n">0</div><div class="t">Bots</div></div>
+                <div class="voice-stat"><div class="n">4</div><div class="t">Proj</div></div>
+              </div>
+            </div>
+            <div class="mini-card">
+              <h5>Host · 23h 26m</h5>
+              <div class="bar-row"><span>CPU</span><div class="bar"><i style="width:34%"></i></div><b>14%</b></div>
+              <div class="bar-row"><span>MEM</span><div class="bar"><i style="width:62%"></i></div><b>62%</b></div>
+              <div class="bar-row"><span>GPU0</span><div class="bar"><i style="width:21%"></i></div><b>21% · 49°</b></div>
+              <div class="bar-row"><span>GPU1</span><div class="bar"><i style="width:0%"></i></div><b>0% · 31°</b></div>
+              <div class="bar-row"><span>GPU2</span><div class="bar"><i style="width:0%"></i></div><b>0% · 35°</b></div>
+            </div>
+            <div class="mini-card">
+              <h5>Up next <span style="float:right;color:var(--muted);font-weight:400">40 soon</span></h5>
+              <div><span class="hi">Tue 15 Dec · 18:00</span><br><span class="val">Launch Stories</span></div>
+              <div style="margin-top:6px"><span class="hi">Wed 16 Dec · 18:00</span><br><span class="val">Local AI Community Meetup</span></div>
+              <div style="margin-top:5px;color:var(--muted);font-size:8px">AUTO · warden-tailscale-check next in 1m</div>
+            </div>
+            <div class="mini-card">
+              <h5>Latest</h5>
+              <div style="color:var(--dim)">Warden</div>
+              <div style="color:var(--text);margin-top:2px">All open work tasks are clear. Queue is idle and every eval is green.</div>
+              <div style="color:var(--ember);margin-top:5px">task-loop</div>
+              <div style="color:var(--dim)">TASK LOOP ✓ loop-74f9x — queue complete</div>
+            </div>
+          </div>
+
+          <div class="voice-stage" id="voiceStage">
+            <iframe id="holoFrame" class="holo-frame" title="Warden hologram" src="warden-os/${HOLO_VARIANTS[STATE.holoVariant % HOLO_VARIANTS.length].file}?labels=0" allowtransparency="true"></iframe>
+            <div class="holo-overlay">
+              <div class="holo-top">
+                <span>INPUT · STANDBY 0%</span>
+                <span class="holo-variant">
+                  <button type="button" id="holoPrev" title="Previous hologram variant">‹</button>
+                  <span id="holoVariant">LATTICE</span>
+                  <button type="button" id="holoNext" title="Next hologram variant">›</button>
+                </span>
+                <span>COGNITION · <span class="holo-live" id="holoTopState">IDLE 0%</span></span>
+              </div>
+              <div class="holo-bottom">
+                <div class="holo-status" id="holoStatus">IDLE</div>
+                <div class="holo-sub" id="holoSub">standby · click the hologram to wake Warden</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="voice-col right">
+            <div class="mini-card">
+              <h5>Agents <span style="float:right;color:var(--muted);font-weight:400">5 seats</span></h5>
+              ${VOICE_AGENTS.map(a => `<div class="agent-line"><b>${esc(a[0])}</b><span>${esc(a[1])}</span></div>`).join('')}
+            </div>
+            <div class="mini-card">
+              <h5>Tasks <span style="float:right;color:var(--muted);font-weight:400">clear</span></h5>
+              <div>loop off</div>
+              <div class="hi">no open work tasks</div>
+              <div>45 completed</div>
+            </div>
+            <div class="mini-card">
+              <h5>Cloud bots <span style="float:right;color:var(--muted);font-weight:400">1 online</span></h5>
+              ${VOICE_BOTS.map(b => `<div class="agent-line"><b><span class="tag-dot${b[2] ? '' : ' off'}"></span>${esc(b[0])}</b><span>${esc(b[1])}</span></div>`).join('')}
+            </div>
+            <div class="mini-card" style="border-color:var(--border-hi);background:rgba(255,47,60,.045)">
+              <h5>This page</h5>
+              <div>Not a voice widget in a web app — the desktop's hologram IS the voice UI. It reacts to state, activity, and every tool call.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+    initHologram();
+  }
+
+  /* Use the actual Warden OS hologram (jarvis-lattice.html and variants) */
+  function initHologram() {
+    const frame = $('holoFrame');
+    if (!frame) return;
+    let boundWin = null;
+    const variantLabel = $('holoVariant');
+    if (variantLabel) variantLabel.textContent = HOLO_VARIANTS[STATE.holoVariant % HOLO_VARIANTS.length].label;
+
+    function currentMode() { return HOLO_MODES[STATE.holoMode % HOLO_MODES.length]; }
+    function applyHolo(pulse) {
+      const mode = currentMode();
+      try {
+        const w = frame.contentWindow;
+        if (!w || !w.jarvis) return false;
+        w.jarvis.setActivity(mode.activity);
+        w.jarvis.setState(mode.state);
+        if (pulse) w.jarvis.pulse(0.5);
+        return true;
+      } catch (e) { return false; }
+    }
+    function updateHoloLabels() {
+      const mode = currentMode();
+      const st = $('holoStatus'); if (st) st.textContent = mode.key;
+      const sub = $('holoSub'); if (sub) sub.textContent = mode.sub;
+      const top = $('holoTopState'); if (top) top.textContent = mode.top;
+      if (STATE.page === 'voice') {
+        $('statusMain').textContent = mode.key.toLowerCase();
+        $('statusSub').textContent = STATE.holoMode === 0 ? 'waiting for something to do' : mode.activity + ' · hologram pulse';
+      }
+    }
+    function cycleHoloMode() {
+      STATE.holoMode = (STATE.holoMode + 1) % HOLO_MODES.length;
+      updateHoloLabels();
+      applyHolo(true);
+      const cur = STATE.holoMode;
+      later(() => {
+        if (STATE.page === 'voice' && STATE.holoMode === cur && cur === 0) {
+          $('statusMain').textContent = 'idle';
+          $('statusSub').textContent = 'waiting for something to do';
+        }
+      }, 4600);
+    }
+    function bind() {
+      const doc = frame.contentDocument;
+      const w = frame.contentWindow;
+      if (!doc || !w || !w.jarvis) { later(bind, 90); return; }
+      // Same HUD suppression the Plasma VoicePanel does on load.
+      doc.querySelectorAll('.hud').forEach(el => { el.style.display = 'none'; });
+      if (boundWin !== w) {
+        boundWin = w;
+        doc.addEventListener('mousedown', (ev) => {
+          const t = ev.target;
+          if (t && t.closest && t.closest('.holo-variant')) return;
+          cycleHoloMode();
+        });
+      }
+      applyHolo(false);
+      updateHoloLabels();
+    }
+    frame.addEventListener('load', bind);
+    bind();
+    function changeVariant(delta) {
+      const n = HOLO_VARIANTS.length;
+      STATE.holoVariant = ((STATE.holoVariant + delta) % n + n) % n;
+      const v = HOLO_VARIANTS[STATE.holoVariant];
+      if (variantLabel) variantLabel.textContent = v.label;
+      frame.src = 'warden-os/' + v.file + '?labels=0';
+    }
+    const prev = $('holoPrev'), next = $('holoNext');
+    if (prev) prev.addEventListener('click', () => changeVariant(-1));
+    if (next) next.addEventListener('click', () => changeVariant(1));
+    window.__holoCycle = cycleHoloMode;
+    updateHoloLabels();
+  }
+
+  /* ─────────────────────────────────────────────────────────────
+     PAGE: CHAT
+     ───────────────────────────────────────────────────────────── */
+  const CHAT_BASE = [
+    { who: 'Warden', bot: true, ts: '09:12:04', text: 'Morning. Inbox is clear, two work tasks are open, and the 09:00 build is green. GPU 0 is sitting at 21% — plenty of headroom.', tools: ['checked scheduler · 0 queued', 'read build status · green'] },
+    { who: 'You', bot: false, ts: '09:12:40', text: 'What is left on the queue?' },
+    { who: 'Warden', bot: true, ts: '09:12:46', text: 'Only the memory index refresh. It needs the new notes corpus, then it is done. I can run it now and report back in one line.', tools: ['memory.tree · 409 nodes', 'project.tasks · 1 open'] },
+    { who: 'You', bot: false, ts: '09:13:02', text: 'Do it, and show me the GPU panel after.' },
+    { who: 'Warden', bot: true, ts: '09:13:09', text: 'On it. I will refresh the index locally, verify the count, then open the System page.', tools: ['index.refresh · local', 'system.telemetry · live'] },
+  ];
+  const CHAT_REPLIES = [
+    { text: 'Task queue is empty right now. Every open task finished with a passing eval, and the loop is idle — nothing is scheduled to fire.', tools: ['work_tasks.list · 0 open', 'task_loop.status · idle'] },
+    { text: 'GPU headroom is comfortable: GPU 0 at 21%, the other two idle. Local models are loaded and warm; no cloud calls on this turn.', tools: ['gpu.telemetry · 3 devices', 'models.warm · local'] },
+    { text: 'Inbox is clear for the last hour. Calendar has one meetup this evening; the next automation timer fires in 29m.', tools: ['email.read · last 1h', 'calendar.list · today'] },
+    { text: 'The task loop starts on demand — from Settings → Task Loop, the desktop widget, chat, or an automation hitting the API. It is not armed by default.', tools: ['task_loop.start · manual only'] },
+  ];
+
+  function renderChat() {
+    const msgs = CHAT_BASE.concat(STATE.chatExtra);
+    $('panel').innerHTML = `
+      <div class="panel-head">
+        <span class="panel-bar"></span>
+        <h1>CHAT</h1><span class="panel-count">2 / 11</span>
+        <span class="live-tag">LIVE</span>
+      </div>
+      <div class="page-note"><b>What this is:</b> the single conversation with Warden. Tool work happens behind the reply, and the right rail shows live token/state readouts — not a chat box wrapped around a dashboard.</div>
+      <div class="panel-body" style="display:flex;flex-direction:column;min-height:0;flex:1">
+        <div class="chat-wrap">
+          <div class="token-bar">
+            <span>IN <b>1413</b> · 1710 tok/s</span>
+            <span>OUT <b>242</b> · 139.7 tok/s</span>
+            <span>THINK <b>120 / 184</b> drafts</span>
+            <span>STATE <b class="good">IDLE</b></span>
+            <span style="margin-left:auto">qwen4-35b-a3b-unlocked</span>
+          </div>
+          <div class="chips">
+            <button class="chip" type="button" data-chat-prompt="What is running right now?">What is running right now?</button>
+            <button class="chip" type="button" data-chat-prompt="Check GPU headroom">Check GPU headroom</button>
+            <button class="chip" type="button" data-chat-prompt="Run the task loop">Run the task loop</button>
+          </div>
+          <div class="chat-stream" id="chatStream">
+            ${msgs.map(m => `
+              <div class="msg${m.bot ? '' : ' user'}">
+                <div class="msg-meta"><span class="who">${esc(m.who)}</span><span>${esc(m.ts)}</span></div>
+                <div class="msg-text">${m.text.split('\n').map(esc).join('<br>')}</div>
+                ${m.tools ? m.tools.map(t => `<div class="tool-line"><b>→</b> ${esc(t)}</div>`).join('') : ''}
+              </div>`).join('')}
+          </div>
+        </div>
+      </div>
+    `;
+    $('sidebar').style.display = '';
+    $('sidebar').innerHTML = sidebarBase([
+      { title: 'Remote', rows: [{ k: 'mode', v: 'IDLE' }, { k: 'OK', v: 'reply to Warden' }], button: { action: 'focus-composer', label: 'Message Warden' } },
+      { title: 'Tokens', rows: [{ k: 'in', v: '1413' }, { k: 'out', v: '242' }, { k: 'think', v: '120 / 184' }, { k: 'state', v: 'IDLE' }] },
+      { title: 'System', rows: [{ k: 'bots', v: '5' }, { k: 'services', v: '52 / 97' }, { k: 'loop', v: 'off' }, { k: 'last', v: '2h ago' }] },
+      { title: 'Messages', list: ['<span class="red">●</span> Warden: Still working…', '<span class="arr">▸</span> Warden: All green.', '<span class="arr">▸</span> task-loop: TASK LOOP ✓', '<span class="arr">▸</span> Warden: Queue clear.', '<span class="arr">▸</span> You: Do it, and show me.'] },
+    ]);
+    const stream = $('chatStream');
+    if (stream) stream.scrollTop = stream.scrollHeight;
+  }
+
+  function addChatPrompt(text) {
+    if (!text.trim()) return;
+    const time = new Date().toLocaleTimeString([], { hour12: false });
+    const reply = CHAT_REPLIES[STATE.chatExtra.length % CHAT_REPLIES.length];
+    STATE.chatExtra.push({ who: 'You', bot: false, ts: time, text: text.trim() });
+    STATE.chatExtra.push({ who: 'Warden', bot: true, ts: time, text: reply.text, tools: reply.tools });
+    if (STATE.page === 'chat') renderChat();
+    toast('<b>Warden</b> · demo reply added to the conversation');
+  }
+
+  /* ─────────────────────────────────────────────────────────────
+     PAGE: SYSTEM
+     ───────────────────────────────────────────────────────────── */
+  const GPU_STATE = [
+    { name: 'GPU 0 · 24 GB', util: 21, mem: '4.2 / 24 GB', temp: 49, power: '31W', peak: '42% / 60s' },
+    { name: 'GPU 1 · 16 GB', util: 0, mem: '13.2 / 16 GB', temp: 31, power: '56W', peak: '0% / 60s' },
+    { name: 'GPU 2 · 16 GB', util: 0, mem: '13.8 / 16 GB', temp: 35, power: '56W', peak: '0% / 60s' },
+  ];
+
+  function renderSystem() {
+    const memPct = 62;
+    $('panel').innerHTML = `
+      <div class="panel-head">
+        <span class="panel-bar"></span>
+        <h1>SYSTEM</h1><span class="panel-count">3 / 11</span>
+        <span class="live-tag">LIVE</span>
+      </div>
+      <div class="page-note"><b>What this is:</b> live machine telemetry — the agent OS sees and manages the actual hardware it runs on, not a hosted usage graph.</div>
+      <div class="panel-body">
+        <div class="gpu-grid" id="gpuGrid">
+          ${GPU_STATE.map((g, i) => `
+            <div class="gpu-card">
+              <div class="gpu-top"><span class="gpu-name">${esc(g.name)}</span><span class="gpu-util" id="gpuUtil${i}">${g.util}%</span></div>
+              <div class="gpu-bar"><i id="gpuBar${i}" style="width:${g.util}%"></i></div>
+              <div class="gpu-meta"><span>${esc(g.mem)}</span><span>${esc(g.peak)}</span></div>
+              <div class="gpu-meta" style="margin-top:4px"><span id="gpuTemp${i}">${g.temp}°C</span><span>${esc(g.power)}</span></div>
+            </div>`).join('')}
+        </div>
+
+        <div class="log-panel">
+          <div><span class="t">21:04:36</span><span class="em">●</span> memory guard: reclaimed 1.8 GB from an idle model cache</div>
+          <div><span class="t">21:02:46</span><span class="em">●</span> worker 346056 finished: local-index refresh · 4.2 s</div>
+          <div><span class="t">21:02:40</span><span class="em">●</span> worker 322220 finished: email digest · 12.8 s</div>
+          <div><span class="t">21:00:03</span><span class="gr">●</span> build gate passed: npm run build · exit 0</div>
+          <div><span class="t">20:58:53</span><span class="em">●</span> OOM guard released 2.4 GB from strata-host scratch</div>
+        </div>
+
+        <div class="two-col">
+          <div class="mini-card">
+            <h5>Memory · Swap · Load</h5>
+            <div class="bar-row"><span>MEM</span><div class="bar"><i style="width:${memPct}%"></i></div><b>38.8 / 63 GB</b></div>
+            <div class="bar-row"><span>SWAP</span><div class="bar"><i style="width:11%"></i></div><b>4.0 / 36 GB</b></div>
+            <div class="kv"><span>load</span><b>3.49  3.99  5.24</b></div>
+            <div class="kv"><span>cpu</span><b>24 vCPU · up 23h</b></div>
+          </div>
+          <div class="mini-card">
+            <h5>GPU work</h5>
+            <div class="kv"><span>qwen4-35b-a3b-unlocked</span><b class="good">idle</b></div>
+            <div class="kv"><span>strata</span><b>24.8G</b></div>
+            <div class="kv"><span>python</span><b>2.5G</b></div>
+            <div class="kv"><span>llama-server</span><b>0.9G</b></div>
+            <div class="kv"><span>plasmashell</span><b>0.4G · 1%</b></div>
+          </div>
+        </div>
+
+        <div class="section-label" style="margin-top:12px">Service hogs</div>
+        <div class="mini-card">
+          <div class="bar-row"><span>warden</span><div class="bar"><i style="width:78%"></i></div><b>136.9% · 0.3G</b></div>
+          <div class="bar-row"><span>plasma</span><div class="bar"><i style="width:54%"></i></div><b>89.9% · 0.6G</b></div>
+          <div class="bar-row"><span>kwin</span><div class="bar"><i style="width:24%"></i></div><b>15.4% · 0.2G</b></div>
+        </div>
+
+        <div class="section-label">User services</div>
+        <div class="svc-list">
+          <div class="svc"><span>warden.service</span><span class="on">● up</span></div>
+          <div class="svc"><span>plasma-plasmashell.service</span><span class="on">● up</span></div>
+          <div class="svc"><span>marm-memory.service</span><span class="on">● up</span></div>
+          <div class="svc"><span>warden-phone.service</span><span class="on">● up</span></div>
+          <div class="svc"><span>docker.service</span><span class="on">● up</span></div>
+          <div class="svc"><span>shim.service</span><span class="on">● up</span></div>
+        </div>
+      </div>
+    `;
+    $('sidebar').style.display = '';
+    $('sidebar').innerHTML = sidebarBase([
+      { title: 'Remote', rows: [{ k: 'mode', v: 'RESTART' }, { k: 'OK', v: 'restart warden' }], button: { action: 'restart-demo', label: 'Restart service' } },
+      { title: 'Power', rows: [{ k: 'GPU 0', html: '21% · 49°C' }, { k: 'GPU 1', html: '0% · 31°C' }, { k: 'GPU 2', html: '0% · 35°C' }] },
+      { title: 'Memory', rows: [{ k: 'ram', v: '39 / 63 GB' }, { k: 'swap', v: '4.0 GB' }, { k: 'load', v: '3.49 3.99 5.24' }] },
+      { title: 'Services', list: ['<span class="green">●</span> akonadi_control · up', '<span class="muted">○</span> docker · inactive', '<span class="green">●</span> dbus-broker · up', '<span class="green">●</span> warden.service · up', '<span class="green">●</span> marm-memory · up'] },
+    ]);
+    // live jitter for the GPU cards
+    every(() => {
+      GPU_STATE[0].util = Math.max(4, Math.min(38, 21 + Math.round(Math.random() * 12 - 6)));
+      const u = GPU_STATE[0].util;
+      const el = $('gpuUtil0'), bar = $('gpuBar0'), tmp = $('gpuTemp0');
+      if (el) el.textContent = u + '%';
+      if (bar) bar.style.width = u + '%';
+      if (tmp) tmp.textContent = (48 + Math.round(Math.random() * 3)) + '°C';
+    }, 3200);
+  }
+
+  /* ─────────────────────────────────────────────────────────────
+     PAGE: AGENTS
+     ───────────────────────────────────────────────────────────── */
+  const AGENTS = [
+    { id: 'atlas', label: 'ATLAS', role: 'seat', glyph: 'A', desc: 'The chat seat. Answers you and does the work itself: browser, desktop, files, shell, web, and long background jobs.', model: 'qwen4-35b-a3b-unlocked' },
+    { id: 'vulkan', label: 'VULKAN', role: 'builder', glyph: 'V', desc: 'Coding and builds. Writes code, edits files, runs builds and tests, and carries heavy shell pipelines in the background.', model: 'qwen3.8-flash-next' },
+    { id: 'iris', label: 'IRIS', role: 'toolcall', glyph: 'I', desc: 'Email, scheduling and work tasks: inbox, reminders, calendar events, to-dos, blockers and digests.', model: 'toolcall-ft:latest' },
+    { id: 'artemis', label: 'ARTEMIS', role: 'auditor', glyph: 'R', desc: 'Read-only auditor. Reads files, greps, reviews code or conversation, and seats all three Council positions.', model: 'qwen3.8-flash-next' },
+    { id: 'mercury', label: 'MERCURY', role: 'memory', glyph: 'M', desc: 'Distils conversation and memory into the compact summary that is fed back into the seat each turn. Lands in MARM.', model: 'qwen3.5:0.8b' },
+    { id: 'sentry', label: 'SENTRY', role: 'security', glyph: 'S', desc: 'Host security scans. Collects the inventory, judges what looks abnormal, and reports only what it flags.', model: 'toolcall-ft:latest' },
+    { id: 'supervisor', label: 'SUPERVISOR', role: 'verdict', glyph: 'Σ', desc: 'Completion verdict on finished jobs: decides whether the work actually landed before the seat reports it.', model: 'qwen4-35b-a3b-unlocked' },
+    { id: 'ops', label: 'OPS', role: 'utility', glyph: 'O', desc: 'Heavy utility tools and external integrations: Alpha Stack analysis and the MARM topic model.', model: 'inherits atlas when unset' },
+  ];
+  const AGENT_MODEL_CYCLE = ['qwen4-35b-a3b-unlocked', 'qwen3.8-flash-next', 'toolcall-ft:latest', 'granite4.2:8b'];
+
+  function renderAgents() {
+    const sel = AGENTS.find(a => a.id === STATE.agentSelected) || AGENTS[0];
+    $('panel').innerHTML = `
+      <div class="panel-head">
+        <span class="panel-bar"></span>
+        <h1>AGENTS</h1><span class="panel-count">4 / 11</span>
+        <span class="live-tag">LIVE</span>
+      </div>
+      <div class="page-note"><b>What this is:</b> the actual roster of specialists the seat can hand work to — each has its own role, tools and model slot. Click a card to inspect it; the sidebar updates.</div>
+      <div class="panel-body">
+        <div class="section-label" style="margin-top:0">Warden agent roster</div>
+        <div class="agent-grid">
+          ${AGENTS.map(a => {
+            const model = STATE.agentModels[a.id] || a.model;
+            return `<div class="agent-card${a.id === STATE.agentSelected ? ' active' : ''}" data-agent="${a.id}" role="button" tabindex="0">
+              <div class="agent-glyph">${esc(a.glyph)}</div>
+              <div class="agent-info">
+                <div class="agent-name"><b>${esc(a.label)}</b><span class="agent-role">${esc(a.role)}</span></div>
+                <div class="agent-desc">${esc(a.desc)}</div>
+                <div class="agent-model">model <b>${esc(model)}</b></div>
+              </div>
+            </div>`;
+          }).join('')}
+        </div>
+      </div>
+    `;
+    $('sidebar').style.display = '';
+    $('sidebar').innerHTML = sidebarBase([
+      { title: 'Remote', rows: [{ k: 'mode', v: 'MODEL' }, { k: 'OK', v: 'cycle model' }], button: { action: 'agent-cycle', label: 'Cycle selected model' } },
+      { title: 'Selected', rows: [{ k: 'name', v: sel.label }, { k: 'role', v: sel.role }, { k: 'model', html: `<span style="color:var(--ember)">${esc(STATE.agentModels[sel.id] || sel.model)}</span>` }] },
+      { title: 'Bots', list: ['<span class="red">●</span> ATLAS · local seat', '<span class="arr">▸</span> VULKAN · builder · local', '<span class="arr">▸</span> IRIS · toolcall · local', '<span class="arr">▸</span> ARTEMIS · auditor · local', '<span class="arr">▸</span> MERCURY · memory · local'] },
+      { title: 'Tunnel', rows: [{ k: 'backend', v: 'Running', html: 'Running' }, { k: 'serve', v: 'ON', html: 'ON' }] },
+    ]);
+  }
+
+  function cycleAgentModel() {
+    const a = AGENTS.find(x => x.id === STATE.agentSelected) || AGENTS[0];
+    const cur = STATE.agentModels[a.id] || a.model;
+    const idx = AGENT_MODEL_CYCLE.indexOf(cur);
+    STATE.agentModels[a.id] = AGENT_MODEL_CYCLE[(idx + 1) % AGENT_MODEL_CYCLE.length];
+    renderAgents();
+    toast(`<b>${esc(a.label)}</b> → ${esc(STATE.agentModels[a.id])} (demo)`);
+  }
+
+  /* ─────────────────────────────────────────────────────────────
+     PAGE: CLOUD BOTS
+     ───────────────────────────────────────────────────────────── */
+  const BOTS = [
+    { id: 'muse', short: 'MU', name: 'Muse', desc: 'muse-spark · Warden assistant (cloud)', key: '5gQ3Xd', seen: '2h ago', online: true, model: 'muse-spark', scopes: 'chat, read' },
+    { id: 'bc-ai', short: 'BC', name: 'BC-AI', desc: 'community share · community bot', key: 'V63cG_', seen: '1d ago', online: true, model: 'community share', scopes: 'chat, read' },
+    { id: 'warden', short: 'WA', name: 'Warden', desc: 'warden · the node seat', key: 'kzUBcH', seen: '19h ago', online: false, model: 'warden', scopes: 'chat, read' },
+    { id: 'claude', short: 'CL', name: 'Claude', desc: 'claude · assistant', key: '0kA4dn', seen: '20h ago', online: false, model: 'claude', scopes: 'chat, read' },
+    { id: 'grok', short: 'GR', name: 'Grok-xai', desc: 'grok-4 · assistant', key: '1nplYv', seen: '19h ago', online: false, model: 'grok-4', scopes: 'chat, read' },
+  ];
+
+  function drawQr(seed) {
+    const c = $('qrCanvas');
+    if (!c) return;
+    const g = c.getContext('2d');
+    const n = 25, cell = c.width / n;
+    g.clearRect(0, 0, c.width, c.height);
+    g.fillStyle = '#f5eee9'; g.fillRect(0, 0, c.width, c.height);
+    let s = 2166136261 ^ seed;
+    const rnd = () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return Math.abs(s) / 2147483647; };
+    const finder = (x, y) => {
+      g.fillStyle = '#120a0b';
+      g.fillRect(x * cell, y * cell, 7 * cell, 7 * cell);
+      g.fillStyle = '#f5eee9'; g.fillRect((x + 1) * cell, (y + 1) * cell, 5 * cell, 5 * cell);
+      g.fillStyle = '#120a0b'; g.fillRect((x + 2) * cell, (y + 2) * cell, 3 * cell, 3 * cell);
+    };
+    finder(1, 1); finder(n - 8, 1); finder(1, n - 8);
+    g.fillStyle = '#120a0b';
+    for (let y = 0; y < n; y++) {
+      for (let x = 0; x < n; x++) {
+        if ((x < 9 && y < 9) || (x > n - 10 && y < 9) || (x < 9 && y > n - 10)) continue;
+        if (rnd() > 0.5) g.fillRect(x * cell, y * cell, cell, cell);
+      }
+    }
+  }
+
+  function renderBots() {
+    const b = BOTS.find(x => x.id === STATE.botSelected) || BOTS[1];
+    $('panel').innerHTML = `
+      <div class="panel-head">
+        <span class="panel-bar"></span>
+        <h1>CLOUD BOTS</h1><span class="panel-count">5 / 11</span>
+        <span class="live-tag">LIVE</span>
+      </div>
+      <div class="page-note"><b>What this is:</b> external agents — peers, not model clients. They get sealed chat + read only; no exec, no shell, no files. Enrollment is a one-time X25519 handshake.</div>
+      <div class="panel-body">
+        <div class="auto-head"><span class="muted mono-sm">TAILSCALE Running · serve ON</span><b>${BOTS.filter(x => x.online).length} online · ${BOTS.length} total</b></div>
+        <div class="bots-wrap">
+          <div class="bot-list">
+            ${BOTS.map(x => `<div class="bot-row${x.id === STATE.botSelected ? ' active' : ''}" data-bot="${x.id}" role="button" tabindex="0">
+              <div class="bot-ico">${esc(x.short)}</div>
+              <div class="bot-meta"><b>${esc(x.name)}</b><span>${esc(x.desc)}</span></div>
+            </div>`).join('')}
+          </div>
+          <div>
+            <div class="bot-handoff">
+              <div>
+                <div class="qr-box"><canvas id="qrCanvas" width="340" height="340"></canvas></div>
+                <div class="qr-cap">DEMO INVITE · not a live token<br>scan → agent reads /docs, enrolls, registers</div>
+              </div>
+              <div>
+                <div class="handoff-title">Hand-off · <span class="muted">new bot</span> · E2E</div>
+                <div class="handoff-url">https://node.example.ts.net/api/cloudbot</div>
+                <div class="handoff-copy">Cloud bots talk and ask. They cannot execute on this machine. A bot with role <code>vulkan</code> can act as a remote model backend, but host control stays with Warden.</div>
+                <div class="handoff-copy">The invite is single-use and rotates the moment a bot enrolls. Keys are shown once and stored as hashes.</div>
+                <div class="proto"><span>X25519</span><i>→</i><span>HKDF-SHA256</span><i>→</i><span>AES-256-GCM</span><i>→</i><span>handshake</span><i>→</i><span>message</span></div>
+                <button class="btn primary" type="button" data-invite-rotate="1">Rotate invite</button>
+              </div>
+            </div>
+            <div class="bot-detail">
+              <div><span class="muted">Selected</span> <b style="color:var(--ember)">${esc(b.name)}</b></div>
+              <div><span class="muted">Status</span> <b class="${b.online ? 'good' : 'muted'}">${b.online ? 'ONLINE' : 'OFFLINE'}</b></div>
+              <div><span class="muted">Model</span> ${esc(b.model)}</div>
+              <div><span class="muted">Scopes</span> ${esc(b.scopes)}</div>
+              <div><span class="muted">Key</span> ${esc(b.key)}</div>
+              <div><span class="muted">Last seen</span> ${esc(b.seen)}</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+    $('sidebar').style.display = '';
+    $('sidebar').innerHTML = sidebarBase([
+      { title: 'Remote', rows: [{ k: 'mode', v: 'KEY' }, { k: 'OK', v: 'key ' + b.name }] },
+      { title: 'Bot', rows: [{ k: 'name', v: b.name }, { k: 'model', v: b.model }, { k: 'seen', v: b.seen }, { k: 'msgs', v: '0' }, { k: 'last', v: 'register' }, { k: 'scopes', v: b.scopes }, { k: 'state', html: `<span class="${b.online ? 'good' : ''}" style="${b.online ? 'color:var(--green)' : ''}">${b.online ? 'active' : 'offline'}</span>` }] },
+      { title: 'Access', rows: [{ k: 'host', v: 'no exec' }, { k: 'shell', v: 'none' }, { k: 'files', v: 'none' }] },
+    ]);
+    drawQr(1337 + STATE.botSelected.length * 97);
+  }
+
+  /* ─────────────────────────────────────────────────────────────
+     PAGE: MEMORY
+     ───────────────────────────────────────────────────────────── */
+  const MEM_NODES = [
+    { id: 'projects', label: 'PROJECTS', x: 560, y: 208, facts: ['Warden OS · agent control plane', 'Local RAG bench · 14 notes', 'Home lab · services inventory'] },
+    { id: 'people', label: 'PEOPLE', x: 760, y: 230, facts: ['5 close collaborators', 'Preferred contact: async', 'No personal data stored in demo'] },
+    { id: 'routines', label: 'ROUTINES', x: 455, y: 332, facts: ['Morning build check · green', 'Evening digest · 21:17', 'Weekly review · Sunday'] },
+    { id: 'security', label: 'SECURITY', x: 690, y: 330, facts: ['Tailscale serve · loopback only', 'Cloud bots sealed · no exec', 'API bound to local network'] },
+    { id: 'models', label: 'MODELS', x: 430, y: 224, facts: ['Seat · qwen4-35b-a3b-unlocked', 'Vulkan · internet/step-up slot', 'Toolcall · local fine-tune'] },
+    { id: 'home', label: 'HOME', x: 800, y: 300, facts: ['Warden runs on local desktop', 'Strata local engine by default', 'Cloud optional per role'] },
+    { id: 'notes', label: 'NOTES & DOCS', x: 520, y: 285, facts: ['Design notes and runbooks', 'Memory write-on-decide', 'Indexed by MARM'] },
+    { id: 'devices', label: 'DEVICES', x: 520, y: 368, facts: ['Desktop workstation', '3 displays · Plasma shell', 'Audio: local STT + TTS'] },
+    { id: 'agent-fleet', label: 'AGENT FLEET', x: 705, y: 368, facts: ['Warden seat + 7 specialists', 'Task loop · manual start', 'All evaluations green'] },
+  ];
+  const MEM_SELECTED_DEFAULT = 'projects';
+
+  function memSelectedNode() {
+    return MEM_NODES.find(n => n.id === STATE.memoryNode) || MEM_NODES[0];
+  }
+  function memorySidebar(sel) {
+    return sidebarBase([
+      { title: 'Remote', rows: [{ k: 'mode', v: 'OPEN' }, { k: 'OK', v: 'open ' + sel.label.toLowerCase() }] },
+      { title: 'Selected', rows: [{ k: 'node', html: `<span style="color:var(--ember)">${esc(sel.label)}</span>` }, { k: 'has', v: sel.facts.length + ' branches · ' + (sel.facts.length * 2) + ' facts' }] },
+      { title: 'Actions', list: ['<span class="red">● OPEN</span>', '<span class="arr">▸</span> RECALL', '<span class="arr">▸</span> SCAN'] },
+      { title: 'Recent', list: ['cloudbot-bbs-join · 14:20', 'transcription · 14:12', 'background-work · 14:11', 'warden-os · 14:06', 'warden-db · 14:04', 'test-talent · 13:57'] },
+    ]);
+  }
+  function pushMemoryCinema() {
+    const frame = $('memoryFrame');
+    if (!frame) return;
+    const w = frame.contentWindow;
+    if (!w || !w.wardenNeural) { later(pushMemoryCinema, 110); return; }
+    const idx = Math.max(0, MEM_NODES.findIndex(n => n.id === STATE.memoryNode));
+    try {
+      w.wardenNeural.setData({
+        items: MEM_NODES.map(n => ({ label: n.label })),
+        index: idx,
+        selected: idx,
+        path: 'root'
+      });
+    } catch (e) {}
+  }
+  function updateMemoryView() {
+    const sel = memSelectedNode();
+    const left = $('memDetailLeft');
+    if (left) {
+      left.innerHTML = `<h4>${esc(sel.label)}</h4>
+        <div class="muted mono-sm">${sel.facts.length} branches · click a region chip or the neural passage to cycle</div>
+        <div style="margin-top:6px">${sel.facts.map(f => `<div class="mem-fact"><b>▸</b> ${esc(f)}</div>`).join('')}</div>`;
+    }
+    document.querySelectorAll('#memChips [data-mem]').forEach(b => b.classList.toggle('active', b.dataset.mem === sel.id));
+    $('sidebar').innerHTML = memorySidebar(sel);
+    pushMemoryCinema();
+  }
+  function cycleMemoryRegion(delta) {
+    const idx = MEM_NODES.findIndex(n => n.id === STATE.memoryNode);
+    const next = (idx + delta + MEM_NODES.length) % MEM_NODES.length;
+    STATE.memoryNode = MEM_NODES[next].id;
+    updateMemoryView();
+  }
+  function bindMemoryFrame() {
+    const frame = $('memoryFrame');
+    if (!frame) return;
+    let bound = false;
+    function bind() {
+      const w = frame.contentWindow;
+      if (!w || !w.wardenNeural) { later(bind, 110); return; }
+      pushMemoryCinema();
+      if (bound) return;
+      bound = true;
+      const doc = frame.contentDocument;
+      if (doc) doc.addEventListener('mousedown', () => cycleMemoryRegion(1));
+    }
+    frame.addEventListener('load', bind);
+    bind();
+  }
+  function renderMemory() {
+    const sel = memSelectedNode();
+    $('panel').innerHTML = `
+      <div class="panel-head">
+        <span class="panel-bar"></span>
+        <h1>MEMORY</h1><span class="panel-count">6 / 11</span>
+        <span class="live-tag">LIVE</span>
+      </div>
+      <div class="page-note"><b>What this is:</b> the real Warden OS memory page — a WebGL neural passage (<code>memory-cinema.html</code>) with labelled regions and filed facts. Click the passage, a region chip, or use the console to move through it.</div>
+      <div class="panel-body" style="display:flex;flex-direction:column;min-height:0;flex:1">
+        <div class="memory-wrap">
+          <div class="mem-chips" id="memChips">
+            ${MEM_NODES.map(n => `<button class="chip${n.id === sel.id ? ' active' : ''}" type="button" data-mem="${esc(n.id)}">${esc(n.label)}</button>`).join('')}
+          </div>
+          <div class="memory-map" id="memoryMap">
+            <iframe id="memoryFrame" class="memory-frame" title="Warden memory neural passage" src="warden-os/memory-cinema.html"></iframe>
+            <div class="memory-hint">CLICK PASSAGE · NEXT REGION</div>
+          </div>
+          <div class="memory-detail">
+            <div class="mem-box" id="memDetailLeft">
+              <h4>${esc(sel.label)}</h4>
+              <div class="muted mono-sm">${sel.facts.length} branches · click a region chip or the neural passage to cycle</div>
+              <div style="margin-top:6px">${sel.facts.map(f => `<div class="mem-fact"><b>▸</b> ${esc(f)}</div>`).join('')}</div>
+            </div>
+            <div class="mem-box">
+              <h4>Recent</h4>
+              <div class="mem-fact"><b>14:20</b> memory-tree · indexed 409 facts</div>
+              <div class="mem-fact"><b>14:18</b> warden-os · page state synced</div>
+              <div class="mem-fact"><b>14:12</b> backend-work · build gate passed</div>
+              <div class="mem-fact"><b>14:06</b> cloudbot-bbs · join confirmed</div>
+              <div class="mem-fact"><b>13:54</b> goal · standing task set</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+    $('sidebar').style.display = '';
+    $('sidebar').innerHTML = memorySidebar(sel);
+    bindMemoryFrame();
+  }
+
+  /* ─────────────────────────────────────────────────────────────
+     PAGE: AUTOMATIONS
+     ───────────────────────────────────────────────────────────── */
+  const AUTO_ITEMS = [
+    { id: 'vault-check', name: 'vault-check', kind: 'timer', desc: 'Projects vault — refresh dashboards and health', meta: 'systemd · next in 7d', on: true },
+    { id: 'tailscale-check', name: 'tailscale-check', kind: 'timer', desc: 'Ensure tailscale serve :443 → :3200 is applied', meta: 'systemd · next in 67s', on: true },
+    { id: 'disk-health', name: 'disk-health', kind: 'timer', desc: 'Check SMART health and free space on data pools', meta: 'systemd · next in 3h', on: true },
+    { id: 'task-loop', name: 'Task loop', kind: 'loop', desc: 'Chains open work tasks on demand — never armed by default', meta: 'manual · started by you', on: false },
+    { id: 'daily-digest', name: 'Morning digest', kind: 'task', desc: 'Grounded briefing from calendar, inbox and active tasks', meta: 'daily 06:00 · next in 13h', on: false },
+    { id: 'inbox-sweep', name: 'Inbox triage', kind: 'task', desc: 'Scan last hour email for actionable tasks and events', meta: 'interval 30m · next in 22m', on: false },
+    { id: 'backup-verify', name: 'Backup verify', kind: 'timer', desc: 'Verify latest snapshot restores cleanly', meta: 'systemd · next in 6d', on: false },
+    { id: 'link-checker', name: 'Link checker', kind: 'task', desc: 'Probe reference URLs in active deliverables', meta: 'once · waited for review', on: false },
+  ];
+  function autoState() {
+    if (!Object.keys(STATE.automations).length) AUTO_ITEMS.forEach(a => { STATE.automations[a.id] = a.on; });
+    return STATE.automations;
+  }
+  function renderAutomations() {
+    const st = autoState();
+    const active = AUTO_ITEMS.filter(a => st[a.id]);
+    const paused = AUTO_ITEMS.filter(a => !st[a.id]);
+    $('panel').innerHTML = `
+      <div class="panel-head">
+        <span class="panel-bar"></span>
+        <h1>AUTOMATIONS</h1><span class="panel-count">7 / 11</span>
+        <span class="live-tag">LIVE</span>
+      </div>
+      <div class="page-note"><b>What this is:</b> real systemd timers, Warden scheduled tasks and loop definitions. Toggles are live state — not decorative switches.</div>
+      <div class="panel-body">
+        <div class="auto-head"><span class="muted mono-sm">AUTOMATIONS</span><b>${active.length} on · ${paused.length} paused</b></div>
+        <div class="section-label" style="margin-top:0">Active</div>
+        <div class="auto-grid">
+          ${active.map(a => autoCard(a, true)).join('')}
+        </div>
+        <div class="section-label">Paused</div>
+        <div class="paused-group">
+          ${paused.map(a => `<div class="pause-row"><div><b>${esc(a.name)}</b><small>${esc(a.kind)} · ${esc(a.meta)}</small></div><button class="toggle" type="button" data-auto="${esc(a.id)}" aria-label="Toggle ${esc(a.name)}" aria-pressed="false"></button></div>`).join('')}
+        </div>
+      </div>
+    `;
+    $('sidebar').style.display = '';
+    $('sidebar').innerHTML = sidebarBase([
+      { title: 'Remote', rows: [{ k: 'mode', v: 'TOGGLE' }, { k: 'OK', v: 'turn off selected timer' }], button: { action: 'auto-toggle-first', label: 'Toggle first active' } },
+      { title: 'State', rows: [{ k: 'enabled', html: `<span style="color:var(--ember)">${active.length} / ${AUTO_ITEMS.length}</span>` }] },
+      { title: 'Automations', list: AUTO_ITEMS.map(a => `<span class="${st[a.id] ? 'ember' : 'muted'}">●</span> ${esc(a.name)} · <span class="${st[a.id] ? 'green' : 'muted'}">${st[a.id] ? 'on' : 'off'}</span>`) },
+    ]);
+  }
+  function autoCard(a, on) {
+    return `<div class="auto-card${on ? ' on' : ' paused'}">
+      <div class="auto-top"><span class="auto-name">${esc(a.name)}</span><button class="toggle${on ? ' on' : ''}" type="button" data-auto="${esc(a.id)}" aria-label="Toggle ${esc(a.name)}" aria-pressed="${on}"></button></div>
+      <div class="auto-kind">${esc(a.kind)} · ${esc(a.meta)}</div>
+      <div class="auto-desc">${esc(a.desc)}</div>
+      <div class="auto-meta">${on ? 'last run 3h ago' : 'idle'}</div>
+    </div>`;
+  }
+
+  /* ─────────────────────────────────────────────────────────────
+     PAGE: CALENDAR
+     ───────────────────────────────────────────────────────────── */
+  const CAL_EVENTS = {
+    '2026-12-03': ['AI Ethics Roundtable'],
+    '2026-12-08': ['Build Night'],
+    '2026-12-10': ['Local Model Showcase'],
+    '2026-12-14': ['Task Queue Clear'],
+    '2026-12-15': ['Launch Stories'],
+    '2026-12-16': ['Vancouver AI Meetup'],
+    '2026-12-17': ['Creative Third Thursday'],
+    '2026-12-18': ['AI Happy Hour #8'],
+    '2026-12-24': ['Christmas Eve'],
+    '2026-12-31': ["New Year's Eve"],
+  };
+  const CAL_DESC = {
+    'Task Queue Clear': 'Work queue has 0 open tasks. All evals green, repository up to date.',
+    'Launch Stories': '18:00 · Community demo evening. Bring a project and a 5-minute story.',
+    'Vancouver AI Meetup': '18:00 · Local builders and researchers. Open demo table.',
+    'Creative Third Thursday': '16:00 · Studio session. Show-and-tell for experiments.',
+    'AI Happy Hour #8': '18:00 · What Actually Shipped — short lightning talks.',
+  };
+
+  function renderCalendar() {
+    const year = 2026, month = 11; // December 2026 (0-indexed)
+    const first = new Date(year, month, 1);
+    const startDow = first.getDay();
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const today = 14;
+    const cells = [];
+    for (let i = 0; i < 42; i++) cells.push({ day: i - startDow + 1, other: (i - startDow + 1) < 1 || (i - startDow + 1) > daysInMonth });
+    const selectedKey = STATE.calSelected || '2026-12-18';
+    const selectedTitle = (CAL_EVENTS[selectedKey] || [])[0] || 'AI Happy Hour #8';
+    $('panel').innerHTML = `
+      <div class="panel-head">
+        <span class="panel-bar"></span>
+        <h1>CALENDAR</h1><span class="panel-count">8 / 11</span>
+        <span class="live-tag">LIVE</span>
+      </div>
+      <div class="page-note"><b>What this is:</b> the agent's view of your actual calendar — it reads availability and writes events locally; no stale screenshot of a planner.</div>
+      <div class="panel-body">
+        <div class="cal-wrap">
+          <div class="cal-head">
+            <div class="cal-title">DECEMBER 2026 <span class="muted" style="font-size:9px;letter-spacing:1px">· 10 events</span></div>
+            <div class="cal-nav"><button type="button" data-cal-nav="-1">‹</button><button type="button" data-cal-nav="1">›</button></div>
+          </div>
+          <div class="cal-grid">
+            ${['S','M','T','W','T','F','S'].map(d => `<div class="cal-dow">${d}</div>`).join('')}
+            ${cells.map(c => {
+              if (c.other) return `<div class="cal-day other"></div>`;
+              const key = `2026-12-${String(c.day).padStart(2, '0')}`;
+              const evs = CAL_EVENTS[key] || [];
+              return `<div class="cal-day${c.day === today ? ' today' : ''}">
+                <div class="cal-num">${c.day}</div>
+                ${evs.map(e => `<button class="cal-ev" type="button" data-cal-event="${esc(key)}|${esc(e)}" title="${esc(e)}">${esc(e)}</button>`).join('')}
+              </div>`;
+            }).join('')}
+          </div>
+          <div class="cal-detail" id="calDetail">
+            <b>${esc(selectedTitle)}</b>
+            <div>${esc(CAL_DESC[selectedTitle] || 'Calendar event · 18:00 · local time')}</div>
+            <div class="muted" style="font-size:8.5px;margin-top:4px">Click any event pill to inspect it · the calendar is read/write through the agent's calendar tool.</div>
+          </div>
+        </div>
+      </div>
+    `;
+    $('sidebar').style.display = '';
+    $('sidebar').innerHTML = sidebarBase([
+      { title: 'Remote', rows: [{ k: 'mode', v: 'POSTPONE' }, { k: 'OK', v: 'postpone event' }], button: { action: 'cal-postpone', label: 'Postpone selected event' } },
+      { title: 'Today', rows: [{ k: 'date', v: 'Mon 14 Dec' }, { k: 'events', v: '1 · queue clear' }] },
+      { title: 'Schedule', list: ['<span class="ember">▸</span> 15/12 17:00 Launch Stories', '<span class="arr">▸</span> 16/12 17:00 Community meetup', '<span class="arr">▸</span> 17/12 16:00 Third Thursday', '<span class="arr">▸</span> 18/12 16:00 AI Happy Hour #8', '<span class="arr">▸</span> 22/12 17:00 Chamber connections', '<span class="arr">▸</span> 24/12 all day Christmas Eve'] },
+    ]);
+  }
+
+  /* ─────────────────────────────────────────────────────────────
+     PAGE: PROJECTS
+     ───────────────────────────────────────────────────────────── */
+  const PROJECTS = [
+    { id: 'warden-os', name: 'Warden OS', desc: 'Agent control plane desktop — Plasma shell, live pages, widgets, local-first models.', tasks: [{ t: 'Ship local-first model docs', done: false, pr: 'high' }, { t: 'Refresh Warden OS screenshots', done: true, pr: 'medium' }, { t: 'Task loop status polish', done: true, pr: 'medium' }, { t: 'Wire goal page into prompt heartbeat', done: true, pr: 'high' }] },
+    { id: 'local-rag', name: 'Local RAG Bench', desc: 'Evaluate local embeddings + recall over project docs and notes.', tasks: [{ t: 'Index notes corpus', done: true, pr: 'medium' }, { t: 'Compare 3 embedding models', done: false, pr: 'high' }, { t: 'Publish recall report', done: false, pr: 'low' }] },
+    { id: 'agent-mesh', name: 'Agent Mesh', desc: 'Friends and BBS protocol between paired Warden nodes over Tailscale.', tasks: [{ t: 'Harden invite rotation', done: true, pr: 'high' }, { t: 'Add digest surface', done: false, pr: 'medium' }] },
+    { id: 'home-lab', name: 'Home Lab', desc: 'Local service mesh, backups, timers and machine health.', tasks: [{ t: 'Verify backup restore', done: false, pr: 'medium' }, { t: 'Disk SMART alerts', done: true, pr: 'low' }] },
+    { id: 'personal', name: 'Personal', desc: 'Catch-all for tasks that do not belong to a specific project.', tasks: [{ t: 'Book venue for demo night', done: false, pr: 'low' }] },
+  ];
+  function projectState() {
+    if (!Object.keys(STATE.projectTasks).length) {
+      PROJECTS.forEach(p => { STATE.projectTasks[p.id] = p.tasks.map(t => ({ ...t })); });
+    }
+    return STATE.projectTasks;
+  }
+  function renderProjects() {
+    const st = projectState();
+    const p = PROJECTS.find(x => x.id === STATE.projectSelected) || PROJECTS[0];
+    const tasks = st[p.id] || [];
+    const done = tasks.filter(t => t.done).length;
+    const pct = tasks.length ? Math.round(done / tasks.length * 100) : 0;
+    $('panel').innerHTML = `
+      <div class="panel-head">
+        <span class="panel-bar"></span>
+        <h1>PROJECTS</h1><span class="panel-count">9 / 11</span>
+        <span class="live-tag">LIVE</span>
+      </div>
+      <div class="page-note"><b>What this is:</b> projects and their work tasks. This is the same queue the task loop pulls from — click a task checkbox to see it respond.</div>
+      <div class="panel-body">
+        <div class="proj-wrap">
+          <div class="proj-list">
+            ${PROJECTS.map(x => {
+              const t = st[x.id] || [];
+              const d = t.filter(k => k.done).length;
+              return `<div class="proj-item${x.id === STATE.projectSelected ? ' active' : ''}" data-project="${x.id}" role="button" tabindex="0">
+                <b>${esc(x.name)}</b>
+                <div class="pmeta"><span>On Track</span><span>${t.length ? Math.round(d / t.length * 100) : 0}%</span></div>
+              </div>`;
+            }).join('')}
+          </div>
+          <div class="proj-detail">
+            <h3>${esc(p.name)}</h3>
+            <div class="pdesc">${esc(p.desc)}</div>
+            <div class="kv mono-sm" style="margin-bottom:8px"><span>On Track</span><b>${done} / ${tasks.length} tasks · ${pct}%</b></div>
+            <div class="bar" style="margin-bottom:10px"><i style="width:${pct}%"></i></div>
+            ${tasks.map((t, i) => `<div class="task-row${t.done ? ' done' : ''}">
+              <button class="box" type="button" data-task-toggle="${esc(p.id)}:${i}" aria-label="Toggle task"></button>
+              <span class="ttl">${esc(t.t)}</span>
+              <span class="pill ${t.pr === 'high' ? 'red' : t.pr === 'medium' ? 'amber' : 'blue'}">${esc(t.pr)}</span>
+            </div>`).join('')}
+          </div>
+        </div>
+      </div>
+    `;
+    $('sidebar').style.display = '';
+    $('sidebar').innerHTML = sidebarBase([
+      { title: 'Remote', rows: [{ k: 'mode', v: 'OPEN' }, { k: 'OK', v: 'open ' + p.name.toLowerCase() }] },
+      { title: 'Projects', list: PROJECTS.map(x => `<span class="${x.id === STATE.projectSelected ? 'red' : 'muted'}">●</span> ${esc(x.name)} · On Track · ${(() => { const t = st[x.id] || []; const d = t.filter(k => k.done).length; return t.length ? Math.round(d / t.length * 100) : 0; })()}%`) },
+      { title: 'Keys', list: ['<span class="arr">▸</span> project tool · 1 call', '<span class="arr">▸</span> task loop reads this queue', '<span class="arr">▸</span> tasks write to SQLite'] },
+    ]);
+  }
+
+  /* ─────────────────────────────────────────────────────────────
+     PAGE: GOAL
+     ───────────────────────────────────────────────────────────── */
+  function renderGoal() {
+    const g = STATE.goal;
+    $('panel').innerHTML = `
+      <div class="panel-head">
+        <span class="panel-bar"></span>
+        <h1>GOAL</h1><span class="panel-count">10 / 11</span>
+        <span class="live-tag">LIVE</span>
+      </div>
+      <div class="page-note"><b>What this is:</b> a standing goal injected into Warden's live prompt on an interval — not a chat message and not a hard-wired schedule for the task loop. Toggle it and watch state update.</div>
+      <div class="panel-body">
+        <div class="goal-top">
+          <div class="goal-stat"><div class="k">Interval</div><div class="v">${esc(g.interval)}</div></div>
+          <div class="goal-stat"><div class="k">Last check-in</div><div class="v">${esc(g.last)}</div></div>
+          <div class="goal-stat"><div class="k">State</div><div class="v ${g.enabled ? '' : 'off'}" id="goalState">${g.enabled ? 'ACTIVE' : 'PAUSED'}</div></div>
+        </div>
+        <div class="goal-box">
+          <h4>Standing goal</h4>
+          <textarea id="goalText" maxlength="420">${esc(g.text)}</textarea>
+          <div class="goal-actions">
+            <button class="btn primary" type="button" id="goalSave">Set goal</button>
+            <button class="btn" type="button" id="goalToggle">${g.enabled ? 'Pause' : 'Enable'}</button>
+            <span class="goal-note">${g.enabled ? 'injected into the live prompt every 5 min' : 'paused — nothing is injected'}</span>
+          </div>
+        </div>
+        <div class="two-col">
+          <div class="mini-card"><h5>What it does</h5><div>On each tick the agent-runner prepends the goal text to the live prompt, so long-running work stays pointed at the outcome without another chat turn.</div></div>
+          <div class="mini-card"><h5>Task loop is separate</h5><div>The standalone task loop starts on demand from chat, the widget, Settings → Task Loop, or an automation API call. It is not armed here and not scheduled by default.</div></div>
+        </div>
+      </div>
+    `;
+    $('sidebar').style.display = '';
+    $('sidebar').innerHTML = sidebarBase([
+      { title: 'Remote', rows: [{ k: 'mode', v: 'TOGGLE' }, { k: 'OK', v: 'toggle goal heartbeat' }], button: { action: 'goal-toggle', label: 'Toggle heartbeat' } },
+      { title: 'Heartbeat', rows: [{ k: 'state', html: `<span style="color:${g.enabled ? 'var(--ember)' : 'var(--muted)'}">${g.enabled ? 'on' : 'off'}</span>` }, { k: 'interval', v: g.interval }, { k: 'last', v: g.last }] },
+      { title: 'Goal', list: [`<span class="arr">▸</span> ${esc(g.text.slice(0, 110))}${g.text.length > 110 ? '…' : ''}`] },
+    ]);
+  }
+
+  /* ─────────────────────────────────────────────────────────────
+     PAGE: OPENCODE
+     ───────────────────────────────────────────────────────────── */
+  const OC_LINES = [
+    { who: 'You', bot: false, ts: '14:00:59', text: 'inspect the service log and tell me why the build gate failed' },
+    { who: 'OpenCode', bot: true, ts: '14:01:58', text: 'Reading the last build output and the changed files. Two failures: one missing export and a stale generated artifact.', code: '$ npm run build\nsrc/router.ts(42,11): error TS2304: Cannot find name \'routeTarget\'.\nExited with code 2 · 4.2s' },
+    { who: 'You', bot: false, ts: '14:03:12', text: 'fix it and run the tests' },
+    { who: 'OpenCode', bot: true, ts: '14:05:20', text: 'Patched the import and regenerated the runner bundle. Build passes; 84 tests passing.', code: '✓ npm run build  — exit 0\n✓ vitest run  — 84 passed\nchanged: src/router.ts' },
+  ];
+  function renderOpencode() {
+    $('panel').innerHTML = `
+      <div class="panel-head">
+        <span class="panel-bar"></span>
+        <h1>OPENCODE</h1><span class="panel-count">11 / 11</span>
+        <span class="live-tag">LIVE</span>
+      </div>
+      <div class="page-note"><b>What this is:</b> the embedded coding/apply surface — the agent can inspect, patch and verify its own source from the same desktop where it runs.</div>
+      <div class="panel-body" style="display:flex;flex-direction:column;min-height:0;flex:1">
+        <div class="oc-wrap">
+          <div class="oc-meta"><span>SESSION <b>warden · localhost:3200</b></span><span>ctx <b>10372</b></span><span>out <b>33</b></span><span>reason <b>131</b></span><span>cost <b>$0.00</b></span></div>
+          <div class="oc-stream">
+            ${OC_LINES.map(l => `<div class="oc-msg${l.bot ? '' : ' user'}">
+              <div class="meta"><b>${esc(l.who)}</b><span>${esc(l.ts)}</span></div>
+              <div class="oc-text">${esc(l.text)}</div>
+              ${l.code ? `<div class="oc-code">${esc(l.code)}</div>` : ''}
+            </div>`).join('')}
+          </div>
+        </div>
+      </div>
+    `;
+    $('sidebar').style.display = '';
+    $('sidebar').innerHTML = sidebarBase([
+      { title: 'Remote', rows: [{ k: 'mode', v: 'APPLY' }, { k: 'OK', v: 'apply proposed diff' }], button: { action: 'oc-apply', label: 'Apply demo patch' } },
+      { title: 'Session', rows: [{ k: 'warden', v: '127.0.0.1:3200' }, { k: 'id', v: 'ses_d93f0e…' }, { k: 'ctx', v: '10372 tok' }, { k: 'cost', v: '$0.00' }] },
+      { title: 'Models', list: ['<span class="ember">●</span> warden seat · local', '<span class="arr">▸</span> qwen4-35b-a3b-unlocked', '<span class="arr">▸</span> qwen3.8-flash-next', '<span class="arr">▸</span> toolcall-ft · local'] },
+    ]);
+  }
+
+  /* ─────────────────────────────────────────────────────────────
+     Router / render
+     ───────────────────────────────────────────────────────────── */
+  const RENDERERS = {
+    voice: renderVoice,
+    chat: renderChat,
+    system: renderSystem,
+    agents: renderAgents,
+    bots: renderBots,
+    memory: renderMemory,
+    automations: renderAutomations,
+    calendar: renderCalendar,
+    projects: renderProjects,
+    goal: renderGoal,
+    opencode: renderOpencode,
+  };
+
+  function setPage(id, opts = {}) {
+    if (!RENDERERS[id]) return;
+    clearTimers();
+    if (STATE.cleanup) { try { STATE.cleanup(); } catch (e) {} STATE.cleanup = null; }
+    STATE.page = id;
+    const meta = PAGES.find(p => p.id === id);
+    renderTabs();
+    (RENDERERS[id] || renderVoice)();
+    const panel = $('panel');
+    panel.scrollTop = 0;
+    if (id === 'chat' && !opts.keep) {
+      // keep extra messages when re-rendering the same page
+    }
+    $('consoleLbl').textContent = meta.label;
+    $('consoleVerb').textContent = meta.verb;
+    $('consoleSub').textContent = meta.sub;
+    if (opts.scroll !== false) {
+      const body = panel.querySelector('.panel-body');
+      if (body) body.scrollTop = 0;
+    }
+  }
+
+  /* ─────────────────────────────────────────────────────────────
+     Event delegation
+     ───────────────────────────────────────────────────────────── */
+  $('tabs').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-page]');
+    if (b) setPage(b.dataset.page);
+  });
+
+  $('panel').addEventListener('click', (e) => {
+    const t = e.target;
+    // chat quick prompts
+    const chip = t.closest('[data-chat-prompt]');
+    if (chip) { addChatPrompt(chip.dataset.chatPrompt); return; }
+    // agent card selection
+    const ac = t.closest('[data-agent]');
+    if (ac) { STATE.agentSelected = ac.dataset.agent; renderAgents(); return; }
+    // bot row selection
+    const br = t.closest('[data-bot]');
+    if (br) { STATE.botSelected = br.dataset.bot; renderBots(); return; }
+    const rot = t.closest('[data-invite-rotate]');
+    if (rot) {
+      const code = Math.floor(1000 + Math.random() * 8999);
+      drawQr(code + Date.now() % 9999);
+      toast('Invite rotated (demo) — single-use code refreshed');
+      return;
+    }
+    // memory region chips
+    const mn = t.closest('[data-mem]');
+    if (mn) { STATE.memoryNode = mn.dataset.mem; updateMemoryView(); return; }
+    // automation toggle
+    const at = t.closest('[data-auto]');
+    if (at) {
+      const id = at.dataset.auto;
+      const st = autoState();
+      st[id] = !st[id];
+      renderAutomations();
+      toast(`<b>${esc(AUTO_ITEMS.find(a => a.id === id)?.name || id)}</b> toggled ${st[id] ? 'on' : 'off'} (demo)`);
+      return;
+    }
+    // calendar event
+    const ce = t.closest('[data-cal-event]');
+    if (ce) {
+      const [key, title] = ce.dataset.calEvent.split('|');
+      STATE.calSelected = key;
+      const detail = $('calDetail');
+      if (detail) detail.innerHTML = `<b>${esc(title)}</b><div>${esc(CAL_DESC[title] || 'Calendar event · 18:00 · local time')}</div><div class="muted" style="font-size:8.5px;margin-top:4px">Selected from ${esc(key)} · click another event pill.</div>`;
+      return;
+    }
+    const cn = t.closest('[data-cal-nav]');
+    if (cn) { toast('Demo calendar · fixed to December 2026'); return; }
+    // project select
+    const pr = t.closest('[data-project]');
+    if (pr) { STATE.projectSelected = pr.dataset.project; renderProjects(); return; }
+    // task toggle
+    const tt = t.closest('[data-task-toggle]');
+    if (tt) {
+      const [pid, idx] = tt.dataset.taskToggle.split(':');
+      const st = projectState();
+      const arr = st[pid] || [];
+      if (arr[Number(idx)]) arr[Number(idx)].done = !arr[Number(idx)].done;
+      renderProjects();
+      return;
+    }
+    // goal save / toggle
+    if (t.id === 'goalSave' || t.closest('#goalSave')) {
+      const ta = $('goalText');
+      if (ta) {
+        STATE.goal.text = ta.value.trim() || STATE.goal.text;
+        renderGoal();
+        toast('<b>Standing goal</b> updated (demo)');
+      }
+      return;
+    }
+    if (t.id === 'goalToggle' || t.closest('#goalToggle')) {
+      STATE.goal.enabled = !STATE.goal.enabled;
+      STATE.goal.last = STATE.goal.enabled ? 'just now' : STATE.goal.last;
+      renderGoal();
+      toast(`Goal heartbeat ${STATE.goal.enabled ? 'enabled' : 'paused'} (demo)`);
+      return;
+    }
+  });
+
+  $('panel').addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const el = e.target.closest('[data-agent],[data-bot],[data-mem],[data-project]');
+    if (el) { e.preventDefault(); el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); }
+  });
+
+  $('sidebar').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-side-action]');
+    if (!btn) return;
+    const act = btn.dataset.sideAction;
+    if (act === 'focus-composer') { $('composerInput').focus(); return; }
+    if (act === 'agent-cycle') { cycleAgentModel(); return; }
+    if (act === 'goal-toggle') { STATE.goal.enabled = !STATE.goal.enabled; STATE.goal.last = STATE.goal.enabled ? 'just now' : STATE.goal.last; renderGoal(); return; }
+    if (act === 'auto-toggle-first') {
+      const st = autoState();
+      const first = AUTO_ITEMS.find(a => st[a.id]);
+      if (first) { st[first.id] = false; renderAutomations(); toast(`<b>${esc(first.name)}</b> paused (demo)`); }
+      return;
+    }
+    if (act === 'cal-postpone') { toast('Event postponed (demo) — the agent writes through its calendar tool'); return; }
+    if (act === 'oc-apply') { toast('Demo patch applied — build gate passed (demo)'); return; }
+    if (act === 'restart-demo') { toast('Restart issued (demo) — warden.service back in 2s'); return; }
+  });
+
+  // d-pad page navigation
+  $('console').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-dpad]');
+    if (!b) return;
+    const dir = b.dataset.dpad;
+    if (dir === 'ok') {
+      // "OK" mirrors the current page's primary demo action
+      if (STATE.page === 'voice') window.__holoCycle?.();
+      else if (STATE.page === 'agents') cycleAgentModel();
+      else if (STATE.page === 'goal') { STATE.goal.enabled = !STATE.goal.enabled; renderGoal(); }
+      else if (STATE.page === 'automations') { document.querySelector('[data-auto]')?.click(); }
+      else if (STATE.page === 'chat') $('composerInput').focus();
+      else toast(`OK · ${PAGES.find(p => p.id === STATE.page).verb} (demo)`);
+      return;
+    }
+    const idx = PAGES.findIndex(p => p.id === STATE.page);
+    const next = PAGES[(idx + (dir === 'next' ? 1 : PAGES.length - 1)) % PAGES.length];
+    setPage(next.id);
+  });
+
+  $('composer').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const inp = $('composerInput');
+    const text = inp.value.trim();
+    if (!text) return;
+    inp.value = '';
+    if (STATE.page === 'chat') {
+      addChatPrompt(text);
+    } else {
+      STATE.chatExtra.push({ who: 'You', bot: false, ts: new Date().toLocaleTimeString([], { hour12: false }), text });
+      const reply = CHAT_REPLIES[STATE.chatExtra.length % CHAT_REPLIES.length];
+      STATE.chatExtra.push({ who: 'Warden', bot: true, ts: new Date().toLocaleTimeString([], { hour12: false }), text: reply.text, tools: reply.tools });
+      toast(`<b>Warden</b> received it — opening Chat · demo reply staged`);
+      setPage('chat');
+    }
+  });
+
+  // keyboard shortcuts: Ctrl+Alt+Left/Right cycle pages, Escape closes modals/tour
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { closeWhy(); endTour(); return; }
+    if (e.ctrlKey && e.altKey && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
+      e.preventDefault();
+      const idx = PAGES.findIndex(p => p.id === STATE.page);
+      const next = PAGES[(idx + (e.key === 'ArrowRight' ? 1 : PAGES.length - 1)) % PAGES.length];
+      setPage(next.id);
+    }
+  });
+
+  /* ─────────────────────────────────────────────────────────────
+     Why modal
+     ───────────────────────────────────────────────────────────── */
+  function openWhy() { $('whyModal').classList.add('open'); }
+  function closeWhy() { $('whyModal').classList.remove('open'); }
+  $('whyBtn').addEventListener('click', openWhy);
+  $('whyClose').addEventListener('click', closeWhy);
+  $('whyBackBtn').addEventListener('click', closeWhy);
+  $('whyModal').addEventListener('click', (e) => { if (e.target === $('whyModal')) closeWhy(); });
+  $('whyTourBtn').addEventListener('click', () => { closeWhy(); startTour(); });
+
+  /* ─────────────────────────────────────────────────────────────
+     Guided tour
+     ───────────────────────────────────────────────────────────── */
+  const TOUR_STEPS = [
+    { sel: '.brand', text: 'This is <b>Warden OS</b> — the desktop your agent actually works from, not a management dashboard. The real thing is a KDE Plasma shell; this page is the clickable web demo.' },
+    { sel: '.tabs', text: 'Eleven live pages, one per part of the system. Click through them — each page shows real telemetry, controls, or state, and the right rail changes with the page.' },
+    { sel: '.console', text: 'Widgets are the input surface. This console drives the same <code>/api/desktop/*</code> state the Plasma widgets use — the wallpaper displays, the widgets act.' },
+    { sel: '.panel', text: 'Everything is wired: browser, shell, files, email, calendar, projects, memory, local models, cloud bots, and the task loop. The pages are readouts of work happening — not cards on top of a chatbot.' },
+    { sel: '#whyBtn', text: 'Ready for the thesis? Open <b>Why not a dashboard</b> for the comparison with the other agent OSes.' }
+  ];
+  const TOUR = { active: false, i: 0 };
+  function startTour() {
+    if (STATE.page !== 'voice') setPage('voice', { scroll: false });
+    TOUR.active = true; TOUR.i = 0;
+    $('tourOverlay').classList.add('open');
+    showTourStep();
+  }
+  function endTour() {
+    TOUR.active = false;
+    $('tourOverlay').classList.remove('open');
+  }
+  function showTourStep() {
+    const step = TOUR_STEPS[TOUR.i];
+    const target = document.querySelector(step.sel);
+    if (!target) { endTour(); return; }
+    const r = target.getBoundingClientRect();
+    const pad = 6;
+    const hole = $('tourHole');
+    hole.style.left = Math.max(0, r.left - pad) + 'px';
+    hole.style.top = Math.max(0, r.top - pad) + 'px';
+    hole.style.width = Math.max(20, r.width + pad * 2) + 'px';
+    hole.style.height = Math.max(20, r.height + pad * 2) + 'px';
+    $('tourStep').textContent = String(TOUR.i + 1).padStart(2, '0') + ' / ' + String(TOUR_STEPS.length).padStart(2, '0');
+    $('tourText').innerHTML = step.text;
+    $('tourCount').textContent = (TOUR.i + 1) + ' / ' + TOUR_STEPS.length;
+    $('tourPrev').style.visibility = TOUR.i === 0 ? 'hidden' : 'visible';
+    $('tourNext').textContent = TOUR.i === TOUR_STEPS.length - 1 ? 'Open comparison' : 'Next';
+    const card = $('tourCard');
+    const cw = Math.min(370, window.innerWidth - 28);
+    const ch = card.offsetHeight || 150;
+    let left = Math.min(window.innerWidth - cw - 14, Math.max(14, r.left + 12));
+    let top = r.bottom + 14;
+    if (top + ch > window.innerHeight - 14) top = Math.max(14, r.top - ch - 14);
+    if (step.sel === '#whyBtn' || r.left > window.innerWidth - 420) left = Math.max(14, r.left - cw - 12);
+    card.style.left = left + 'px';
+    card.style.top = top + 'px';
+  }
+  $('tourBtn').addEventListener('click', startTour);
+  $('tourSkip').addEventListener('click', endTour);
+  $('tourPrev').addEventListener('click', () => { if (TOUR.i > 0) { TOUR.i--; showTourStep(); } });
+  $('tourNext').addEventListener('click', () => {
+    if (TOUR.i < TOUR_STEPS.length - 1) { TOUR.i++; showTourStep(); }
+    else { endTour(); openWhy(); }
+  });
+  window.addEventListener('resize', () => { if (TOUR.active) showTourStep(); });
+
+  /* ─────────────────────────────────────────────────────────────
+     Boot
+     ───────────────────────────────────────────────────────────── */
+  // default automation state
+  autoState();
+  // project tasks initial
+  projectState();
+  // initial page
+  setPage('voice');
+})();
+</script>
+</body>
+</html>

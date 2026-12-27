@@ -1,0 +1,1134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Connecticut Water Sports | Lake Lillinonah Boat Rentals & Watersports</title>
+  <meta name="description" content="Premium boat rentals, guided watersports charters, and kids clinics on Lake Lillinonah in New Milford, CT. Professional captains, all-inclusive packages.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&family=Open+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
+  <style>
+    /* ========================================
+       Reset & Base
+       ======================================== */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --primary: #0c5ca3;
+      --primary-light: #1a7fd4;
+      --primary-dark: #094a85;
+      --accent: #f5a623;
+      --accent-hover: #e6951a;
+      --text: #2c3e50;
+      --text-light: #5a6c7d;
+      --text-muted: #8899a6;
+      --bg: #f8fafb;
+      --white: #ffffff;
+      --border: #e1e8ed;
+      --shadow: 0 4px 24px rgba(0,0,0,0.08);
+      --shadow-hover: 0 8px 40px rgba(0,0,0,0.14);
+      --radius: 12px;
+      --max-width: 1200px;
+    }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      font-family: 'Open Sans', sans-serif;
+      font-weight: 400;
+      color: var(--text);
+      background: var(--bg);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    h1, h2, h3, h4 {
+      font-family: 'Montserrat', sans-serif;
+      line-height: 1.2;
+    }
+
+    a { text-decoration: none; color: inherit; }
+    img { max-width: 100%; height: auto; display: block; }
+
+    .container {
+      max-width: var(--max-width);
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    /* ========================================
+       Navigation
+       ======================================== */
+    .nav {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 100;
+      background: rgba(255,255,255,0.97);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+      transition: box-shadow 0.3s;
+    }
+    .nav.scrolled { box-shadow: 0 2px 20px rgba(0,0,0,0.08); }
+
+    .nav-inner {
+      max-width: var(--max-width);
+      margin: 0 auto;
+      padding: 0 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 72px;
+    }
+
+    .nav-logo {
+      font-family: 'Montserrat', sans-serif;
+      font-weight: 800;
+      font-size: 1.25rem;
+      color: var(--primary);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .nav-logo svg { flex-shrink: 0; }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 32px;
+      list-style: none;
+    }
+    .nav-links a {
+      font-family: 'Montserrat', sans-serif;
+      font-weight: 500;
+      font-size: 0.9rem;
+      color: var(--text);
+      transition: color 0.2s;
+      letter-spacing: 0.01em;
+    }
+    .nav-links a:hover { color: var(--primary); }
+
+    .nav-cta {
+      background: var(--accent);
+      color: var(--white) !important;
+      padding: 10px 24px;
+      border-radius: 50px;
+      font-weight: 600 !important;
+      transition: background 0.2s, transform 0.2s;
+    }
+    .nav-cta:hover { background: var(--accent-hover); transform: translateY(-1px); }
+
+    .nav-toggle {
+      display: none;
+      background: none;
+      border: none;
+      cursor: pointer;
+      padding: 8px;
+    }
+    .nav-toggle span {
+      display: block;
+      width: 24px;
+      height: 2px;
+      background: var(--text);
+      margin: 6px 0;
+      transition: 0.3s;
+    }
+
+    /* ========================================
+       Hero
+       ======================================== */
+    .hero {
+      position: relative;
+      min-height: 85vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 120px 24px 80px;
+      background: linear-gradient(135deg, #0a4f8a 0%, #1a7fd4 40%, #2196c8 70%, #0c5ca3 100%);
+      overflow: hidden;
+    }
+
+    .hero::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background:
+        radial-gradient(ellipse at 20% 80%, rgba(255,255,255,0.08) 0%, transparent 60%),
+        radial-gradient(ellipse at 80% 20%, rgba(245,166,35,0.1) 0%, transparent 50%);
+    }
+
+    /* Animated wave */
+    .hero::after {
+      content: '';
+      position: absolute;
+      bottom: -2px;
+      left: 0;
+      right: 0;
+      height: 80px;
+      background: var(--bg);
+      clip-path: ellipse(55% 100% at 50% 100%);
+    }
+
+    .hero-content {
+      position: relative;
+      z-index: 1;
+      max-width: 800px;
+    }
+
+    .hero-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(255,255,255,0.15);
+      border: 1px solid rgba(255,255,255,0.25);
+      border-radius: 50px;
+      padding: 8px 20px;
+      font-size: 0.85rem;
+      font-weight: 500;
+      color: rgba(255,255,255,0.95);
+      margin-bottom: 24px;
+      backdrop-filter: blur(8px);
+    }
+
+    .hero h1 {
+      font-size: 3.5rem;
+      font-weight: 800;
+      color: var(--white);
+      margin-bottom: 20px;
+      text-shadow: 0 2px 20px rgba(0,0,0,0.15);
+    }
+
+    .hero p {
+      font-size: 1.2rem;
+      color: rgba(255,255,255,0.9);
+      margin-bottom: 36px;
+      max-width: 600px;
+      margin-left: auto;
+      margin-right: auto;
+      line-height: 1.7;
+    }
+
+    .hero-buttons {
+      display: flex;
+      gap: 16px;
+      justify-content: center;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 14px 32px;
+      border-radius: 50px;
+      font-family: 'Montserrat', sans-serif;
+      font-weight: 600;
+      font-size: 1rem;
+      cursor: pointer;
+      border: none;
+      transition: all 0.2s;
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      color: var(--white);
+    }
+    .btn-primary:hover { background: var(--accent-hover); transform: translateY(-2px); box-shadow: 0 4px 20px rgba(245,166,35,0.4); }
+
+    .btn-outline {
+      background: transparent;
+      color: var(--white);
+      border: 2px solid rgba(255,255,255,0.5);
+    }
+    .btn-outline:hover { background: rgba(255,255,255,0.1); border-color: var(--white); }
+
+    /* ========================================
+       Trust Bar
+       ======================================== */
+    .trust-bar {
+      padding: 40px 0;
+      background: var(--bg);
+    }
+    .trust-items {
+      display: flex;
+      justify-content: center;
+      gap: 48px;
+      flex-wrap: wrap;
+    }
+    .trust-item {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 0.95rem;
+      color: var(--text-light);
+    }
+    .trust-icon {
+      width: 44px;
+      height: 44px;
+      background: var(--white);
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 2px 12px rgba(0,0,0,0.06);
+      flex-shrink: 0;
+    }
+    .trust-icon svg { color: var(--primary); }
+    .trust-item strong { color: var(--text); display: block; }
+
+    /* ========================================
+       Section Base
+       ======================================== */
+    .section {
+      padding: 80px 0;
+    }
+
+    .section-header {
+      text-align: center;
+      margin-bottom: 56px;
+    }
+    .section-label {
+      font-family: 'Montserrat', sans-serif;
+      font-weight: 600;
+      font-size: 0.8rem;
+      letter-spacing: 0.15em;
+      text-transform: uppercase;
+      color: var(--primary);
+      margin-bottom: 12px;
+    }
+    .section-header h2 {
+      font-size: 2.4rem;
+      font-weight: 700;
+      color: var(--text);
+      margin-bottom: 16px;
+    }
+    .section-header p {
+      font-size: 1.1rem;
+      color: var(--text-light);
+      max-width: 600px;
+      margin: 0 auto;
+    }
+
+    /* ========================================
+       Service Cards (Key West Sebago style)
+       ======================================== */
+    .services-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+      gap: 32px;
+    }
+
+    .service-card {
+      background: var(--white);
+      border-radius: var(--radius);
+      overflow: hidden;
+      box-shadow: var(--shadow);
+      transition: transform 0.3s, box-shadow 0.3s;
+      display: flex;
+      flex-direction: column;
+    }
+    .service-card:hover {
+      transform: translateY(-4px);
+      box-shadow: var(--shadow-hover);
+    }
+
+    .card-image {
+      position: relative;
+      height: 240px;
+      overflow: hidden;
+    }
+    .card-image img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transition: transform 0.5s;
+    }
+    .service-card:hover .card-image img { transform: scale(1.05); }
+
+    .card-badge {
+      position: absolute;
+      top: 16px;
+      left: 16px;
+      background: var(--accent);
+      color: var(--white);
+      padding: 6px 14px;
+      border-radius: 50px;
+      font-family: 'Montserrat', sans-serif;
+      font-weight: 600;
+      font-size: 0.75rem;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+    }
+
+    .card-price-tag {
+      position: absolute;
+      bottom: 16px;
+      right: 16px;
+      background: rgba(0,0,0,0.75);
+      backdrop-filter: blur(8px);
+      color: var(--white);
+      padding: 8px 16px;
+      border-radius: 8px;
+      font-family: 'Montserrat', sans-serif;
+    }
+    .card-price-tag .from { font-size: 0.7rem; font-weight: 400; opacity: 0.8; }
+    .card-price-tag .price { font-size: 1.3rem; font-weight: 700; }
+    .card-price-tag .unit { font-size: 0.75rem; font-weight: 400; opacity: 0.8; }
+
+    .card-body {
+      padding: 24px;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .card-body h3 {
+      font-size: 1.3rem;
+      font-weight: 700;
+      margin-bottom: 8px;
+      color: var(--text);
+    }
+
+    .card-subtitle {
+      font-size: 0.85rem;
+      color: var(--text-muted);
+      margin-bottom: 16px;
+      font-weight: 500;
+    }
+
+    .card-body > p {
+      font-size: 0.95rem;
+      color: var(--text-light);
+      line-height: 1.65;
+      margin-bottom: 20px;
+    }
+
+    .card-features {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-bottom: 24px;
+      list-style: none;
+    }
+    .card-features li {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.85rem;
+      color: var(--text-light);
+    }
+    .card-features svg {
+      flex-shrink: 0;
+      color: var(--primary);
+    }
+
+    .card-actions {
+      margin-top: auto;
+      display: flex;
+      gap: 12px;
+    }
+    .card-actions .btn {
+      flex: 1;
+      justify-content: center;
+      padding: 12px 20px;
+      font-size: 0.9rem;
+    }
+    .btn-book {
+      background: var(--primary);
+      color: var(--white);
+    }
+    .btn-book:hover { background: var(--primary-dark); transform: translateY(-1px); }
+    .btn-details {
+      background: transparent;
+      color: var(--primary);
+      border: 2px solid var(--border);
+    }
+    .btn-details:hover { border-color: var(--primary); background: rgba(12,92,163,0.04); }
+
+    /* ========================================
+       About Section
+       ======================================== */
+    .about-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 64px;
+      align-items: center;
+    }
+
+    .about-image {
+      border-radius: var(--radius);
+      overflow: hidden;
+      box-shadow: var(--shadow);
+    }
+
+    .about-image-placeholder {
+      width: 100%;
+      height: 400px;
+      background: linear-gradient(135deg, var(--primary-light) 0%, var(--primary) 100%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: rgba(255,255,255,0.6);
+      font-size: 1.1rem;
+      font-weight: 500;
+    }
+
+    .about-content h2 {
+      font-size: 2.2rem;
+      font-weight: 700;
+      margin-bottom: 20px;
+    }
+
+    .about-content p {
+      font-size: 1.05rem;
+      color: var(--text-light);
+      line-height: 1.75;
+      margin-bottom: 16px;
+    }
+
+    .about-stats {
+      display: flex;
+      gap: 40px;
+      margin-top: 32px;
+    }
+    .stat {
+      text-align: center;
+    }
+    .stat-number {
+      font-family: 'Montserrat', sans-serif;
+      font-size: 2rem;
+      font-weight: 800;
+      color: var(--primary);
+    }
+    .stat-label {
+      font-size: 0.85rem;
+      color: var(--text-muted);
+      margin-top: 4px;
+    }
+
+    /* ========================================
+       Info Bar
+       ======================================== */
+    .info-section {
+      background: var(--white);
+      padding: 64px 0;
+    }
+
+    .info-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 40px;
+    }
+
+    .info-card {
+      text-align: center;
+      padding: 32px 24px;
+    }
+    .info-icon {
+      width: 64px;
+      height: 64px;
+      background: linear-gradient(135deg, rgba(12,92,163,0.08), rgba(12,92,163,0.15));
+      border-radius: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin: 0 auto 20px;
+    }
+    .info-icon svg { color: var(--primary); }
+    .info-card h3 {
+      font-size: 1.1rem;
+      font-weight: 600;
+      margin-bottom: 10px;
+    }
+    .info-card p {
+      font-size: 0.9rem;
+      color: var(--text-light);
+      line-height: 1.6;
+    }
+
+    /* ========================================
+       CTA Banner
+       ======================================== */
+    .cta-banner {
+      background: linear-gradient(135deg, var(--primary-dark) 0%, var(--primary-light) 100%);
+      padding: 80px 0;
+      text-align: center;
+      position: relative;
+      overflow: hidden;
+    }
+    .cta-banner::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(ellipse at 70% 30%, rgba(245,166,35,0.12) 0%, transparent 60%);
+    }
+    .cta-banner .container { position: relative; z-index: 1; }
+    .cta-banner h2 {
+      font-size: 2.4rem;
+      font-weight: 700;
+      color: var(--white);
+      margin-bottom: 16px;
+    }
+    .cta-banner p {
+      font-size: 1.15rem;
+      color: rgba(255,255,255,0.85);
+      margin-bottom: 32px;
+      max-width: 550px;
+      margin-left: auto;
+      margin-right: auto;
+    }
+
+    /* ========================================
+       Footer
+       ======================================== */
+    .footer {
+      background: #1a2533;
+      color: rgba(255,255,255,0.7);
+      padding: 64px 0 32px;
+    }
+
+    .footer-grid {
+      display: grid;
+      grid-template-columns: 2fr 1fr 1fr 1fr;
+      gap: 48px;
+      margin-bottom: 48px;
+    }
+
+    .footer-brand {
+      font-family: 'Montserrat', sans-serif;
+      font-weight: 700;
+      font-size: 1.2rem;
+      color: var(--white);
+      margin-bottom: 16px;
+    }
+    .footer-desc {
+      font-size: 0.9rem;
+      line-height: 1.7;
+      margin-bottom: 20px;
+    }
+
+    .footer h4 {
+      font-size: 0.85rem;
+      font-weight: 600;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--white);
+      margin-bottom: 20px;
+    }
+    .footer-links {
+      list-style: none;
+    }
+    .footer-links li { margin-bottom: 10px; }
+    .footer-links a {
+      font-size: 0.9rem;
+      color: rgba(255,255,255,0.6);
+      transition: color 0.2s;
+    }
+    .footer-links a:hover { color: var(--white); }
+
+    .footer-bottom {
+      border-top: 1px solid rgba(255,255,255,0.1);
+      padding-top: 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.85rem;
+    }
+
+    .social-links {
+      display: flex;
+      gap: 16px;
+    }
+    .social-links a {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      background: rgba(255,255,255,0.08);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: background 0.2s;
+    }
+    .social-links a:hover { background: rgba(255,255,255,0.18); }
+    .social-links svg { color: rgba(255,255,255,0.7); }
+
+    /* ========================================
+       Mobile Responsive
+       ======================================== */
+    @media (max-width: 900px) {
+      .nav-links { display: none; }
+      .nav-toggle { display: block; }
+      .nav-links.open {
+        display: flex;
+        flex-direction: column;
+        position: absolute;
+        top: 72px;
+        left: 0;
+        right: 0;
+        background: var(--white);
+        padding: 24px;
+        gap: 20px;
+        border-bottom: 1px solid var(--border);
+        box-shadow: 0 8px 24px rgba(0,0,0,0.1);
+      }
+
+      .hero h1 { font-size: 2.4rem; }
+      .hero p { font-size: 1.05rem; }
+      .hero { min-height: 70vh; padding: 100px 20px 60px; }
+
+      .services-grid { grid-template-columns: 1fr; }
+
+      .about-grid { grid-template-columns: 1fr; gap: 40px; }
+
+      .info-grid { grid-template-columns: 1fr; gap: 24px; }
+
+      .footer-grid { grid-template-columns: 1fr 1fr; gap: 32px; }
+
+      .trust-items { gap: 24px; }
+    }
+
+    @media (max-width: 480px) {
+      .hero h1 { font-size: 1.9rem; }
+      .hero-buttons { flex-direction: column; align-items: center; }
+      .btn { width: 100%; max-width: 280px; justify-content: center; }
+      .card-features { grid-template-columns: 1fr; }
+      .about-stats { flex-direction: column; gap: 20px; }
+      .footer-grid { grid-template-columns: 1fr; }
+      .footer-bottom { flex-direction: column; gap: 16px; text-align: center; }
+      .cta-banner h2 { font-size: 1.8rem; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Navigation -->
+  <nav class="nav" id="nav">
+    <div class="nav-inner">
+      <a href="#" class="nav-logo">
+        <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 20 C6 16 10 20 14 16 C18 12 22 16 22 16"/><path d="M4 17 C4 10 8 6 12 6 C16 6 20 10 20 17"/><line x1="12" y1="2" x2="12" y2="6"/><path d="M9 4 L12 2 L15 4"/></svg>
+        Connecticut Water Sports
+      </a>
+      <ul class="nav-links" id="navLinks">
+        <li><a href="#services">Adventures</a></li>
+        <li><a href="#about">Our Story</a></li>
+        <li><a href="#info">Plan Your Trip</a></li>
+        <li><a href="#contact">Contact</a></li>
+        <li><a href="https://fareharbor.com/embeds/book/connwatersports/items/?ga=UA-143031959-1,982917025.1749069965;&full-items=yes&back=https://connwatersports.com/&g4=yes" class="nav-cta" target="_blank">Book Now</a></li>
+      </ul>
+      <button class="nav-toggle" id="navToggle" aria-label="Menu">
+        <span></span><span></span><span></span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- Hero -->
+  <section class="hero">
+    <div class="hero-content">
+      <div class="hero-badge">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
+        300+ Five-Star Reviews
+      </div>
+      <h1>Unforgettable Days on Lake Lillinonah</h1>
+      <p>Premium boat rentals and guided watersports adventures with professional captains. Everything included &mdash; just bring your sense of adventure.</p>
+      <div class="hero-buttons">
+        <a href="https://fareharbor.com/embeds/book/connwatersports/items/?ga=UA-143031959-1,982917025.1749069965;&full-items=yes&back=https://connwatersports.com/&g4=yes" class="btn btn-primary" target="_blank">
+          Book Your Adventure
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+        </a>
+        <a href="#services" class="btn btn-outline">View Experiences</a>
+      </div>
+    </div>
+  </section>
+
+  <!-- Trust Bar -->
+  <div class="trust-bar">
+    <div class="container">
+      <div class="trust-items">
+        <div class="trust-item">
+          <div class="trust-icon">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          </div>
+          <div><strong>Licensed Captains</strong>25+ years experience</div>
+        </div>
+        <div class="trust-item">
+          <div class="trust-icon">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z"/></svg>
+          </div>
+          <div><strong>All-Inclusive</strong>Fuel, equipment & captain</div>
+        </div>
+        <div class="trust-item">
+          <div class="trust-icon">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>
+          </div>
+          <div><strong>No License Needed</strong>We handle everything</div>
+        </div>
+        <div class="trust-item">
+          <div class="trust-icon">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+          </div>
+          <div><strong>Open Daily</strong>9 AM &ndash; 6 PM</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Services -->
+  <section class="section" id="services">
+    <div class="container">
+      <div class="section-header">
+        <div class="section-label">Experiences</div>
+        <h2>Choose Your Adventure</h2>
+        <p>From relaxing cruises to high-energy watersports, we have the perfect experience for everyone.</p>
+      </div>
+
+      <div class="services-grid">
+
+        <!-- Pontoon Boat Rental -->
+        <div class="service-card">
+          <div class="card-image">
+            <div style="width:100%;height:100%;background:linear-gradient(135deg,#2196c8,#0c5ca3);display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,0.5);font-size:0.9rem;">Pontoon image</div>
+            <span class="card-badge">Most Popular</span>
+            <div class="card-price-tag">
+              <span class="from">from</span>
+              <span class="price"> $275</span>
+              <span class="unit">/hour</span>
+            </div>
+          </div>
+          <div class="card-body">
+            <h3>Pontoon Boat Cruise</h3>
+            <div class="card-subtitle">Up to 12 guests &bull; Professional Captain Included</div>
+            <p>Enjoy a relaxing cruise on Lake Lillinonah with your own private captain. Perfect for family outings, celebrations, or just a beautiful day on the water.</p>
+            <ul class="card-features">
+              <li>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                Licensed captain
+              </li>
+              <li>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                Fuel included
+              </li>
+              <li>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                3-person tube
+              </li>
+              <li>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                No license needed
+              </li>
+            </ul>
+            <div class="card-actions">
+              <a href="https://fareharbor.com/embeds/book/connwatersports/items/?ga=UA-143031959-1,982917025.1749069965;&full-items=yes&back=https://connwatersports.com/&g4=yes" class="btn btn-book" target="_blank">Book Now</a>
+            </div>
+          </div>
+        </div>
+
+        <!-- Watersports Charter -->
+        <div class="service-card">
+          <div class="card-image">
+            <div style="width:100%;height:100%;background:linear-gradient(135deg,#0a6eb5,#1a3a5c);display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,0.5);font-size:0.9rem;">Watersports image</div>
+            <span class="card-badge">Best Seller</span>
+            <div class="card-price-tag">
+              <span class="from">from</span>
+              <span class="price"> $320</span>
+              <span class="unit">/hour</span>
+            </div>
+          </div>
+          <div class="card-body">
+            <h3>Guided Watersports Charter</h3>
+            <div class="card-subtitle">Up to 10 guests &bull; All Skill Levels Welcome</div>
+            <p>Get on the water with expert instruction in waterskiing, wakeboarding, wakesurfing, kneeboarding, and tubing. Our pros will have you up in no time.</p>
+            <ul class="card-features">
+              <li>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                Pro instruction
+              </li>
+              <li>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                All equipment
+              </li>
+              <li>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                5 sport options
+              </li>
+              <li>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                Fuel included
+              </li>
+            </ul>
+            <div class="card-actions">
+              <a href="https://fareharbor.com/embeds/book/connwatersports/items/?ga=UA-143031959-1,982917025.1749069965;&full-items=yes&back=https://connwatersports.com/&g4=yes" class="btn btn-book" target="_blank">Book Now</a>
+            </div>
+          </div>
+        </div>
+
+        <!-- Kids Clinic -->
+        <div class="service-card">
+          <div class="card-image">
+            <div style="width:100%;height:100%;background:linear-gradient(135deg,#26a69a,#00796b);display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,0.5);font-size:0.9rem;">Kids clinic image</div>
+            <span class="card-badge">Kids Favorite</span>
+            <div class="card-price-tag">
+              <span class="from">from</span>
+              <span class="price"> $320</span>
+              <span class="unit">/hour</span>
+            </div>
+          </div>
+          <div class="card-body">
+            <h3>Kids Waterski &amp; Wakeboard Clinic</h3>
+            <div class="card-subtitle">Ages 8&ndash;14 &bull; Patient, Expert Instructors</div>
+            <p>Give your kids an unforgettable summer experience. Our certified instructors specialize in teaching young riders in a safe, encouraging environment.</p>
+            <ul class="card-features">
+              <li>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                Ages 8&ndash;14
+              </li>
+              <li>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                Small groups
+              </li>
+              <li>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                Safety focused
+              </li>
+              <li>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                All gear provided
+              </li>
+            </ul>
+            <div class="card-actions">
+              <a href="https://fareharbor.com/embeds/book/connwatersports/items/?ga=UA-143031959-1,982917025.1749069965;&full-items=yes&back=https://connwatersports.com/&g4=yes" class="btn btn-book" target="_blank">Book Now</a>
+            </div>
+          </div>
+        </div>
+
+        <!-- Fishing Charter -->
+        <div class="service-card">
+          <div class="card-image">
+            <div style="width:100%;height:100%;background:linear-gradient(135deg,#5d7a3d,#3e5c25);display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,0.5);font-size:0.9rem;">Fishing image</div>
+            <div class="card-price-tag">
+              <span class="from">from</span>
+              <span class="price"> $275</span>
+              <span class="unit">/hour</span>
+            </div>
+          </div>
+          <div class="card-body">
+            <h3>Fishing Charter</h3>
+            <div class="card-subtitle">Expert Guides &bull; All Equipment Provided</div>
+            <p>Fish the best spots on Lake Lillinonah with an experienced local guide who knows every cove, point, and drop-off. Bass, trout, walleye and more.</p>
+            <ul class="card-features">
+              <li>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                Expert guide
+              </li>
+              <li>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                Rods & tackle
+              </li>
+              <li>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                Best local spots
+              </li>
+              <li>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                All skill levels
+              </li>
+            </ul>
+            <div class="card-actions">
+              <a href="https://fareharbor.com/embeds/book/connwatersports/items/?ga=UA-143031959-1,982917025.1749069965;&full-items=yes&back=https://connwatersports.com/&g4=yes" class="btn btn-book" target="_blank">Book Now</a>
+            </div>
+          </div>
+        </div>
+
+        <!-- Long-Term Lease -->
+        <div class="service-card">
+          <div class="card-image">
+            <div style="width:100%;height:100%;background:linear-gradient(135deg,#f5a623,#e6951a);display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,0.5);font-size:0.9rem;">Pontoon lease image</div>
+            <span class="card-badge">Best Value</span>
+            <div class="card-price-tag">
+              <span class="from">starting at</span>
+              <span class="price"> Weekly</span>
+              <span class="unit">rates</span>
+            </div>
+          </div>
+          <div class="card-body">
+            <h3>Long-Term Pontoon Lease</h3>
+            <div class="card-subtitle">Weekly, Monthly &amp; Seasonal Options</div>
+            <p>Want your own boat for the summer without the hassle of ownership? Lease a fully-maintained pontoon for the week, month, or entire season.</p>
+            <ul class="card-features">
+              <li>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                Flexible terms
+              </li>
+              <li>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                Fully maintained
+              </li>
+              <li>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                Marina docking
+              </li>
+              <li>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                No ownership hassle
+              </li>
+            </ul>
+            <div class="card-actions">
+              <a href="https://fareharbor.com/embeds/book/connwatersports/items/?ga=UA-143031959-1,982917025.1749069965;&full-items=yes&back=https://connwatersports.com/&g4=yes" class="btn btn-book" target="_blank">Inquire</a>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </section>
+
+  <!-- About -->
+  <section class="info-section" id="about">
+    <div class="container">
+      <div class="about-grid">
+        <div class="about-image">
+          <div class="about-image-placeholder">About photo placeholder</div>
+        </div>
+        <div class="about-content">
+          <div class="section-label">Our Story</div>
+          <h2>A Local Lake Family</h2>
+          <p>Connecticut Water Sports was born from a lifelong love of Lake Lillinonah. What started as sharing our favorite lake with friends turned into a mission to give everyone the chance to experience this hidden gem.</p>
+          <p>With over 25 years on these waters, our captains know every cove, sunset spot, and secret swimming hole. We're not just guides &mdash; we're your hosts on the lake we call home.</p>
+          <div class="about-stats">
+            <div class="stat">
+              <div class="stat-number">25+</div>
+              <div class="stat-label">Years on the Lake</div>
+            </div>
+            <div class="stat">
+              <div class="stat-number">300+</div>
+              <div class="stat-label">5-Star Reviews</div>
+            </div>
+            <div class="stat">
+              <div class="stat-number">1000s</div>
+              <div class="stat-label">Happy Guests</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Info Section -->
+  <section class="section" id="info">
+    <div class="container">
+      <div class="section-header">
+        <div class="section-label">Plan Your Visit</div>
+        <h2>Everything You Need to Know</h2>
+      </div>
+      <div class="info-grid">
+        <div class="info-card">
+          <div class="info-icon">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0z"/><circle cx="12" cy="10" r="3"/></svg>
+          </div>
+          <h3>Location</h3>
+          <p>West Cove Marina<br>143 West St<br>New Milford, CT 06776</p>
+        </div>
+        <div class="info-card">
+          <div class="info-icon">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+          </div>
+          <h3>Hours</h3>
+          <p>Open Daily<br>9:00 AM &ndash; 6:00 PM<br>Memorial Day through Labor Day</p>
+        </div>
+        <div class="info-card">
+          <div class="info-icon">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07 19.5 19.5 0 01-6-6 19.79 19.79 0 01-3.07-8.67A2 2 0 014.11 2h3a2 2 0 012 1.72 12.84 12.84 0 00.7 2.81 2 2 0 01-.45 2.11L8.09 9.91a16 16 0 006 6l1.27-1.27a2 2 0 012.11-.45 12.84 12.84 0 002.81.7A2 2 0 0122 16.92z"/></svg>
+          </div>
+          <h3>Contact</h3>
+          <p>(860) 295-4640<br>info@connwatersports.com</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- CTA Banner -->
+  <section class="cta-banner">
+    <div class="container">
+      <h2>Ready to Get on the Water?</h2>
+      <p>Book your adventure today and create memories that last a lifetime on Lake Lillinonah.</p>
+      <a href="https://fareharbor.com/embeds/book/connwatersports/items/?ga=UA-143031959-1,982917025.1749069965;&full-items=yes&back=https://connwatersports.com/&g4=yes" class="btn btn-primary" target="_blank">
+        Book Your Adventure
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+      </a>
+    </div>
+  </section>
+
+  <!-- Footer -->
+  <footer class="footer" id="contact">
+    <div class="container">
+      <div class="footer-grid">
+        <div>
+          <div class="footer-brand">Connecticut Water Sports</div>
+          <p class="footer-desc">Premium boat rentals and guided watersports adventures on Lake Lillinonah, New Milford, Connecticut.</p>
+          <div class="social-links">
+            <a href="#" aria-label="Facebook">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/></svg>
+            </a>
+            <a href="#" aria-label="Instagram">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zM12 0C8.741 0 8.333.014 7.053.072 2.695.272.273 2.69.073 7.052.014 8.333 0 8.741 0 12c0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98C8.333 23.986 8.741 24 12 24c3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98C15.668.014 15.259 0 12 0zm0 5.838a6.162 6.162 0 100 12.324 6.162 6.162 0 000-12.324zM12 16a4 4 0 110-8 4 4 0 010 8zm6.406-11.845a1.44 1.44 0 100 2.881 1.44 1.44 0 000-2.881z"/></svg>
+            </a>
+          </div>
+        </div>
+        <div>
+          <h4>Adventures</h4>
+          <ul class="footer-links">
+            <li><a href="#services">Pontoon Cruises</a></li>
+            <li><a href="#services">Watersports Charters</a></li>
+            <li><a href="#services">Kids Clinics</a></li>
+            <li><a href="#services">Fishing Charters</a></li>
+            <li><a href="#services">Pontoon Leasing</a></li>
+          </ul>
+        </div>
+        <div>
+          <h4>Information</h4>
+          <ul class="footer-links">
+            <li><a href="#about">Our Story</a></li>
+            <li><a href="#info">Location &amp; Hours</a></li>
+            <li><a href="#">Lake Guide</a></li>
+            <li><a href="#">Policies</a></li>
+          </ul>
+        </div>
+        <div>
+          <h4>Contact</h4>
+          <ul class="footer-links">
+            <li><a href="tel:8602954640">(860) 295-4640</a></li>
+            <li><a href="mailto:info@connwatersports.com">info@connwatersports.com</a></li>
+            <li>143 West St</li>
+            <li>New Milford, CT 06776</li>
+          </ul>
+        </div>
+      </div>
+      <div class="footer-bottom">
+        <span>&copy; 2026 Connecticut Water Sports. All rights reserved.</span>
+        <span>West Cove Marina &bull; Lake Lillinonah</span>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    // Nav scroll effect
+    const nav = document.getElementById('nav');
+    window.addEventListener('scroll', () => {
+      nav.classList.toggle('scrolled', window.scrollY > 20);
+    });
+
+    // Mobile menu toggle
+    const toggle = document.getElementById('navToggle');
+    const links = document.getElementById('navLinks');
+    toggle.addEventListener('click', () => {
+      links.classList.toggle('open');
+    });
+
+    // Close mobile menu on link click
+    links.querySelectorAll('a').forEach(a => {
+      a.addEventListener('click', () => links.classList.remove('open'));
+    });
+  </script>
+</body>
+</html>

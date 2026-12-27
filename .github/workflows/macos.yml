@@ -1,0 +1,79 @@
+name: Warden macOS Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [macos]
+
+jobs:
+  build:
+    runs-on: macos-15
+    env:
+      HUSKY: "0"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install deps + build
+        run: |
+          set -e
+          npm ci --include=dev || npm install --include=dev
+          (cd container/agent-runner && (npm ci --include=dev || npm install --include=dev))
+          npm run build:agent-runner
+          npx tsc --noEmit
+          npx tsc
+
+      - name: Assemble Warden.app
+        run: |
+          set -e
+          APP=build/Warden.app
+          rm -rf "$APP"
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+          cp package.json package-lock.json "$APP/Contents/Resources/"
+          cp -R dist "$APP/Contents/Resources/dist"
+          cp -R container/agent-runner/dist "$APP/Contents/Resources/agent-runner-dist" 2>/dev/null || true
+          mkdir -p "$APP/Contents/Resources/node_modules"
+          rsync -a node_modules/ "$APP/Contents/Resources/node_modules/"
+          cp -R src public scripts install-macos.sh install-deps.sh "$APP/Contents/Resources/" 2>/dev/null || true
+          cat > "$APP/Contents/MacOS/Warden" <<'EOF'
+          #!/bin/bash
+          DIR="$(cd "$(dirname "$0")/../Resources" && pwd)"
+          cd "$DIR"
+          NODE="$(command -v node || true)"
+          [ -n "$NODE" ] || for c in /opt/homebrew/bin/node /usr/local/bin/node; do [ -x "$c" ] && NODE="$c" && break; done
+          [ -n "$NODE" ] || { echo "Node.js not found — install with: brew install node" >&2; exit 1; }
+          exec "$NODE" dist/index.js "$@"
+          EOF
+          chmod +x "$APP/Contents/MacOS/Warden"
+          cat > "$APP/Contents/Info.plist" <<'EOF'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>CFBundleName</key><string>Warden</string>
+            <key>CFBundleIdentifier</key><string>com.warden.warden</string>
+            <key>CFBundleVersion</key><string>1.0</string>
+            <key>CFBundleShortVersionString</key><string>1.0</string>
+            <key>CFBundleExecutable</key><string>Warden</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>LSMinimumSystemVersion</key><string>13.0</string>
+          </dict></plist>
+          EOF
+
+      - name: Create DMG
+        run: |
+          set -e
+          mkdir -p build/dmg
+          cp -R build/Warden.app build/dmg/
+          ln -s /Applications build/dmg/Applications
+          hdiutil create -volname Warden -srcfolder build/dmg -ov -format UDZO build/Warden.dmg
+
+      - name: Upload DMG
+        uses: actions/upload-artifact@v4
+        with:
+          name: Warden-macOS-arm64
+          path: build/Warden.dmg
+          if-no-files-found: error

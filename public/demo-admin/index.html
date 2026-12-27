@@ -1,0 +1,1107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+<meta name="theme-color" content="#2563eb">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" type="image/png" href="/warden-logo.png">
+<link rel="apple-touch-icon" href="/warden-logo.png">
+<title>Warden - Admin Dashboard</title>
+<meta name="description" content="Warden Admin Dashboard - Manage groups, users, and system configuration.">
+<meta name="robots" content="noindex, nofollow">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css?v=20260402a">
+</head>
+<body>
+<div class="app">
+  <!-- Mobile sidebar overlay -->
+  <div class="sidebar-overlay" id="sidebarOverlay" onclick="Warden.closeSidebar()"></div>
+
+  <!-- Sidebar -->
+  <aside class="sidebar" id="sidebar">
+    <div class="sidebar-logo">
+      <img src="/warden-logo.png" width="28" height="28" alt="" style="border-radius:6px">
+      <span class="sidebar-logo-text">Warden</span>
+    </div>
+    <nav class="sidebar-nav">
+      <a class="nav-item active" data-view="home" data-tooltip="Dashboard">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+        <span>Dashboard</span>
+      </a>
+      <a class="nav-item" data-view="chat" data-tooltip="Chat">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>
+        <span>Chat</span>
+        <span class="nav-badge hidden" id="chatBadge">0</span>
+      </a>
+      <a class="nav-item" data-view="files" data-tooltip="Files">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/></svg>
+        <span>Files</span>
+      </a>
+      <a class="nav-item" data-view="tasks" data-tooltip="Automation">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83 0 2 2 0 010-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
+        <span>Automation</span>
+      </a>
+      <a class="nav-item" data-view="skills" data-tooltip="Skills">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+        <span>Skills</span>
+      </a>
+      <a class="nav-item" data-view="vault" data-tooltip="Vault">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg>
+        <span>Vault</span>
+      </a>
+      <a class="nav-item" data-view="settings" data-tooltip="Settings">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83 0 2 2 0 010-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
+        <span>Settings</span>
+      </a>
+      <a class="nav-item" data-view="users" data-tooltip="Users">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>
+        <span>Users</span>
+      </a>
+      <a class="nav-item" data-view="apikeys" data-tooltip="API Keys">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 11-7.778 7.778 5.5 5.5 0 017.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>
+        <span>API Keys</span>
+      </a>
+      <a class="nav-item" data-view="backup" data-tooltip="Backup">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+        <span>Backup</span>
+      </a>
+      <a class="nav-item" id="btnFullscreen" onclick="event.stopPropagation();Warden.toggleFullscreen();" style="margin-top:auto;cursor:pointer;" data-tooltip="Fullscreen">
+        <svg class="nav-icon fs-icon-expand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 00-2 2v3"/><path d="M21 8V5a2 2 0 00-2-2h-3"/><path d="M3 16v3a2 2 0 002 2h3"/><path d="M16 21h3a2 2 0 002-2v-3"/></svg>
+        <svg class="nav-icon fs-icon-compress" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none"><path d="M8 3v3a2 2 0 01-2 2H3"/><path d="M21 8h-3a2 2 0 01-2-2V3"/><path d="M3 16h3a2 2 0 012 2v3"/><path d="M16 21v-3a2 2 0 012-2h3"/></svg>
+        <span>Fullscreen</span>
+      </a>
+      <a class="nav-item" onclick="localStorage.removeItem('warden-admin-session');window.location.href='/login'" style="opacity:0.7;cursor:pointer;" data-tooltip="Logout">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+        <span>Logout</span>
+      </a>
+    </nav>
+    <div class="sidebar-footer">
+      <div class="sidebar-status" id="sidebarStatus">
+        <span class="status-dot"></span>
+        <span class="status-text" id="statusText">Connecting...</span>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Main -->
+  <div class="main">
+    <!-- Topbar -->
+    <header class="topbar">
+      <button class="hamburger-btn topbar-btn" id="btnMenuToggle" title="Menu" onclick="Warden.toggleSidebar()">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+      </button>
+      <div class="topbar-search">
+        <svg class="topbar-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <input type="text" class="topbar-search-input" id="globalSearch" placeholder="Search... (Ctrl+K)">
+      </div>
+      <div class="topbar-actions">
+        <div class="notif-wrap">
+          <button class="topbar-btn" id="btnNotifications" title="Notifications">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg>
+            <span class="notification-badge hidden" id="notifBadge">0</span>
+          </button>
+          <div class="notif-dropdown hidden" id="notifDropdown">
+            <div class="notif-dropdown-header">
+              <span>Notifications</span>
+              <button class="notif-clear-btn" id="notifClearAll">Clear all</button>
+            </div>
+            <div class="notif-dropdown-list" id="notifDropdownList">
+              <div class="notif-empty">No notifications</div>
+            </div>
+          </div>
+        </div>
+        <button class="topbar-btn" id="btnThemeToggle" title="Toggle theme">
+          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Content -->
+    <div class="content">
+      <!-- Home -->
+      <section class="view active" id="view-home">
+        <div class="view-title-row">
+          <h1 class="view-title">Dashboard</h1>
+        </div>
+        <div class="kpi-grid" id="kpiGrid">
+          <div class="kpi-card">
+            <div class="kpi-label">Groups</div>
+            <div class="kpi-value">4</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Active Containers</div>
+            <div class="kpi-value">1</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Messages Today</div>
+            <div class="kpi-value">147</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Uptime</div>
+            <div class="kpi-value">10d 0h</div>
+          </div>
+        </div>
+        <div class="home-grid">
+          <div class="home-panel">
+            <div class="panel-header">
+              <h3 class="panel-title">Activity Feed</h3>
+            </div>
+            <div class="panel-body" id="activityFeed">
+              <div style="font-size:13px;color:var(--text-secondary);display:flex;flex-direction:column;gap:10px;">
+                <div><strong>Engineering</strong> — Reading: project-timeline.md <span style="opacity:0.5">2m ago</span></div>
+                <div><strong>Finance</strong> — Weekly expense summary completed <span style="opacity:0.5">3h ago</span></div>
+                <div><strong>Sales</strong> — Generated proposal for Johnson Corp <span style="opacity:0.5">5h ago</span></div>
+                <div><strong>Engineering</strong> — BESS vendor comparison updated <span style="opacity:0.5">8h ago</span></div>
+                <div><strong>Admin</strong> — Backup completed (45 MB incremental) <span style="opacity:0.5">12h ago</span></div>
+              </div>
+            </div>
+          </div>
+          <div class="home-panel">
+            <div class="panel-header">
+              <h3 class="panel-title">Quick Actions</h3>
+            </div>
+            <div class="panel-body">
+              <div class="quick-actions">
+                <button class="quick-action-btn" onclick="Warden.navigateTo('chat')">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>
+                  New Chat
+                </button>
+                <button class="quick-action-btn" onclick="Warden.navigateTo('files')">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                  Upload Files
+                </button>
+                <button class="quick-action-btn" onclick="Warden.navigateTo('skills')">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+                  Run Skill
+                </button>
+              </div>
+            </div>
+            <div class="panel-header" style="margin-top:16px">
+              <h3 class="panel-title">System Health</h3>
+            </div>
+            <div class="panel-body" id="systemHealth">
+              <div style="font-size:13px;color:var(--text-secondary);display:flex;flex-direction:column;gap:8px;">
+                <div style="display:flex;justify-content:space-between"><span>Memory</span><span style="color:var(--green)">245 MB / 2 GB</span></div>
+                <div style="display:flex;justify-content:space-between"><span>Heap Used</span><span style="color:var(--green)">120 MB</span></div>
+                <div style="display:flex;justify-content:space-between"><span>Ollama</span><span style="color:var(--green)">Connected</span></div>
+                <div style="display:flex;justify-content:space-between"><span>Containers</span><span>1 running / 5 max</span></div>
+                <div style="display:flex;justify-content:space-between"><span>DB Size</span><span>7.5 MB</span></div>
+              </div>
+            </div>
+            <div class="panel-header" style="margin-top:16px;display:flex;align-items:center;justify-content:space-between">
+              <h3 class="panel-title">Stress Test</h3>
+              <div style="display:flex;gap:6px;align-items:center">
+                <input class="setting-input" type="number" id="stressCountHome" value="10" min="1" max="100" style="width:60px;padding:4px 6px;font-size:.8rem">
+                <button class="btn btn-ghost btn-sm" id="btnStressHeavyHome" onclick="Warden.runStressTest('Home','heavy')" style="font-size:.8rem" title="Cold boot with TypeScript compile">Heavy</button>
+                <button class="btn btn-ghost btn-sm" id="btnStressLightHome" onclick="Warden.runStressTest('Home','light')" style="font-size:.8rem" title="Pre-compiled, realistic boot">Light</button>
+              </div>
+            </div>
+            <div class="panel-body">
+              <div id="stressStatusHome" class="dim" style="font-size:.8rem"></div>
+              <div id="stressResultsHome" style="display:none">
+                <div id="stressSummaryHome" style="font-size:.8rem"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Chat -->
+      <section class="view" id="view-chat">
+        <div class="chat-header">
+          <select class="chat-group-select" id="chatGroupSelect" onchange="Warden.switchChat(this.value)">
+            <option value="web:dashboard">Admin</option>
+          </select>
+        </div>
+        <div class="chat-messages" id="chatMessages">
+          <div class="chat-empty-state" id="chatEmptyState">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="width:48px;height:48px;color:var(--color-text-tertiary)"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>
+            <p class="empty-title">No messages yet</p>
+            <p class="empty-desc">Start a conversation with your assistant.</p>
+          </div>
+        </div>
+        <div class="typing-indicator hidden" id="typingIndicator">
+          <span class="typing-dot"></span>
+          <span class="typing-dot"></span>
+          <span class="typing-dot"></span>
+          <div class="typing-status"></div>
+          <button class="typing-stop-btn" onclick="Warden.stopChatProcessing()">Stop</button>
+        </div>
+        <div class="voice-status hidden" id="voiceStatus">
+          <span class="voice-status-dot"></span>
+          <span class="voice-status-text" id="voiceStatusText">Listening...</span>
+        </div>
+        <div class="chat-drop-overlay hidden" id="chatDropOverlay">
+          <div class="drop-overlay-inner">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:48px;height:48px"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <p>Drop to attach file</p>
+          </div>
+        </div>
+        <div class="chat-input-area">
+          <input type="file" id="chatFileInput" hidden>
+          <div class="chat-input-tools">
+            <select id="modelSelect" class="model-select" title="Model">
+              <option value="">Auto</option>
+              <option value="opus">Opus</option>
+              <option value="sonnet">Sonnet</option>
+            </select>
+            <button class="attach-btn" id="chatAttachBtn" title="Attach file">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48"/></svg>
+            </button>
+            <button class="voice-btn" id="voiceBtn" title="Hold to talk">
+              <svg class="voice-mic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z"/><path d="M19 10v2a7 7 0 01-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+            </button>
+            <div style="flex:1"></div>
+          </div>
+          <div class="chat-input-row">
+            <textarea id="chatInput" placeholder="Message your assistant..." rows="1"></textarea>
+            <button class="chat-send-btn" id="chatSend" title="Send message">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Files -->
+      <section class="view" id="view-files">
+        <div class="view-title-row">
+          <h1 class="view-title">Files</h1>
+          <div class="view-actions">
+            <button class="btn btn-ghost hidden" id="btnScrubSelected">Scrub Selected</button>
+            <button class="btn btn-ghost" id="btnScrubAll">Scrub All</button>
+            <button class="btn btn-ghost" id="btnNewFolder">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:16px;height:16px"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/></svg>
+              New Folder
+            </button>
+            <label class="scrub-toggle" title="Scrub uploaded files for PII">
+              <input type="checkbox" id="scrubOnUpload"> Scrub
+            </label>
+            <button class="btn btn-primary" id="btnUpload">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:16px;height:16px"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              Upload
+            </button>
+            <input type="file" id="fileUploadInput" multiple hidden>
+          </div>
+        </div>
+        <div class="breadcrumbs" id="breadcrumbs"></div>
+        <div class="file-list" id="fileList">
+          <div class="skeleton-container">
+            <div class="skeleton skeleton-line"></div>
+            <div class="skeleton skeleton-line"></div>
+            <div class="skeleton skeleton-line short"></div>
+          </div>
+        </div>
+        <div class="drop-overlay hidden" id="dropOverlay">
+          <div class="drop-overlay-inner">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:48px;height:48px"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <p>Drop files to upload</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Automation -->
+      <section class="view" id="view-tasks">
+        <div class="view-title-row">
+          <h1 class="view-title">Automation</h1>
+          <div class="view-actions">
+            <button class="btn btn-primary btn-sm" onclick="Warden.openTaskForm()">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              New Automation
+            </button>
+          </div>
+        </div>
+        <div class="form-row" style="margin-bottom:16px;align-items:center">
+          <div class="form-group" style="flex:0 0 auto;margin-bottom:0">
+            <label class="form-label" style="margin-bottom:4px;display:block;font-size:12px;color:var(--text-secondary)">Global Model</label>
+            <select id="automationModelSelect" class="form-select" style="min-width:180px" onchange="Warden.saveAutomationModel()">
+              <option value="">Default (Claude)</option>
+              <option value="opus" style="color:#ea580c">Opus</option>
+              <option value="sonnet" style="color:#ea580c">Sonnet</option>
+              <option disabled>── Local ──</option>
+            </select>
+          </div>
+          <span class="empty-desc" style="margin-left:12px;font-size:13px">Select the model to use for all automations</span>
+        </div>
+        <div class="tasks-list" id="tasksList">
+          <div class="skeleton-container">
+            <div class="skeleton skeleton-line"></div>
+            <div class="skeleton skeleton-line short"></div>
+          </div>
+        </div>
+        <h3 class="section-title" style="margin-top:24px">Templates</h3>
+        <p class="empty-desc" style="margin-bottom:12px">Click a template to pre-fill the automation form.</p>
+        <div class="auto-templates-grid" id="autoTemplatesGrid"></div>
+      </section>
+
+      <!-- Skills -->
+      <section class="view" id="view-skills">
+        <div class="view-title-row">
+          <h1 class="view-title">Skills</h1>
+        </div>
+        <div class="skills-grid" id="skillsGrid"></div>
+      </section>
+
+      <!-- Vault -->
+      <section class="view" id="view-vault">
+        <div class="view-title-row">
+          <h1 class="view-title">PII Vault</h1>
+          <div class="view-actions">
+            <button class="btn btn-ghost" id="btnVaultDict">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:16px;height:16px"><path d="M4 19.5A2.5 2.5 0 016.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 014 19.5v-15A2.5 2.5 0 016.5 2z"/></svg>
+              Dictionary
+            </button>
+          </div>
+        </div>
+        <div class="vault-layout">
+          <div class="vault-list" id="vaultList">
+            <div class="empty-state">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="width:40px;height:40px"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg>
+              <p class="empty-title">No scrubbed files</p>
+              <p class="empty-desc">Select files in the Files view and click Scrub.</p>
+            </div>
+          </div>
+          <div class="vault-detail hidden" id="vaultDetail">
+            <div class="vault-detail-header">
+              <span class="vault-detail-title" id="vaultDetailTitle"></span>
+              <div class="vault-detail-actions">
+                <button class="btn btn-primary btn-sm" id="btnRecombine">Recombine</button>
+                <button class="btn btn-danger btn-sm" id="btnVaultDelete">Delete</button>
+                <button class="btn btn-ghost btn-sm" id="btnVaultClose">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:16px;height:16px"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                </button>
+              </div>
+            </div>
+            <div class="vault-tabs">
+              <button class="vault-tab active" data-tab="scrubbed">Scrubbed</button>
+              <button class="vault-tab" data-tab="mapping">Mapping</button>
+            </div>
+            <div class="vault-detail-body">
+              <pre class="vault-content" id="vaultScrubbedContent"></pre>
+              <div class="vault-mapping hidden" id="vaultMappingContent"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Settings -->
+      <section class="view" id="view-settings">
+        <div class="view-title-row">
+          <h1 class="view-title">Groups</h1>
+          <button class="btn btn-primary btn-sm" onclick="Warden.openAddSessionModal()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            Add Group
+          </button>
+        </div>
+        <div class="session-grid" id="sessionGrid">
+          <div class="skeleton-container"><div class="skeleton skeleton-card"></div></div>
+          <div class="skeleton-container"><div class="skeleton skeleton-card"></div></div>
+          <div class="skeleton-container"><div class="skeleton skeleton-card"></div></div>
+        </div>
+
+        <div class="session-links-section" style="margin-top:24px">
+          <div class="view-title-row">
+            <h3 class="section-title" style="margin:0">Linked Sessions</h3>
+            <button class="btn btn-ghost btn-sm" onclick="Warden.openLinkSessionsModal()">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71"/></svg>
+              Link Sessions
+            </button>
+          </div>
+          <div id="sessionLinks"></div>
+        </div>
+
+        <!-- People section removed — manage users via the Users view -->
+
+        <details class="settings-details" open>
+          <summary class="settings-summary">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-2 2 2 2 0 01-2-2v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83 0 2 2 0 010-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 01-2-2 2 2 0 012-2h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 010-2.83 2 2 0 012.83 0l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 012-2 2 2 0 012 2v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 0 2 2 0 010 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 012 2 2 2 0 01-2 2h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
+            Settings
+          </summary>
+          <div class="settings-grid" id="settingsContent">
+            <div class="skeleton-container"><div class="skeleton skeleton-card"></div></div>
+          </div>
+
+          <h3 class="section-title" style="margin-top:32px">Admin Password</h3>
+          <div class="settings-grid" id="adminPasswordSection">
+            <div class="setting-card"><div class="setting-label">Current Password</div><input class="setting-input" id="adminCurrentPassword" type="password" placeholder="Current password" autocomplete="current-password"></div>
+            <div class="setting-card"><div class="setting-label">New Password</div><input class="setting-input" id="adminNewPassword" type="password" placeholder="New password (min 6 chars)" autocomplete="new-password"></div>
+            <div class="setting-card"><div class="setting-label">Confirm Password</div><input class="setting-input" id="adminConfirmPassword" type="password" placeholder="Confirm new password" autocomplete="new-password"></div>
+            <div class="setting-card" style="display:flex;align-items:center;gap:12px">
+              <button class="btn btn-primary btn-sm" onclick="Warden.changeAdminPassword()">Change Password</button>
+              <span class="dim" id="adminPasswordStatus"></span>
+            </div>
+          </div>
+
+          <h3 class="section-title" style="margin-top:32px">Data Scrubber</h3>
+          <div class="settings-grid">
+            <div class="setting-card"><div class="setting-label">Ollama URL</div><input class="setting-input" id="ollamaUrl" type="text" placeholder="http://127.0.0.1:11434"></div>
+            <div class="setting-card"><div class="setting-label">PII Scrub Model</div><input class="setting-input" id="ollamaModel" type="text" placeholder="granite4:latest" value="granite4:latest"></div>
+            <div class="setting-card" style="display:flex;align-items:center;gap:8px;">
+              <button class="btn btn-primary btn-sm" id="btnTestOllama">Test Connection</button>
+              <span class="dim" id="ollamaStatus"></span>
+            </div>
+          </div>
+
+          <!-- Global Default Model -->
+          <div class="setting-card" style="margin:16px 0;">
+            <div class="setting-label" style="font-weight:600;margin-bottom:4px;">Default Model</div>
+            <p class="dim" style="font-size:.78rem;margin:0 0 12px;">The model every chat uses when no per-chat override is set.</p>
+            <select class="setting-input" data-setting="globalDefaultModel" id="globalDefaultModelSelect" style="appearance:auto;-webkit-appearance:menulist;max-width:320px;">
+              <option value="">Auto (Claude Sonnet)</option>
+            </select>
+          </div>
+
+          <div class="setting-card" style="display:flex;align-items:center;gap:12px;margin:16px 0;">
+            <label class="toggle-switch">
+              <input type="checkbox" id="ollamaEnabledToggle">
+              <span class="toggle-slider"></span>
+            </label>
+            <div style="flex:1;">
+              <div class="setting-label" style="margin:0;font-weight:600;">Use Ollama</div>
+              <div class="dim" style="font-size:.8rem;">Enable local model option in the model dropdown</div>
+            </div>
+            <div class="setting-card" style="margin:0;min-width:200px;" id="ollamaSettings">
+              <div class="setting-label">Model</div>
+              <select class="setting-input" id="ollamaChatModelInput" style="appearance:auto;-webkit-appearance:menulist;">
+                <option value="">Loading...</option>
+              </select>
+            </div>
+          </div>
+          <div style="margin-top:12px;">
+            <button class="btn btn-secondary btn-sm" id="btnSaveOllama">Save Ollama Settings</button>
+          </div>
+
+          <!-- Friendly Model Names -->
+          <div class="setting-card" style="margin-top:16px;">
+            <div class="setting-label" style="font-weight:600;margin-bottom:4px;">Friendly model names</div>
+            <p class="dim" style="font-size:.78rem;margin:0 0 12px;">Rename Ollama models for users in the dashboard. Blank = use the original name.</p>
+            <div id="ollamaFriendlyList">
+              <p class="dim" style="font-size:.78rem;">Loading models...</p>
+            </div>
+            <div style="margin-top:10px;display:flex;align-items:center;gap:10px;">
+              <button class="btn btn-secondary btn-sm" id="btnSaveFriendlyNames">Save Friendly Names</button>
+              <span class="dim" id="friendlyNamesStatus" style="font-size:.78rem;"></span>
+            </div>
+          </div>
+
+          <!-- Hidden fields to keep JS references working -->
+          <select id="ollamaDefaultMode" style="display:none;"><option value="local" selected>Local Only</option></select>
+
+          <h3 class="section-title" style="margin-top:32px">Email Accounts</h3>
+          <div id="adminEmailList">
+            <p class="dim" style="font-size:13px">Loading...</p>
+          </div>
+        </details>
+      </section>
+
+      <!-- Users -->
+      <section class="view" id="view-users">
+        <div class="view-title-row">
+          <h1 class="view-title">User Management</h1>
+          <div class="view-actions">
+            <button class="btn btn-primary" onclick="Warden.openUserForm()">+ New User</button>
+          </div>
+        </div>
+        <div id="usersList"></div>
+      </section>
+
+      <!-- API Keys -->
+      <section class="view" id="view-apikeys">
+        <div class="view-title-row">
+          <h1 class="view-title">API Keys &amp; Usage</h1>
+        </div>
+        <div class="setting-section">
+          <p style="font-size:.85rem;color:var(--color-text-secondary);margin:0 0 12px;">
+            Manage per-user API keys and usage quotas. Users with their own key bypass the shared quota.
+          </p>
+        </div>
+
+        <div id="adminApiKeysContent"></div>
+      </section>
+
+      <!-- Backup & Restore -->
+      <section class="view" id="view-backup">
+        <div class="view-title-row">
+          <h1 class="view-title">Backup &amp; Restore</h1>
+          <div class="view-actions" style="gap:8px;display:flex;flex-wrap:wrap;">
+            <button class="btn btn-primary" id="btnBackupFull">Back Up Everything Now</button>
+            <button class="btn btn-secondary" id="btnBackupIncr">Back Up Recent Changes</button>
+          </div>
+        </div>
+
+        <div class="setting-section">
+          <p style="font-size:.85rem;color:var(--color-text-secondary);margin:0 0 12px;">
+            <strong>Back Up Everything</strong> saves your entire system &mdash; database, groups, agent memory, and settings.<br>
+            <strong>Back Up Recent Changes</strong> only saves files that changed since the last backup (much faster).
+          </p>
+        </div>
+
+        <!-- Schedule config -->
+        <div class="setting-section">
+          <div class="setting-section-title">Automatic Backups</div>
+
+          <div class="setting-card">
+            <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">
+              <label style="display:flex;align-items:center;gap:6px;font-size:.85rem;font-weight:500;color:var(--color-text-secondary)"><input type="checkbox" id="backupFullEnabled"> Back up everything automatically</label>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:.85rem;">
+              <span>Every</span>
+              <select class="setting-input" id="backupFullFreq" style="width:auto;min-width:100px;appearance:auto;-webkit-appearance:menulist;">
+                <option value="day">day</option>
+                <option value="week">week</option>
+                <option value="month">month</option>
+              </select>
+              <span id="backupFullDayWrap" style="display:none;">on
+                <select class="setting-input" id="backupFullDay" style="width:auto;min-width:110px;appearance:auto;-webkit-appearance:menulist;">
+                  <option value="0">Sunday</option>
+                  <option value="1">Monday</option>
+                  <option value="2">Tuesday</option>
+                  <option value="3">Wednesday</option>
+                  <option value="4">Thursday</option>
+                  <option value="5">Friday</option>
+                  <option value="6">Saturday</option>
+                </select>
+              </span>
+              <span id="backupFullDateWrap" style="display:none;">on the
+                <select class="setting-input" id="backupFullDate" style="width:auto;min-width:60px;appearance:auto;-webkit-appearance:menulist;">
+                </select>
+              </span>
+              <span>at</span>
+              <select class="setting-input" id="backupFullHour" style="width:auto;min-width:90px;appearance:auto;-webkit-appearance:menulist;">
+                <option value="0">12 AM</option><option value="1">1 AM</option><option value="2">2 AM</option>
+                <option value="3">3 AM</option><option value="4">4 AM</option><option value="5">5 AM</option>
+                <option value="6">6 AM</option><option value="7">7 AM</option><option value="8">8 AM</option>
+                <option value="9">9 AM</option><option value="10">10 AM</option><option value="11">11 AM</option>
+                <option value="12">12 PM</option><option value="13">1 PM</option><option value="14">2 PM</option>
+                <option value="15">3 PM</option><option value="16">4 PM</option><option value="17">5 PM</option>
+                <option value="18">6 PM</option><option value="19">7 PM</option><option value="20">8 PM</option>
+                <option value="21">9 PM</option><option value="22">10 PM</option><option value="23">11 PM</option>
+              </select>
+            </div>
+            <input type="hidden" id="backupFullCron">
+          </div>
+
+          <div class="setting-card">
+            <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">
+              <label style="display:flex;align-items:center;gap:6px;font-size:.85rem;font-weight:500;color:var(--color-text-secondary)"><input type="checkbox" id="backupIncrEnabled"> Back up recent changes automatically</label>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:.85rem;">
+              <span>Every</span>
+              <select class="setting-input" id="backupIncrFreq" style="width:auto;min-width:130px;appearance:auto;-webkit-appearance:menulist;">
+                <option value="15">15 minutes</option>
+                <option value="30">30 minutes</option>
+                <option value="60">1 hour</option>
+                <option value="120">2 hours</option>
+                <option value="240">4 hours</option>
+                <option value="360">6 hours</option>
+                <option value="720">12 hours</option>
+              </select>
+            </div>
+            <input type="hidden" id="backupIncrCron">
+          </div>
+
+          <div class="setting-card">
+            <div class="setting-label">Delete old backups after</div>
+            <div style="display:flex;align-items:center;gap:8px;font-size:.85rem;">
+              <input class="setting-input" id="backupRetainDays" type="number" min="0" value="30" style="width:70px;">
+              <span>days</span>
+              <span style="color:var(--color-text-secondary);">(set to 0 to keep forever)</span>
+            </div>
+          </div>
+
+          <div class="setting-card" style="display:flex;gap:8px;align-items:center">
+            <button class="btn btn-primary btn-sm" id="btnSaveBackupConfig">Save Settings</button>
+            <span class="dim" id="backupConfigStatus"></span>
+          </div>
+        </div>
+
+        <!-- Backup list -->
+        <div class="setting-section" style="margin-top:0">
+          <div class="setting-section-title">Your Backups</div>
+          <div id="backupList"><div class="empty-state"><p class="empty-title">Loading...</p></div></div>
+        </div>
+
+        <!-- Stress Test -->
+        <details class="settings-details">
+          <summary class="settings-summary">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:18px;height:18px"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+            Container Stress Test
+          </summary>
+          <div class="setting-section">
+            <p class="dim" style="margin:0 0 12px">Spawn N containers to measure boot times and system load. <strong>Heavy</strong> = cold boot with tsc compile (worst case). <strong>Light</strong> = pre-compiled (realistic).</p>
+            <div style="display:flex;gap:8px;align-items:center">
+              <label>Containers:</label>
+              <input class="setting-input" type="number" id="stressCount" value="10" min="1" max="100" style="width:70px">
+              <button class="btn btn-primary btn-sm" id="btnStressHeavy" onclick="Warden.runStressTest('','heavy')">Heavy</button>
+              <button class="btn btn-secondary btn-sm" id="btnStressLight" onclick="Warden.runStressTest('','light')">Light</button>
+              <span class="dim" id="stressStatus"></span>
+            </div>
+            <div id="stressResults" style="margin-top:12px;display:none">
+              <div id="stressSummary" class="setting-card" style="margin:0"></div>
+              <details style="margin-top:8px">
+                <summary class="dim" style="cursor:pointer">Per-container breakdown</summary>
+                <div id="stressPerContainer" style="margin-top:4px"></div>
+              </details>
+            </div>
+          </div>
+        </details>
+      </section>
+
+    </div>
+  </div>
+</div>
+
+<!-- Command Palette -->
+<div class="command-palette-overlay hidden" id="commandPalette">
+  <div class="command-palette">
+    <div class="command-palette-input-wrap">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:20px;height:20px;color:var(--color-text-tertiary)"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+      <input type="text" class="command-palette-input" id="commandInput" placeholder="Type a command...">
+    </div>
+    <div class="command-palette-results" id="commandResults"></div>
+  </div>
+</div>
+
+<!-- Preview Modal -->
+<div class="modal-overlay hidden" id="previewModal">
+  <div class="modal-backdrop"></div>
+  <div class="modal modal-lg">
+    <div class="modal-header">
+      <span class="modal-title" id="previewTitle"></span>
+      <button class="modal-close" onclick="Warden.closePreview()">&times;</button>
+    </div>
+    <pre class="modal-body modal-body-code" id="previewBody"></pre>
+  </div>
+</div>
+
+<!-- Confirm Modal -->
+<div class="modal-overlay hidden" id="confirmModal">
+  <div class="modal-backdrop"></div>
+  <div class="modal modal-sm">
+    <div class="modal-header">
+      <span class="modal-title" id="confirmTitle"></span>
+    </div>
+    <div class="modal-body" id="confirmBody"></div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" id="confirmCancel">Cancel</button>
+      <button class="btn btn-primary" id="confirmOk">Confirm</button>
+    </div>
+  </div>
+</div>
+
+<!-- Scrub Progress Modal -->
+<div class="modal-overlay hidden" id="scrubModal">
+  <div class="modal-backdrop"></div>
+  <div class="modal modal-sm">
+    <div class="modal-header">
+      <span class="modal-title">Scrubbing Files</span>
+    </div>
+    <div class="modal-body" id="scrubProgress">Initializing...</div>
+  </div>
+</div>
+
+<!-- Dictionary Modal -->
+<div class="modal-overlay hidden" id="dictModal">
+  <div class="modal-backdrop"></div>
+  <div class="modal modal-md">
+    <div class="modal-header">
+      <span class="modal-title">PII Dictionary</span>
+      <button class="modal-close" onclick="Warden.closeDictModal()">&times;</button>
+    </div>
+    <div class="modal-body modal-body-dict">
+      <div id="dictContent"></div>
+      <div class="dict-add-row">
+        <select id="dictType" class="form-select">
+          <option value="people">People</option>
+          <option value="companies">Companies</option>
+          <option value="projects">Projects</option>
+          <option value="locations">Locations</option>
+        </select>
+        <input type="text" id="dictValue" class="form-input" placeholder="Add entry...">
+        <button class="btn btn-primary btn-sm" id="btnDictAdd">Add</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay hidden" id="taskModal">
+  <div class="modal-backdrop"></div>
+  <div class="modal modal-md">
+    <div class="modal-header">
+      <span class="modal-title" id="taskModalTitle">New Automation</span>
+      <button class="modal-close" onclick="Warden.closeTaskForm()">&times;</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-group">
+        <label class="form-label">Prompt</label>
+        <textarea id="taskPrompt" class="form-textarea" rows="3" placeholder="What should the agent do?"></textarea>
+      </div>
+      <div class="form-row">
+        <div class="form-group" style="flex:1">
+          <label class="form-label">Schedule Type</label>
+          <select id="taskScheduleType" class="form-select" onchange="Warden.updateScheduleHint()">
+            <option value="cron">Cron</option>
+            <option value="interval">Interval (ms)</option>
+            <option value="once">Once (date/time)</option>
+          </select>
+        </div>
+        <div class="form-group" style="flex:1">
+          <label class="form-label">Schedule Value</label>
+          <input type="text" id="taskScheduleValue" class="form-input" placeholder="0 9 * * *">
+        </div>
+      </div>
+      <div class="form-hint" id="taskScheduleHint">Cron expression, e.g. "0 9 * * *" = daily at 9am</div>
+      <div class="form-group">
+        <label class="form-label">Session</label>
+        <select id="taskGroup" class="form-select"></select>
+      </div>
+      <input type="hidden" id="taskEditId">
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="Warden.closeTaskForm()">Cancel</button>
+      <button class="btn btn-primary" onclick="Warden.saveTask()">Save Automation</button>
+    </div>
+  </div>
+</div>
+
+<!-- User Modal -->
+<div class="modal-overlay hidden" id="userModal">
+  <div class="modal-backdrop"></div>
+  <div class="modal">
+    <div class="modal-header">
+      <h2 class="modal-title" id="userModalTitle">New User</h2>
+    </div>
+    <div class="modal-body">
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Name</label>
+          <input class="form-input" id="userNameInput" placeholder="User name">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Color</label>
+          <input type="color" class="form-input" id="userColorInput" value="#6366f1" style="height:40px;padding:4px;">
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Allowed Sessions</label>
+        <div id="userSessionCheckboxes" class="user-session-checkboxes"></div>
+        <div style="display:flex;gap:8px;margin-top:8px;">
+          <input class="form-input" id="newSessionNameInput" placeholder="New session name..." style="flex:1;padding:6px 10px;font-size:0.85rem;">
+          <button class="btn btn-sm" onclick="Warden.addSession()">+ Add</button>
+        </div>
+        <p class="form-hint">Select sessions or create new ones. New sessions are web-accessible.</p>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Home</label>
+        <select class="form-input" id="userHomeGroupSelect" style="padding:6px 10px;font-size:0.85rem;"></select>
+        <p class="form-hint">The user's private workspace. Tasks, heartbeat, and alerts default here.</p>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Allowed Models</label>
+        <div id="userModelCheckboxes" class="user-session-checkboxes"></div>
+        <p class="form-hint">Leave all unchecked to allow every model. Check specific models to restrict.</p>
+      </div>
+      <div class="form-group">
+        <label class="form-label" style="display:flex;align-items:center;gap:8px;">
+          <input type="checkbox" id="userAdminCheckbox"> Is Admin
+        </label>
+        <p class="form-hint">Grants access to the Admin chat session.</p>
+      </div>
+      <div class="form-group">
+        <label class="form-label" style="display:flex;align-items:center;gap:8px;">
+          <input type="checkbox" id="userCrossMessagingCheckbox"> Cross-messaging
+        </label>
+        <p class="form-hint">Allow this user's AI to send messages to other users' chats.</p>
+      </div>
+      <div class="form-group">
+        <label class="form-label" style="display:flex;align-items:center;gap:8px;">
+          <input type="checkbox" id="userNotifCheckbox" checked> Chat Notifications
+        </label>
+        <p class="form-hint">Send task actions as chat messages to the user's sessions.</p>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn" onclick="document.getElementById('userModal').classList.add('hidden')">Cancel</button>
+      <button class="btn btn-primary" onclick="Warden.saveUser()">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- Link Sessions Modal -->
+<div class="modal-overlay hidden" id="linkSessionsModal">
+  <div class="modal-backdrop"></div>
+  <div class="modal modal-sm">
+    <div class="modal-header">
+      <span class="modal-title">Link Sessions</span>
+      <button class="modal-close" onclick="Warden.closeLinkSessionsModal()">&times;</button>
+    </div>
+    <div class="modal-body">
+      <p class="dim" style="margin-bottom:12px">Linked sessions share read-only access to each other's files.</p>
+      <div class="form-group">
+        <label class="form-label">Session A</label>
+        <select class="form-select" id="linkSessionA"></select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Session B</label>
+        <select class="form-select" id="linkSessionB"></select>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="Warden.closeLinkSessionsModal()">Cancel</button>
+      <button class="btn btn-primary" onclick="Warden.linkSessions()">Link</button>
+    </div>
+  </div>
+</div>
+
+<!-- Add Session Modal -->
+<div class="modal-overlay hidden" id="addSessionModal">
+  <div class="modal-backdrop"></div>
+  <div class="modal modal-sm">
+    <div class="modal-header">
+      <span class="modal-title">Add Session</span>
+      <button class="modal-close" onclick="Warden.closeAddSessionModal()">&times;</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-group">
+        <label class="form-label">Session Name</label>
+        <input type="text" id="addSessionName" class="form-input" placeholder="e.g. warden">
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="Warden.closeAddSessionModal()">Cancel</button>
+      <button class="btn btn-primary" onclick="Warden.createSession()">Create</button>
+    </div>
+  </div>
+</div>
+
+<!-- Custom API Modal -->
+<div class="modal-overlay hidden" id="customApiModal">
+  <div class="modal-backdrop"></div>
+  <div class="modal modal-md">
+    <div class="modal-header">
+      <span class="modal-title" id="customApiModalTitle">New Custom API</span>
+      <button class="modal-close" onclick="Warden.closeCustomApiModal()">&times;</button>
+    </div>
+    <div class="modal-body">
+      <input type="hidden" id="customApiId">
+      <div class="form-group">
+        <label class="form-label">Name</label>
+        <input type="text" id="customApiName" class="form-input" placeholder="e.g. GitHub Webhook">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Description</label>
+        <input type="text" id="customApiDesc" class="form-input" placeholder="Optional description...">
+      </div>
+      <div class="form-row">
+        <div class="form-group" style="flex:0 0 100px">
+          <label class="form-label">Method</label>
+          <select id="customApiMethod" class="form-select">
+            <option value="GET">GET</option>
+            <option value="POST">POST</option>
+            <option value="PUT">PUT</option>
+            <option value="PATCH">PATCH</option>
+            <option value="DELETE">DELETE</option>
+          </select>
+        </div>
+        <div class="form-group" style="flex:1">
+          <label class="form-label">URL</label>
+          <input type="text" id="customApiUrl" class="form-input" placeholder="https://api.example.com/webhook">
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Headers (JSON)</label>
+        <textarea id="customApiHeaders" class="form-textarea" rows="3" placeholder='{"Authorization": "Bearer token", "Content-Type": "application/json"}'></textarea>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Body</label>
+        <textarea id="customApiBody" class="form-textarea" rows="4" placeholder='{"key": "value"}'></textarea>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="Warden.closeCustomApiModal()">Cancel</button>
+      <button class="btn btn-primary" onclick="Warden.saveCustomApi()">Save API</button>
+    </div>
+  </div>
+</div>
+
+<!-- Edit Session Modal -->
+<div class="modal-overlay hidden" id="editSessionModal">
+  <div class="modal-backdrop"></div>
+  <div class="modal modal-sm">
+    <div class="modal-header">
+      <span class="modal-title">Edit Group</span>
+      <button class="modal-close" onclick="Warden.closeEditSessionModal()">&times;</button>
+    </div>
+    <div class="modal-body">
+      <input type="hidden" id="editSessionJid">
+      <div class="form-group">
+        <label class="form-label">Name</label>
+        <input type="text" id="editSessionName" class="form-input">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Bot Assignment</label>
+        <select class="form-select" id="editSessionPrefix">
+          <option value="tg:">Warden (tg:)</option>
+          <option value="tgm:">Warden (tgm:)</option>
+          <option value="web:">Web</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Telegram Chat ID</label>
+        <input type="text" id="editSessionChatId" class="form-input" placeholder="e.g. -1001234567890">
+        <span class="form-hint">Numeric chat ID from Telegram (send /chatid in the group)</span>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Trigger Pattern</label>
+        <input type="text" id="editSessionTrigger" class="form-input" placeholder="e.g. @Warden">
+        <span class="form-hint">Regex or text that triggers the bot (leave empty for no trigger)</span>
+      </div>
+      <div class="form-group">
+        <label class="edit-trigger-toggle">
+          <input type="checkbox" id="editSessionRequiresTrigger">
+          <span>Require @mention to respond</span>
+        </label>
+      </div>
+      <details class="edit-advanced-section">
+        <summary class="edit-advanced-toggle">Advanced</summary>
+        <div class="form-group" style="margin-top:12px">
+          <label class="form-label dim">JID</label>
+          <input type="text" class="form-input" id="editSessionJidDisplay" readonly style="opacity:0.6;cursor:default">
+        </div>
+        <div class="form-group">
+          <label class="form-label dim">Folder</label>
+          <input type="text" class="form-input" id="editSessionFolderDisplay" readonly style="opacity:0.6;cursor:default">
+        </div>
+      </details>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="Warden.closeEditSessionModal()">Cancel</button>
+      <button class="btn btn-primary" onclick="Warden.saveSessionEdit()">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- Toast container -->
+<div class="toast-container" id="toastContainer"></div>
+
+<script>
+// Demo mode - skip auth, mock all API calls
+localStorage.setItem('warden-admin-session','demo');
+(function(){
+var R=function(d){return Promise.resolve(new Response(JSON.stringify(d),{status:200,headers:{'Content-Type':'application/json'}}))};
+var now=new Date().toISOString();
+
+var groups=[
+  {jid:'tg:engineering',name:'Engineering',folder:'engineering',trigger:'@Warden',channel:'telegram',active:true,idle:false,containerName:'warden-engineering',activity:{phase:'tool',label:'Reading: project-timeline.md',tools:['Read']},activityLog:[{phase:'thinking',label:'Analyzing schedule...',ts:Date.now()-5000},{phase:'tool',label:'Reading: project-timeline.md',tools:['Read'],ts:Date.now()}]},
+  {jid:'tg:finance',name:'Finance',folder:'finance',trigger:'@Warden',channel:'telegram',active:false,idle:true,containerName:null,activity:null,activityLog:[]},
+  {jid:'wa:sales',name:'Sales Team',folder:'sales',trigger:'@Warden',channel:'whatsapp',active:false,idle:false,containerName:null,activity:null,activityLog:[]},
+  {jid:'web:dashboard',name:'Admin',folder:'dashboard',trigger:'',channel:'web',active:false,idle:false,containerName:null,activity:null,activityLog:[]}
+];
+
+var users=[
+  {id:'u1',name:'Dominic',color:'#6366f1',allowed_sessions:['tg:engineering','tg:finance','web:dashboard'],chat_notifications:true,is_admin:true,has_password:true,webdev_locked:false,created_at:now},
+  {id:'u2',name:'Megan',color:'#ec4899',allowed_sessions:['tg:engineering'],chat_notifications:true,is_admin:false,has_password:true,webdev_locked:false,created_at:now},
+  {id:'u3',name:'Peter',color:'#f59e0b',allowed_sessions:['tg:engineering','wa:sales'],chat_notifications:false,is_admin:false,has_password:true,webdev_locked:false,created_at:now},
+  {id:'u4',name:'Steve',color:'#10b981',allowed_sessions:['wa:sales','tg:finance'],chat_notifications:true,is_admin:false,has_password:false,webdev_locked:true,created_at:now}
+];
+
+var msgs=[
+  {id:'am1',chat_jid:'web:dashboard',sender:'admin',sender_name:'Dominic',content:'How many messages were processed today?',timestamp:new Date(Date.now()-300000).toISOString(),is_from_me:true,is_bot_message:false},
+  {id:'am2',chat_jid:'web:dashboard',sender:'assistant',sender_name:'Warden',content:'147 messages across 4 groups today. Engineering is the most active with 89 messages. Finance had 31, Sales had 22, and Admin had 5.',timestamp:new Date(Date.now()-240000).toISOString(),is_from_me:false,is_bot_message:true},
+  {id:'am3',chat_jid:'web:dashboard',sender:'admin',sender_name:'Dominic',content:'Any errors or failed containers?',timestamp:new Date(Date.now()-180000).toISOString(),is_from_me:true,is_bot_message:false},
+  {id:'am4',chat_jid:'web:dashboard',sender:'assistant',sender_name:'Warden',content:'All clean. No container failures in the last 24 hours. The Engineering container has been running for 12 minutes on the current task. Average response time today: 8.3 seconds.',timestamp:new Date(Date.now()-120000).toISOString(),is_from_me:false,is_bot_message:true}
+];
+
+var tasks=[
+  {id:'t1',group_folder:'engineering',chat_jid:'tg:engineering',prompt:'Daily site report',schedule_type:'cron',schedule_value:'0 8 * * *',status:'active',next_run:new Date(Date.now()+3600000).toISOString(),last_run:new Date(Date.now()-86400000).toISOString(),last_result:'Report sent.',context_mode:'full',created_at:now},
+  {id:'t2',group_folder:'finance',chat_jid:'tg:finance',prompt:'Weekly expense summary',schedule_type:'cron',schedule_value:'0 9 * * 1',status:'active',next_run:new Date(Date.now()+259200000).toISOString(),last_run:new Date(Date.now()-604800000).toISOString(),last_result:'Summary generated.',context_mode:'full',created_at:now},
+  {id:'t3',group_folder:'engineering',chat_jid:'tg:engineering',prompt:'Weather alert check',schedule_type:'interval',schedule_value:'1800000',status:'active',next_run:new Date(Date.now()+900000).toISOString(),last_run:new Date(Date.now()-900000).toISOString(),last_result:'No alerts.',context_mode:'full',created_at:now}
+];
+
+var backups=[
+  {name:'backup-2026-04-22-1400-auto.tar.gz',size:45000000,date:new Date(Date.now()-3600000).toISOString(),type:'incremental'},
+  {name:'backup-2026-04-22-0800-auto.tar.gz',size:38000000,date:new Date(Date.now()-25200000).toISOString(),type:'incremental'},
+  {name:'backup-2026-04-22-0200-auto.tar.gz',size:41000000,date:new Date(Date.now()-46800000).toISOString(),type:'incremental'},
+  {name:'backup-2026-04-21-full.tar.gz',size:320000000,date:new Date(Date.now()-86400000).toISOString(),type:'full'},
+  {name:'backup-2026-04-21-1400-auto.tar.gz',size:52000000,date:new Date(Date.now()-90000000).toISOString(),type:'incremental'},
+  {name:'backup-2026-04-21-0800-auto.tar.gz',size:33000000,date:new Date(Date.now()-111600000).toISOString(),type:'incremental'},
+  {name:'backup-2026-04-21-0200-auto.tar.gz',size:29000000,date:new Date(Date.now()-133200000).toISOString(),type:'incremental'},
+  {name:'backup-2026-04-20-full.tar.gz',size:318000000,date:new Date(Date.now()-172800000).toISOString(),type:'full'},
+  {name:'backup-2026-04-20-1400-auto.tar.gz',size:47000000,date:new Date(Date.now()-176400000).toISOString(),type:'incremental'},
+  {name:'backup-2026-04-20-0800-auto.tar.gz',size:36000000,date:new Date(Date.now()-198000000).toISOString(),type:'incremental'},
+  {name:'backup-2026-04-19-full.tar.gz',size:315000000,date:new Date(Date.now()-259200000).toISOString(),type:'full'},
+  {name:'backup-2026-04-19-1400-auto.tar.gz',size:44000000,date:new Date(Date.now()-262800000).toISOString(),type:'incremental'},
+  {name:'backup-2026-04-19-0800-auto.tar.gz',size:31000000,date:new Date(Date.now()-284400000).toISOString(),type:'incremental'},
+  {name:'backup-2026-04-18-full.tar.gz',size:312000000,date:new Date(Date.now()-345600000).toISOString(),type:'full'},
+  {name:'backup-2026-04-17-full.tar.gz',size:308000000,date:new Date(Date.now()-432000000).toISOString(),type:'full'},
+  {name:'backup-2026-04-16-full.tar.gz',size:305000000,date:new Date(Date.now()-518400000).toISOString(),type:'full'},
+  {name:'backup-2026-04-15-full.tar.gz',size:301000000,date:new Date(Date.now()-604800000).toISOString(),type:'full'}
+];
+
+var _f=window.fetch;
+window.fetch=function(url,opts){
+  if(typeof url!=='string'||!url.startsWith('/api/'))return _f.call(this,url,opts);
+  var u=url.split('?')[0],p=new URLSearchParams(url.split('?')[1]||''),m=(opts&&opts.method||'GET').toUpperCase();
+  // Auth
+  if(u==='/api/admin/verify')return R({valid:true});
+  // Status
+  if(u==='/api/status')return R({assistant:'Warden',localAssistant:'Warden (Local)',timezone:'America/Vancouver',containerImage:'warden-agent:latest',containerTimeout:120000,idleTimeout:300000,maxConcurrentContainers:5,ollamaEnabled:true,ollamaUrl:'http://localhost:11434',ollamaChatModel:'kimi-k2.6:cloud',hasOauthToken:true,hasApiKey:true,activeContainers:1,totalMessages:4283,uptime:864000});
+  // Groups
+  if(u==='/api/groups')return R({groups:groups,telegramChannels:[{name:'telegram',prefix:'tg:'}]});
+  // Users
+  if(u==='/api/users')return R(users);
+  // Messages
+  if(u==='/api/messages')return R({messages:msgs});
+  // Tasks
+  if(u==='/api/tasks')return R({tasks:tasks});
+  // Settings
+  if(u==='/api/settings')return R({assistantName:'Warden',localAssistantName:'Warden (Local)',timezone:'America/Vancouver',containerImage:'warden-agent:latest',containerTimeout:120000,idleTimeout:300000,maxConcurrentContainers:5,ollamaEnabled:true,ollamaUrl:'http://localhost:11434',ollamaChatModel:'kimi-k2.6:cloud',hasOauthToken:true,hasApiKey:true});
+  // Ollama
+  if(u==='/api/ollama/test')return R({ok:true,models:['kimi-k2.6:cloud','llama3.1:8b','qwen2.5:14b','gemma2:9b']});
+  if(u==='/api/ollama/model-names')return R({names:{}});
+  if(u==='/api/ollama/thinking-support')return R({thinking:{}});
+  if(u==='/api/ollama/toggle')return R({ok:true});
+  // Backups
+  if(u==='/api/backup')return R({backups:backups,config:{enabled:true,schedule:'daily',retention:14}});
+  if(u==='/api/backup/config')return R({enabled:true,schedule:'daily',retention:14});
+  // Files
+  if(u.match(/\/api\/files/))return R({entries:[{name:'engineering',type:'dir',size:0},{name:'finance',type:'dir',size:0},{name:'sales',type:'dir',size:0}],path:'.'});
+  // Skills
+  if(u==='/api/skills')return R({skills:[{name:'share-files',description:'Share files between groups'},{name:'ping',description:'Check if the assistant is responsive'}]});
+  // Vault
+  if(u.match(/\/vault/))return R({files:[],dictionary:[]});
+  // Session links
+  if(u==='/api/session-links')return R([]);
+  // Health
+  if(u==='/api/health')return R({ok:true,uptime:864000,memory:{rss:245000000,heapUsed:120000000}});
+  // Notifications
+  if(u.match(/\/notifications\/poll/))return R({notifications:[]});
+  if(u.match(/\/notification-list/))return R({notifications:[{id:'n1',type:'message',title:'New message in Engineering',body:'Peter shared foundation drawings',timestamp:new Date(Date.now()-43200000).toISOString(),read:false}]});
+  if(u.match(/\/notifications/))return Promise.resolve(new Response(new ReadableStream({start:function(){}}),{headers:{'Content-Type':'text/event-stream'}}));
+  // API keys / quota
+  if(u.match(/\/api-keys/))return R({keys:[]});
+  if(u.match(/\/api-quota/))return R({quota:{used_tokens:245000,limit_tokens:1000000,exempt:false}});
+  if(u.match(/\/api-usage/))return R({usage:[],by_model:[{model:'claude-sonnet-4',tokens:180000},{model:'kimi-k2.6:cloud',tokens:65000}]});
+  // Automation model
+  if(u==='/api/automation/model')return R({model:'auto'});
+  // Email accounts
+  if(u.match(/\/email/))return R({accounts:[{id:'g1',provider:'google',email:'admin@greenfield.energy',scopes:['calendar','email']}]});
+  // Stress test
+  if(u==='/api/stress-test')return R({ok:true,results:[]});
+  // Catch-all writes
+  if(m!=='GET')return R({ok:true});
+  return R({});
+};
+})();
+const s = document.createElement('script');
+s.src = 'js/app.js?v=20260402a';
+document.body.appendChild(s);
+</script>
+
+</body>
+</html>

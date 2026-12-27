@@ -1,0 +1,45 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "ollama/qwen3.8:27b",
+  "default_agent": "warden",
+  "providers": {
+    "ollama": {
+      "models": {
+        "qwen3.8:27b": {
+          "limit": {
+            "context": 65536,
+            "input": 65536,
+            "output": 16384
+          }
+        }
+      }
+    }
+  },
+  "agents": {
+    "warden": {
+      "description": "Warden home bot — the chat seat that runs Dominic's machine with OpenCode",
+      "mode": "primary",
+      "model": "ollama/qwen3.8:27b",
+      "permissions": [
+        { "action": "shell", "resource": "*", "effect": "allow" },
+        { "action": "read", "resource": "*", "effect": "allow" },
+        { "action": "edit", "resource": "*", "effect": "allow" },
+        { "action": "glob", "resource": "*", "effect": "allow" },
+        { "action": "grep", "resource": "*", "effect": "allow" },
+        { "action": "webfetch", "resource": "*", "effect": "allow" },
+        { "action": "websearch", "resource": "*", "effect": "allow" },
+        { "action": "skill", "resource": "*", "effect": "allow" }
+      ]
+    }
+  },
+  "mcp": {
+    "servers": {
+      "warden-browser": {
+        "type": "remote",
+        "url": "http://127.0.0.1:3200/mcp/browser",
+        "oauth": false,
+        "enabled": true
+      }
+    }
+  }
+}

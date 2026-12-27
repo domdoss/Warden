@@ -1,0 +1,898 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Warden — Live Demo</title>
+<link rel="icon" type="image/png" href="/warden-logo.png">
+<link rel="apple-touch-icon" href="/warden-logo.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root {
+  --color-bg: #f8fafc;
+  --color-surface: #ffffff;
+  --color-surface-elevated: #ffffff;
+  --color-surface-hover: #f1f5f9;
+  --color-surface-active: #e2e8f0;
+  --color-primary: #2563eb;
+  --color-primary-hover: #1d4ed8;
+  --color-primary-light: rgba(37,99,235,0.08);
+  --color-secondary: #059669;
+  --color-secondary-light: rgba(5,150,105,0.1);
+  --color-warning: #d97706;
+  --color-warning-light: rgba(217,119,6,0.1);
+  --color-error: #dc2626;
+  --color-error-light: rgba(220,38,38,0.1);
+  --color-text-primary: #0f172a;
+  --color-text-secondary: #64748b;
+  --color-text-tertiary: #94a3b8;
+  --color-border: #e2e8f0;
+  --color-shadow: rgba(0,0,0,0.04);
+  --color-shadow-lg: rgba(0,0,0,0.08);
+  --color-sidebar-bg: #ffffff;
+  --color-sidebar-hover: #f1f5f9;
+  --color-sidebar-active: rgba(37,99,235,0.08);
+  --color-topbar-bg: rgba(255,255,255,0.9);
+  --color-chat-sent: #2563eb;
+  --color-chat-sent-text: #ffffff;
+  --color-chat-received: #f1f5f9;
+  --color-chat-received-text: #0f172a;
+  --sidebar-width: 260px;
+  --topbar-height: 56px;
+  --radius-sm: 6px; --radius-md: 8px; --radius-lg: 12px; --radius-xl: 16px;
+  --shadow-sm: 0 1px 2px var(--color-shadow);
+  --shadow-md: 0 2px 8px var(--color-shadow);
+  --shadow-lg: 0 4px 16px var(--color-shadow-lg);
+  --font-body: 'DM Sans', -apple-system, sans-serif;
+  --font-heading: 'Plus Jakarta Sans', 'DM Sans', sans-serif;
+}
+[data-theme="dark"] {
+  --color-bg: #0c0e14; --color-surface: #141720; --color-surface-elevated: #1a1e2a;
+  --color-surface-hover: #1e2230; --color-surface-active: #252a38;
+  --color-primary: #3b82f6; --color-primary-hover: #2563eb;
+  --color-primary-light: rgba(59,130,246,0.1);
+  --color-secondary: #10b981; --color-secondary-light: rgba(16,185,129,0.12);
+  --color-warning: #f59e0b; --color-warning-light: rgba(245,158,11,0.12);
+  --color-error: #ef4444; --color-error-light: rgba(239,68,68,0.12);
+  --color-text-primary: #e2e8f0; --color-text-secondary: #94a3b8; --color-text-tertiary: #64748b;
+  --color-border: #1e293b; --color-shadow: rgba(0,0,0,0.2); --color-shadow-lg: rgba(0,0,0,0.35);
+  --color-sidebar-bg: #111420; --color-sidebar-hover: #1a1e2a;
+  --color-sidebar-active: rgba(59,130,246,0.12);
+  --color-topbar-bg: rgba(12,14,20,0.9);
+  --color-chat-sent: #3b82f6; --color-chat-sent-text: #ffffff;
+  --color-chat-received: #1a1e2a; --color-chat-received-text: #e2e8f0;
+}
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: var(--font-body); background: var(--color-bg); color: var(--color-text-primary); font-size: 14px; line-height: 1.5; -webkit-font-smoothing: antialiased; overflow: hidden; height: 100vh; height: 100dvh; }
+.app { display: flex; height: 100vh; height: 100dvh; }
+
+/* Demo banner */
+.demo-banner { position: fixed; top: 0; left: 0; right: 0; z-index: 9999; background: linear-gradient(90deg,#2563eb,#7c3aed); color: #fff; font-size: 12px; font-weight: 600; text-align: center; padding: 6px 12px; letter-spacing: 0.03em; transition: opacity 0.6s ease, transform 0.6s ease; }
+.demo-banner.hidden { opacity: 0; transform: translateY(-100%); pointer-events: none; }
+.app { padding-top: 28px; }
+
+/* Sidebar */
+.sidebar { width: var(--sidebar-width); background: var(--color-sidebar-bg); border-right: 1px solid var(--color-border); display: flex; flex-direction: column; flex-shrink: 0; height: 100%; overflow-y: auto; overflow-x: hidden; }
+.sidebar-logo { display: flex; align-items: center; gap: 10px; padding: 16px 18px; border-bottom: 1px solid var(--color-border); flex-shrink: 0; }
+.sidebar-logo-text { font-family: var(--font-heading); font-weight: 700; font-size: 17px; color: var(--color-text-primary); }
+.sidebar-nav { display: flex; flex-direction: column; padding: 8px; gap: 2px; flex: 1; }
+.nav-item { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: var(--radius-md); color: var(--color-text-secondary); cursor: pointer; font-weight: 500; font-size: 13.5px; transition: all 0.15s ease; text-decoration: none; position: relative; user-select: none; }
+.nav-item:hover { background: var(--color-sidebar-hover); color: var(--color-text-primary); }
+.nav-item.active { background: var(--color-sidebar-active); color: var(--color-primary); font-weight: 600; }
+.nav-icon { width: 18px; height: 18px; flex-shrink: 0; }
+.nav-badge { background: var(--color-error); color: #fff; font-size: 10px; font-weight: 700; border-radius: 10px; padding: 1px 5px; min-width: 16px; text-align: center; }
+.sidebar-footer { padding: 12px 16px; border-top: 1px solid var(--color-border); flex-shrink: 0; }
+.sidebar-status { display: flex; align-items: center; gap: 8px; }
+.status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--color-secondary); box-shadow: 0 0 0 2px var(--color-secondary-light); animation: pulse-dot 2s infinite; }
+@keyframes pulse-dot { 0%,100%{opacity:1} 50%{opacity:0.6} }
+.status-text { font-size: 12px; color: var(--color-text-secondary); }
+
+/* Main */
+.main { flex: 1; display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
+.topbar { height: var(--topbar-height); background: var(--color-topbar-bg); border-bottom: 1px solid var(--color-border); display: flex; align-items: center; gap: 12px; padding: 0 20px; flex-shrink: 0; backdrop-filter: blur(8px); }
+.topbar-search { flex: 1; max-width: 400px; display: flex; align-items: center; gap: 8px; background: var(--color-surface-hover); border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: 6px 12px; }
+.topbar-search-icon { width: 15px; height: 15px; color: var(--color-text-tertiary); flex-shrink: 0; }
+.topbar-search-input { border: none; background: transparent; outline: none; font-size: 13.5px; color: var(--color-text-primary); width: 100%; font-family: var(--font-body); }
+.topbar-search-input::placeholder { color: var(--color-text-tertiary); }
+.topbar-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.topbar-btn { width: 36px; height: 36px; display: flex; align-items: center; justify-content: center; border-radius: var(--radius-md); border: none; background: transparent; cursor: pointer; color: var(--color-text-secondary); transition: all 0.15s; }
+.topbar-btn:hover { background: var(--color-surface-hover); color: var(--color-text-primary); }
+.topbar-btn svg { width: 18px; height: 18px; }
+
+/* Content */
+.content { flex: 1; overflow-y: auto; }
+.view { display: none; padding: 24px; max-width: 1200px; }
+.view.active { display: block; }
+.view-title-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; flex-wrap: wrap; gap: 12px; }
+.view-title { font-family: var(--font-heading); font-weight: 700; font-size: 22px; color: var(--color-text-primary); }
+.view-actions { display: flex; align-items: center; gap: 8px; }
+
+/* KPI */
+.kpi-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 16px; margin-bottom: 24px; }
+.kpi-card { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-lg); padding: 18px 20px; box-shadow: var(--shadow-sm); }
+.kpi-label { font-size: 12px; font-weight: 500; color: var(--color-text-secondary); text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 8px; }
+.kpi-value { font-family: var(--font-heading); font-size: 26px; font-weight: 700; color: var(--color-text-primary); }
+.kpi-sub { font-size: 12px; color: var(--color-secondary); margin-top: 4px; display: flex; align-items: center; gap: 4px; }
+.kpi-sub.warn { color: var(--color-warning); }
+
+/* Home grid */
+.home-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+@media (max-width: 768px) { .home-grid { grid-template-columns: 1fr; } }
+.home-panel { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-lg); overflow: hidden; box-shadow: var(--shadow-sm); }
+.panel-header { padding: 14px 18px; border-bottom: 1px solid var(--color-border); display: flex; align-items: center; justify-content: space-between; }
+.panel-title { font-family: var(--font-heading); font-weight: 600; font-size: 14px; color: var(--color-text-primary); }
+.panel-body { padding: 16px 18px; }
+
+/* Activity feed */
+.activity-item { display: flex; align-items: flex-start; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--color-border); }
+.activity-item:last-child { border-bottom: none; }
+.activity-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; margin-top: 5px; }
+.activity-dot.blue { background: var(--color-primary); }
+.activity-dot.green { background: var(--color-secondary); }
+.activity-dot.amber { background: var(--color-warning); }
+.activity-text { font-size: 13px; color: var(--color-text-primary); flex: 1; }
+.activity-time { font-size: 11.5px; color: var(--color-text-tertiary); flex-shrink: 0; }
+
+/* Quick actions */
+.quick-actions { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+.quick-action-btn { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 8px; border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface-hover); cursor: pointer; font-size: 12px; color: var(--color-text-secondary); transition: all 0.15s; font-family: var(--font-body); }
+.quick-action-btn:hover { border-color: var(--color-primary); color: var(--color-primary); background: var(--color-primary-light); }
+.quick-action-btn svg { width: 20px; height: 20px; }
+
+/* System health */
+.health-row { display: flex; align-items: center; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid var(--color-border); font-size: 13px; }
+.health-row:last-child { border-bottom: none; }
+.health-label { color: var(--color-text-secondary); }
+.health-status { display: flex; align-items: center; gap: 6px; font-weight: 500; }
+.badge { font-size: 11px; font-weight: 600; border-radius: 20px; padding: 2px 8px; }
+.badge-green { background: var(--color-secondary-light); color: var(--color-secondary); }
+.badge-blue { background: var(--color-primary-light); color: var(--color-primary); }
+.badge-amber { background: var(--color-warning-light); color: var(--color-warning); }
+
+/* Chat */
+.view.view-chat { display: none; flex-direction: column; padding: 0; height: 100%; }
+.view.view-chat.active { display: flex; }
+.chat-header { display: flex; align-items: center; gap: 12px; padding: 12px 20px; border-bottom: 1px solid var(--color-border); flex-shrink: 0; background: var(--color-surface); }
+.chat-group-select { border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: 6px 10px; font-size: 13.5px; background: var(--color-surface-hover); color: var(--color-text-primary); cursor: pointer; font-family: var(--font-body); outline: none; }
+.chat-group-select:focus { border-color: var(--color-primary); }
+.chat-messages { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 16px; }
+.msg { display: flex; flex-direction: column; max-width: 75%; }
+.msg.sent { align-self: flex-end; align-items: flex-end; }
+.msg.received { align-self: flex-start; }
+.msg-bubble { padding: 10px 14px; border-radius: 16px; font-size: 14px; line-height: 1.55; }
+.msg.sent .msg-bubble { background: var(--color-chat-sent); color: var(--color-chat-sent-text); border-bottom-right-radius: 4px; }
+.msg.received .msg-bubble { background: var(--color-chat-received); color: var(--color-chat-received-text); border-bottom-left-radius: 4px; }
+.msg-meta { font-size: 11px; color: var(--color-text-tertiary); margin-top: 4px; padding: 0 4px; }
+.msg-sender { font-size: 11.5px; color: var(--color-text-tertiary); margin-bottom: 4px; padding: 0 4px; font-weight: 500; }
+.typing-indicator { display: flex; align-items: center; gap: 4px; padding: 12px 14px; background: var(--color-chat-received); border-radius: 16px; border-bottom-left-radius: 4px; width: fit-content; align-self: flex-start; }
+.typing-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--color-text-tertiary); animation: typing-bounce 1.2s infinite; }
+.typing-dot:nth-child(2) { animation-delay: 0.2s; }
+.typing-dot:nth-child(3) { animation-delay: 0.4s; }
+@keyframes typing-bounce { 0%,60%,100%{transform:translateY(0)} 30%{transform:translateY(-5px)} }
+.chat-input-area { border-top: 1px solid var(--color-border); background: var(--color-surface); flex-shrink: 0; padding: 12px 16px; }
+.chat-input-tools { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.chat-input-row { display: flex; gap: 8px; align-items: flex-end; }
+.chat-input-row textarea { flex: 1; border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: 10px 14px; font-size: 14px; resize: none; outline: none; font-family: var(--font-body); background: var(--color-surface-hover); color: var(--color-text-primary); min-height: 40px; max-height: 160px; line-height: 1.5; transition: border-color 0.15s; }
+.chat-input-row textarea:focus { border-color: var(--color-primary); background: var(--color-surface); }
+.chat-send-btn { width: 40px; height: 40px; border-radius: var(--radius-md); border: none; background: var(--color-primary); color: #fff; cursor: pointer; display: flex; align-items: center; justify-content: center; flex-shrink: 0; transition: background 0.15s; }
+.chat-send-btn:hover { background: var(--color-primary-hover); }
+.chat-send-btn svg { width: 16px; height: 16px; }
+.model-select { border: 1px solid var(--color-border); border-radius: var(--radius-sm); padding: 4px 8px; font-size: 12.5px; background: var(--color-surface-hover); color: var(--color-text-secondary); font-family: var(--font-body); cursor: pointer; }
+.attach-btn, .voice-btn { width: 32px; height: 32px; border-radius: var(--radius-sm); border: 1px solid var(--color-border); background: var(--color-surface-hover); color: var(--color-text-secondary); cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all 0.15s; }
+.attach-btn svg, .voice-btn svg { width: 16px; height: 16px; }
+.attach-btn:hover, .voice-btn:hover { border-color: var(--color-primary); color: var(--color-primary); }
+
+/* Files */
+.file-list { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-lg); overflow: hidden; }
+.file-item { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--color-border); transition: background 0.1s; cursor: pointer; }
+.file-item:last-child { border-bottom: none; }
+.file-item:hover { background: var(--color-surface-hover); }
+.file-icon { width: 36px; height: 36px; border-radius: var(--radius-md); display: flex; align-items: center; justify-content: center; flex-shrink: 0; font-size: 18px; }
+.file-icon.pdf { background: rgba(220,38,38,0.1); }
+.file-icon.doc { background: rgba(37,99,235,0.1); }
+.file-icon.csv { background: rgba(5,150,105,0.1); }
+.file-icon.img { background: rgba(139,92,246,0.1); }
+.file-icon.folder { background: var(--color-warning-light); }
+.file-info { flex: 1; min-width: 0; }
+.file-name { font-size: 13.5px; font-weight: 500; color: var(--color-text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.file-meta { font-size: 12px; color: var(--color-text-tertiary); margin-top: 2px; }
+.breadcrumbs { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--color-text-secondary); margin-bottom: 16px; }
+.breadcrumb-sep { color: var(--color-text-tertiary); }
+
+/* Tasks/Automation */
+.task-card { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-lg); padding: 16px 18px; margin-bottom: 12px; box-shadow: var(--shadow-sm); display: flex; align-items: flex-start; gap: 14px; }
+.task-icon { width: 36px; height: 36px; border-radius: var(--radius-md); background: var(--color-primary-light); display: flex; align-items: center; justify-content: center; flex-shrink: 0; color: var(--color-primary); }
+.task-icon svg { width: 18px; height: 18px; }
+.task-info { flex: 1; }
+.task-prompt { font-size: 13.5px; font-weight: 500; color: var(--color-text-primary); margin-bottom: 4px; }
+.task-schedule { font-size: 12px; color: var(--color-text-tertiary); }
+.task-status-wrap { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+
+/* Skills */
+.skills-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; }
+.skill-card { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-lg); padding: 18px; box-shadow: var(--shadow-sm); transition: box-shadow 0.2s, transform 0.2s; cursor: pointer; }
+.skill-card:hover { box-shadow: var(--shadow-lg); transform: translateY(-2px); }
+.skill-icon { width: 40px; height: 40px; border-radius: var(--radius-md); background: var(--color-primary-light); display: flex; align-items: center; justify-content: center; color: var(--color-primary); margin-bottom: 12px; }
+.skill-icon svg { width: 20px; height: 20px; }
+.skill-name { font-weight: 600; font-size: 14px; margin-bottom: 4px; }
+.skill-desc { font-size: 12.5px; color: var(--color-text-secondary); line-height: 1.5; }
+
+/* Groups/Settings */
+.session-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; }
+.session-card { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-lg); padding: 16px; box-shadow: var(--shadow-sm); }
+.session-card-header { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.session-avatar { width: 36px; height: 36px; border-radius: var(--radius-md); background: var(--color-primary-light); display: flex; align-items: center; justify-content: center; font-size: 16px; flex-shrink: 0; }
+.session-name { font-weight: 600; font-size: 14px; }
+.session-channel { font-size: 12px; color: var(--color-text-tertiary); }
+.session-stat { display: flex; justify-content: space-between; font-size: 12.5px; margin-top: 6px; }
+.session-stat-label { color: var(--color-text-secondary); }
+.session-stat-val { font-weight: 500; }
+
+/* Users */
+.user-row { display: flex; align-items: center; gap: 14px; padding: 12px 16px; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-lg); margin-bottom: 8px; }
+.user-avatar { width: 38px; height: 38px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 15px; font-weight: 700; color: #fff; flex-shrink: 0; }
+.user-name { font-weight: 600; font-size: 14px; }
+.user-sessions { font-size: 12px; color: var(--color-text-tertiary); margin-top: 2px; }
+.user-actions { margin-left: auto; display: flex; gap: 6px; }
+
+/* Buttons */
+.btn { display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: var(--radius-md); font-family: var(--font-body); font-size: 13.5px; font-weight: 500; cursor: pointer; border: 1px solid transparent; transition: all 0.15s; white-space: nowrap; }
+.btn-primary { background: var(--color-primary); color: #fff; border-color: var(--color-primary); }
+.btn-primary:hover { background: var(--color-primary-hover); border-color: var(--color-primary-hover); }
+.btn-ghost { background: transparent; color: var(--color-text-secondary); border-color: var(--color-border); }
+.btn-ghost:hover { background: var(--color-surface-hover); color: var(--color-text-primary); }
+.btn-sm { padding: 5px 10px; font-size: 12.5px; }
+.btn-danger { background: var(--color-error-light); color: var(--color-error); border-color: transparent; }
+
+/* Misc */
+.section-title { font-family: var(--font-heading); font-size: 13px; font-weight: 600; color: var(--color-text-secondary); text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 12px; }
+.dim { color: var(--color-text-tertiary); font-size: 13px; }
+
+/* Toast */
+.toast-container { position: fixed; bottom: 24px; right: 24px; display: flex; flex-direction: column; gap: 8px; z-index: 9000; }
+.toast { background: var(--color-surface-elevated); border: 1px solid var(--color-border); border-radius: var(--radius-lg); padding: 12px 16px; box-shadow: var(--shadow-lg); font-size: 13.5px; color: var(--color-text-primary); max-width: 320px; animation: toast-in 0.25s ease; }
+@keyframes toast-in { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* Mobile */
+@media (max-width: 640px) {
+  .sidebar { position: fixed; left: -260px; top: 0; bottom: 0; z-index: 500; transition: left 0.3s; }
+  .sidebar.open { left: 0; }
+  .sidebar-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.4); z-index: 499; }
+  .sidebar-overlay.visible { display: block; }
+  .hamburger-btn { display: flex !important; }
+}
+@media (min-width: 641px) { .hamburger-btn { display: none; } }
+</style>
+</head>
+<body>
+
+<!-- Demo Banner -->
+<div class="demo-banner">✦ LIVE DEMO — All data is sample data. No connection to real systems.</div>
+
+<div class="app">
+  <!-- Sidebar overlay (mobile) -->
+  <div class="sidebar-overlay" id="sidebarOverlay" onclick="Demo.closeSidebar()"></div>
+
+  <!-- Sidebar -->
+  <aside class="sidebar" id="sidebar">
+    <div class="sidebar-logo">
+      <img src="/warden-logo.png" width="28" height="28" alt="" style="border-radius:6px">
+      <span class="sidebar-logo-text">Warden</span>
+    </div>
+    <nav class="sidebar-nav">
+      <a class="nav-item active" data-view="home" onclick="Demo.nav('home',this)">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+        <span>Dashboard</span>
+      </a>
+      <a class="nav-item" data-view="chat" onclick="Demo.nav('chat',this)">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>
+        <span>Chat</span>
+        <span class="nav-badge" id="chatBadge">3</span>
+      </a>
+      <a class="nav-item" data-view="files" onclick="Demo.nav('files',this)">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/></svg>
+        <span>Files</span>
+      </a>
+      <a class="nav-item" data-view="tasks" onclick="Demo.nav('tasks',this)">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83 0 2 2 0 010-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
+        <span>Automation</span>
+      </a>
+      <a class="nav-item" data-view="skills" onclick="Demo.nav('skills',this)">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+        <span>Skills</span>
+      </a>
+      <a class="nav-item" data-view="settings" onclick="Demo.nav('settings',this)">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83 0 2 2 0 010-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
+        <span>Groups</span>
+      </a>
+      <a class="nav-item" data-view="users" onclick="Demo.nav('users',this)">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>
+        <span>Users</span>
+      </a>
+      <a class="nav-item" onclick="Demo.toggleTheme()" style="margin-top:auto">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+        <span>Toggle Theme</span>
+      </a>
+    </nav>
+    <div class="sidebar-footer">
+      <div class="sidebar-status">
+        <span class="status-dot"></span>
+        <span class="status-text">All systems operational</span>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Main -->
+  <div class="main">
+    <!-- Topbar -->
+    <header class="topbar">
+      <button class="topbar-btn hamburger-btn" onclick="Demo.openSidebar()" title="Menu">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+      </button>
+      <div class="topbar-search">
+        <svg class="topbar-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <input type="text" class="topbar-search-input" placeholder="Search... (Ctrl+K)" id="searchInput">
+      </div>
+      <div class="topbar-actions">
+        <button class="topbar-btn" title="Notifications" onclick="Demo.toast('No new notifications')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg>
+        </button>
+        <button class="topbar-btn" title="Toggle theme" onclick="Demo.toggleTheme()">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Content -->
+    <div class="content">
+
+      <!-- Dashboard / Home -->
+      <section class="view active" id="view-home">
+        <div class="view-title-row">
+          <h1 class="view-title">Dashboard</h1>
+          <span class="dim">Welcome back, Alex 👋</span>
+        </div>
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-label">Active Groups</div>
+            <div class="kpi-value">12</div>
+            <div class="kpi-sub">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/></svg>
+              +2 this week
+            </div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Messages Today</div>
+            <div class="kpi-value">847</div>
+            <div class="kpi-sub">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/></svg>
+              23% above avg
+            </div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Automations</div>
+            <div class="kpi-value">5</div>
+            <div class="kpi-sub">3 running now</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Uptime</div>
+            <div class="kpi-value">99.9%</div>
+            <div class="kpi-sub">Last 30 days</div>
+          </div>
+        </div>
+        <div class="home-grid">
+          <div class="home-panel">
+            <div class="panel-header"><h3 class="panel-title">Activity Feed</h3></div>
+            <div class="panel-body">
+              <div class="activity-item">
+                <span class="activity-dot blue"></span>
+                <span class="activity-text">Warden replied to <strong>Sarah</strong> in <em>Acme Corp</em></span>
+                <span class="activity-time">2m</span>
+              </div>
+              <div class="activity-item">
+                <span class="activity-dot green"></span>
+                <span class="activity-text">Automation <em>Daily Summary</em> completed successfully</span>
+                <span class="activity-time">18m</span>
+              </div>
+              <div class="activity-item">
+                <span class="activity-dot blue"></span>
+                <span class="activity-text">New message from <strong>David</strong> in <em>Sales Team</em></span>
+                <span class="activity-time">34m</span>
+              </div>
+              <div class="activity-item">
+                <span class="activity-dot amber"></span>
+                <span class="activity-text">File <em>Q4_Report.pdf</em> scrubbed &amp; stored in vault</span>
+                <span class="activity-time">1h</span>
+              </div>
+              <div class="activity-item">
+                <span class="activity-dot green"></span>
+                <span class="activity-text">New user <strong>Maria Torres</strong> added to <em>Support</em></span>
+                <span class="activity-time">2h</span>
+              </div>
+              <div class="activity-item">
+                <span class="activity-dot blue"></span>
+                <span class="activity-text">Warden completed market research task for <em>Warden</em></span>
+                <span class="activity-time">3h</span>
+              </div>
+            </div>
+          </div>
+          <div class="home-panel">
+            <div class="panel-header"><h3 class="panel-title">Quick Actions</h3></div>
+            <div class="panel-body">
+              <div class="quick-actions">
+                <button class="quick-action-btn" onclick="Demo.nav('chat',null)">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>
+                  New Chat
+                </button>
+                <button class="quick-action-btn" onclick="Demo.nav('files',null)">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                  Upload Files
+                </button>
+                <button class="quick-action-btn" onclick="Demo.nav('skills',null)">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+                  Run Skill
+                </button>
+              </div>
+            </div>
+            <div class="panel-header" style="margin-top:16px"><h3 class="panel-title">System Health</h3></div>
+            <div class="panel-body">
+              <div class="health-row"><span class="health-label">Telegram Bot</span><span class="health-status"><span class="badge badge-green">Connected</span></span></div>
+              <div class="health-row"><span class="health-label">Slack Integration</span><span class="health-status"><span class="badge badge-green">Connected</span></span></div>
+              <div class="health-row"><span class="health-label">Active Containers</span><span class="health-status"><span class="badge badge-blue">3 running</span></span></div>
+              <div class="health-row"><span class="health-label">Database</span><span class="health-status"><span class="badge badge-green">Healthy</span></span></div>
+              <div class="health-row"><span class="health-label">Last Backup</span><span class="health-status"><span class="badge badge-amber">2h ago</span></span></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Chat -->
+      <section class="view view-chat" id="view-chat">
+        <div class="chat-header">
+          <select class="chat-group-select" id="chatGroupSelect" onchange="Demo.switchChat(this.value)">
+            <option value="main">Admin</option>
+            <option value="acme">Acme Corp</option>
+            <option value="sales">Sales Team</option>
+            <option value="support">Support</option>
+          </select>
+        </div>
+        <div class="chat-messages" id="chatMessages"></div>
+        <div class="chat-input-area">
+          <div class="chat-input-tools">
+            <select class="model-select" id="modelSelect" title="Model">
+              <option value="">Auto</option>
+              <option value="opus">Opus (Best)</option>
+              <option value="sonnet">Sonnet (Fast)</option>
+            </select>
+            <button class="attach-btn" title="Attach file" onclick="Demo.toast('File upload — demo only')">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48"/></svg>
+            </button>
+            <button class="voice-btn" title="Voice input" onclick="Demo.toast('Voice input — demo only')">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z"/><path d="M19 10v2a7 7 0 01-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+            </button>
+          </div>
+          <div class="chat-input-row">
+            <textarea id="chatInput" placeholder="Message Warden..." rows="1" onkeydown="Demo.chatKeydown(event)"></textarea>
+            <button class="chat-send-btn" onclick="Demo.sendChat()">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Files -->
+      <section class="view" id="view-files">
+        <div class="view-title-row">
+          <h1 class="view-title">Files</h1>
+          <div class="view-actions">
+            <button class="btn btn-ghost" onclick="Demo.toast('Upload — demo only')">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:14px;height:14px"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/></svg>
+              New Folder
+            </button>
+            <button class="btn btn-primary" onclick="Demo.toast('Upload — demo only')">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:14px;height:14px"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              Upload
+            </button>
+          </div>
+        </div>
+        <div class="breadcrumbs">
+          <span style="color:var(--color-primary);cursor:pointer">Home</span>
+          <span class="breadcrumb-sep">/</span>
+          <span>All Files</span>
+        </div>
+        <div class="file-list">
+          <div class="file-item"><div class="file-icon folder">📁</div><div class="file-info"><div class="file-name">Reports</div><div class="file-meta">12 files · Modified 2h ago</div></div></div>
+          <div class="file-item"><div class="file-icon folder">📁</div><div class="file-info"><div class="file-name">Client Documents</div><div class="file-meta">34 files · Modified yesterday</div></div></div>
+          <div class="file-item"><div class="file-icon pdf">📄</div><div class="file-info"><div class="file-name">Q4_Financial_Report.pdf</div><div class="file-meta">2.4 MB · Mar 15, 2026</div></div><span class="badge badge-green" style="flex-shrink:0">Scrubbed</span></div>
+          <div class="file-item"><div class="file-icon doc">📝</div><div class="file-info"><div class="file-name">Product_Roadmap_2026.docx</div><div class="file-meta">840 KB · Mar 14, 2026</div></div></div>
+          <div class="file-item"><div class="file-icon csv">📊</div><div class="file-info"><div class="file-name">customer_list_march.csv</div><div class="file-meta">156 KB · Mar 13, 2026</div></div><span class="badge badge-green" style="flex-shrink:0">Scrubbed</span></div>
+          <div class="file-item"><div class="file-icon img">🖼️</div><div class="file-info"><div class="file-name">brand_assets_v3.zip</div><div class="file-meta">14.2 MB · Mar 10, 2026</div></div></div>
+          <div class="file-item"><div class="file-icon pdf">📄</div><div class="file-info"><div class="file-name">Investor_Deck_Mar2026.pdf</div><div class="file-meta">5.8 MB · Mar 8, 2026</div></div></div>
+        </div>
+      </section>
+
+      <!-- Automation -->
+      <section class="view" id="view-tasks">
+        <div class="view-title-row">
+          <h1 class="view-title">Automation</h1>
+          <div class="view-actions">
+            <button class="btn btn-primary btn-sm" onclick="Demo.toast('Create automation — demo only')">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              New Automation
+            </button>
+          </div>
+        </div>
+        <div id="tasksList">
+          <div class="task-card">
+            <div class="task-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></div>
+            <div class="task-info">
+              <div class="task-prompt">Send daily sales summary to Slack at 8am</div>
+              <div class="task-schedule">⏰ Cron: 0 8 * * * · Group: Sales Team</div>
+            </div>
+            <div class="task-status-wrap"><span class="badge badge-green">Active</span></div>
+          </div>
+          <div class="task-card">
+            <div class="task-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></div>
+            <div class="task-info">
+              <div class="task-prompt">Summarize all unread emails and send to admin chat every 2 hours</div>
+              <div class="task-schedule">⏰ Interval: 2 hours · Group: Admin</div>
+            </div>
+            <div class="task-status-wrap"><span class="badge badge-green">Active</span></div>
+          </div>
+          <div class="task-card">
+            <div class="task-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></div>
+            <div class="task-info">
+              <div class="task-prompt">Weekly backup report and storage cleanup</div>
+              <div class="task-schedule">⏰ Cron: 0 0 * * 0 · Group: Admin</div>
+            </div>
+            <div class="task-status-wrap"><span class="badge badge-green">Active</span></div>
+          </div>
+          <div class="task-card">
+            <div class="task-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></div>
+            <div class="task-info">
+              <div class="task-prompt">Monitor website uptime and alert support team if down</div>
+              <div class="task-schedule">⏰ Interval: 5 minutes · Group: Support</div>
+            </div>
+            <div class="task-status-wrap"><span class="badge badge-amber">Paused</span></div>
+          </div>
+          <div class="task-card">
+            <div class="task-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></div>
+            <div class="task-info">
+              <div class="task-prompt">Generate monthly client engagement report and email to stakeholders</div>
+              <div class="task-schedule">⏰ Cron: 0 9 1 * * · Group: Acme Corp</div>
+            </div>
+            <div class="task-status-wrap"><span class="badge badge-green">Active</span></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Skills -->
+      <section class="view" id="view-skills">
+        <div class="view-title-row"><h1 class="view-title">Skills</h1></div>
+        <div class="skills-grid">
+          <div class="skill-card" onclick="Demo.toast('Skill triggered — demo only')">
+            <div class="skill-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/></svg></div>
+            <div class="skill-name">PDF Extractor</div>
+            <div class="skill-desc">Extract text, tables, and data from any PDF document instantly.</div>
+          </div>
+          <div class="skill-card" onclick="Demo.toast('Skill triggered — demo only')">
+            <div class="skill-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 00-1-1.73l-7-4a2 2 0 00-2 0l-7 4A2 2 0 003 8v8a2 2 0 001 1.73l7 4a2 2 0 002 0l7-4A2 2 0 0021 16z"/></svg>
+            <div class="skill-name">Scrub Personal Info</div>
+            <div class="skill-desc">Automatically redact personal information from documents and files.</div>
+          </div>
+          <div class="skill-card" onclick="Demo.toast('Skill triggered — demo only')">
+            <div class="skill-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></div>
+            <div class="skill-name">Web Research</div>
+            <div class="skill-desc">Browse the web, summarize articles, and compile research reports.</div>
+          </div>
+          <div class="skill-card" onclick="Demo.toast('Skill triggered — demo only')">
+            <div class="skill-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg></div>
+            <div class="skill-name">Screen Capture</div>
+            <div class="skill-desc">Take screenshots, analyze UI, and automate browser interactions.</div>
+          </div>
+          <div class="skill-card" onclick="Demo.toast('Skill triggered — demo only')">
+            <div class="skill-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg></div>
+            <div class="skill-name">Data Analysis</div>
+            <div class="skill-desc">Analyze CSV/Excel files, generate charts and insights automatically.</div>
+          </div>
+          <div class="skill-card" onclick="Demo.toast('Skill triggered — demo only')">
+            <div class="skill-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg></div>
+            <div class="skill-name">Email Compose</div>
+            <div class="skill-desc">Draft and send professional emails based on context and instructions.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Groups / Settings -->
+      <section class="view" id="view-settings">
+        <div class="view-title-row">
+          <h1 class="view-title">Groups</h1>
+          <button class="btn btn-primary btn-sm" onclick="Demo.toast('Add group — demo only')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            Add Group
+          </button>
+        </div>
+        <div class="session-grid">
+          <div class="session-card">
+            <div class="session-card-header"><div class="session-avatar">🤖</div><div><div class="session-name">Admin</div><div class="session-channel">web · main</div></div></div>
+            <div class="session-stat"><span class="session-stat-label">Messages</span><span class="session-stat-val">1,204</span></div>
+            <div class="session-stat"><span class="session-stat-label">Status</span><span class="badge badge-green" style="font-size:11px">Active</span></div>
+          </div>
+          <div class="session-card">
+            <div class="session-card-header"><div class="session-avatar">🏢</div><div><div class="session-name">Acme Corp</div><div class="session-channel">telegram · acme</div></div></div>
+            <div class="session-stat"><span class="session-stat-label">Messages</span><span class="session-stat-val">532</span></div>
+            <div class="session-stat"><span class="session-stat-label">Status</span><span class="badge badge-green" style="font-size:11px">Active</span></div>
+          </div>
+          <div class="session-card">
+            <div class="session-card-header"><div class="session-avatar">💼</div><div><div class="session-name">Sales Team</div><div class="session-channel">slack · sales</div></div></div>
+            <div class="session-stat"><span class="session-stat-label">Messages</span><span class="session-stat-val">318</span></div>
+            <div class="session-stat"><span class="session-stat-label">Status</span><span class="badge badge-green" style="font-size:11px">Active</span></div>
+          </div>
+          <div class="session-card">
+            <div class="session-card-header"><div class="session-avatar">🎧</div><div><div class="session-name">Support</div><div class="session-channel">web · support</div></div></div>
+            <div class="session-stat"><span class="session-stat-label">Messages</span><span class="session-stat-val">891</span></div>
+            <div class="session-stat"><span class="session-stat-label">Status</span><span class="badge badge-green" style="font-size:11px">Active</span></div>
+          </div>
+          <div class="session-card">
+            <div class="session-card-header"><div class="session-avatar">📱</div><div><div class="session-name">Marketing</div><div class="session-channel">telegram · marketing</div></div></div>
+            <div class="session-stat"><span class="session-stat-label">Messages</span><span class="session-stat-val">157</span></div>
+            <div class="session-stat"><span class="session-stat-label">Status</span><span class="badge badge-amber" style="font-size:11px">Idle</span></div>
+          </div>
+          <div class="session-card">
+            <div class="session-card-header"><div class="session-avatar">🔬</div><div><div class="session-name">R&amp;D Lab</div><div class="session-channel">web · rnd</div></div></div>
+            <div class="session-stat"><span class="session-stat-label">Messages</span><span class="session-stat-val">76</span></div>
+            <div class="session-stat"><span class="session-stat-label">Status</span><span class="badge badge-blue" style="font-size:11px">Thinking</span></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Users -->
+      <section class="view" id="view-users">
+        <div class="view-title-row">
+          <h1 class="view-title">Users</h1>
+          <button class="btn btn-primary" onclick="Demo.toast('Add user — demo only')">+ New User</button>
+        </div>
+        <div>
+          <div class="user-row">
+            <div class="user-avatar" style="background:#2563eb">A</div>
+            <div><div class="user-name">Alex Rivera</div><div class="user-sessions">Admin · Acme Corp · Sales Team</div></div>
+            <div class="user-actions"><button class="btn btn-ghost btn-sm" onclick="Demo.toast('Edit — demo only')">Edit</button></div>
+          </div>
+          <div class="user-row">
+            <div class="user-avatar" style="background:#059669">S</div>
+            <div><div class="user-name">Sarah Chen</div><div class="user-sessions">Acme Corp · Support</div></div>
+            <div class="user-actions"><button class="btn btn-ghost btn-sm" onclick="Demo.toast('Edit — demo only')">Edit</button></div>
+          </div>
+          <div class="user-row">
+            <div class="user-avatar" style="background:#7c3aed">D</div>
+            <div><div class="user-name">David Kim</div><div class="user-sessions">Sales Team · Marketing</div></div>
+            <div class="user-actions"><button class="btn btn-ghost btn-sm" onclick="Demo.toast('Edit — demo only')">Edit</button></div>
+          </div>
+          <div class="user-row">
+            <div class="user-avatar" style="background:#d97706">M</div>
+            <div><div class="user-name">Maria Torres</div><div class="user-sessions">Support</div></div>
+            <div class="user-actions"><button class="btn btn-ghost btn-sm" onclick="Demo.toast('Edit — demo only')">Edit</button></div>
+          </div>
+          <div class="user-row">
+            <div class="user-avatar" style="background:#dc2626">J</div>
+            <div><div class="user-name">James Liu</div><div class="user-sessions">R&amp;D Lab · Admin</div></div>
+            <div class="user-actions"><button class="btn btn-ghost btn-sm" onclick="Demo.toast('Edit — demo only')">Edit</button></div>
+          </div>
+        </div>
+      </section>
+
+    </div><!-- /content -->
+  </div><!-- /main -->
+</div><!-- /app -->
+
+<!-- Toast container -->
+<div class="toast-container" id="toastContainer"></div>
+
+<script>
+const Demo = (() => {
+  // ── Dummy chat data per group ──────────────────────────────────────────────
+  const CHATS = {
+    main: [
+      { role:'received', text:'Good morning! I\'ve completed the daily briefing. Here\'s a summary:\n\n• 12 active groups, 847 messages today\n• 3 automations running smoothly\n• Sales team flagged a new lead — follow-up needed', time:'8:02 AM', sender:'Warden' },
+      { role:'sent',     text:'Great. Can you draft a follow-up email for the Acme lead?', time:'8:15 AM' },
+      { role:'received', text:'Done! I\'ve drafted a professional follow-up email for the Acme Corp lead. It\'s saved to your files as `acme_followup_draft.docx`. Want me to send it directly or review first?', time:'8:15 AM', sender:'Warden' },
+      { role:'sent',     text:'Review first, then send at 10am.', time:'8:16 AM' },
+      { role:'received', text:'Understood. I\'ll hold the email and send it automatically at 10:00 AM. I\'ll notify you once it\'s delivered.', time:'8:16 AM', sender:'Warden' },
+    ],
+    acme: [
+      { role:'received', text:'Hi! I\'m ready to assist the Acme Corp team. How can I help today?', time:'Yesterday', sender:'Warden' },
+      { role:'sent',     text:'Can you pull the Q4 numbers from the report?', time:'Yesterday', sender:'Sarah' },
+      { role:'received', text:'Sure! From the Q4_Financial_Report.pdf:\n\n• Revenue: **$2.4M** (+18% YoY)\n• Gross Margin: **64%**\n• Customer count: **312** active accounts\n• NPS score: **71** (up from 65)\n\nWant me to create a visual summary slide?', time:'Yesterday', sender:'Warden' },
+    ],
+    sales: [
+      { role:'received', text:'Sales team daily briefing:\n\n🎯 3 deals closing this week\n📞 8 follow-up calls scheduled\n📈 Pipeline value: $340K\n\nTop priority: Acme renewal (due Friday)', time:'8:00 AM', sender:'Warden' },
+      { role:'sent',     text:'Who\'s handling the Acme renewal?', time:'9:12 AM', sender:'David' },
+      { role:'received', text:'Based on the CRM data, **David Kim** is the account owner for Acme Corp. The renewal is for $48K/year. Would you like me to prepare a renewal proposal?', time:'9:12 AM', sender:'Warden' },
+    ],
+    support: [
+      { role:'received', text:'Support queue update: **4 open tickets**, average response time 12 minutes. No critical issues flagged.', time:'10:30 AM', sender:'Warden' },
+      { role:'sent',     text:'Any recurring issues this week?', time:'11:00 AM', sender:'Maria' },
+      { role:'received', text:'Yes — 3 tickets this week related to Slack integration setup. I\'ve drafted a help article to reduce these tickets. Should I add it to the knowledge base?', time:'11:01 AM', sender:'Warden' },
+      { role:'sent',     text:'Yes, go ahead.', time:'11:02 AM', sender:'Maria' },
+      { role:'received', text:'Done! ✅ The article "Setting up Slack Integration" has been added to the knowledge base. I\'ll reference it automatically in future support responses.', time:'11:02 AM', sender:'Warden' },
+    ],
+  };
+
+  // Simulated AI responses
+  const BOT_RESPONSES = [
+    "Got it! I'm on it. Give me a moment to process that.",
+    "Sure thing! I've analyzed your request and here's what I found:\n\nThe data shows a clear trend over the past 30 days. I'd recommend reviewing the attached summary for full details.",
+    "Absolutely. I've completed that task and saved the results to your files folder. Is there anything else you'd like me to do with this?",
+    "I've researched that for you. Here's a summary:\n\n• Key finding #1: Strong growth signals in Q1\n• Key finding #2: Three competitor gaps identified\n• Key finding #3: Recommended action: expand outreach\n\nShall I prepare a full report?",
+    "Done! ✅ The task has been completed successfully. I'll send you a notification when the follow-up actions are ready.",
+    "Interesting question! Based on the context available, I'd suggest taking a two-step approach: first analyze the current data, then use those insights to inform the strategy. Want me to start with the analysis?",
+  ];
+
+  let currentGroup = 'main';
+  let typing = false;
+
+  function renderMessages(group) {
+    const container = document.getElementById('chatMessages');
+    const msgs = CHATS[group] || [];
+    container.innerHTML = '';
+    msgs.forEach(m => appendMessage(m, false));
+    scrollToBottom();
+  }
+
+  function appendMessage(m, scroll = true) {
+    const container = document.getElementById('chatMessages');
+    const div = document.createElement('div');
+    div.className = `msg ${m.role}`;
+    let inner = '';
+    if (m.role === 'received') {
+      inner += `<div class="msg-sender">${m.sender || 'Warden'}</div>`;
+    }
+    const text = m.text.replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>').replace(/\n/g,'<br>');
+    inner += `<div class="msg-bubble">${text}</div>`;
+    inner += `<div class="msg-meta">${m.time || now()}</div>`;
+    div.innerHTML = inner;
+    container.appendChild(div);
+    if (scroll) scrollToBottom();
+  }
+
+  function showTyping() {
+    const container = document.getElementById('chatMessages');
+    const div = document.createElement('div');
+    div.className = 'typing-indicator'; div.id = 'typingBubble';
+    div.innerHTML = '<span class="typing-dot"></span><span class="typing-dot"></span><span class="typing-dot"></span>';
+    container.appendChild(div);
+    scrollToBottom();
+  }
+
+  function hideTyping() {
+    const el = document.getElementById('typingBubble');
+    if (el) el.remove();
+  }
+
+  function scrollToBottom() {
+    const container = document.getElementById('chatMessages');
+    container.scrollTop = container.scrollHeight;
+  }
+
+  function now() {
+    return new Date().toLocaleTimeString([], { hour:'2-digit', minute:'2-digit' });
+  }
+
+  function sendChat() {
+    if (typing) return;
+    const input = document.getElementById('chatInput');
+    const text = input.value.trim();
+    if (!text) return;
+    input.value = '';
+    input.style.height = 'auto';
+
+    // Add user message
+    const userMsg = { role: 'sent', text, time: now() };
+    if (!CHATS[currentGroup]) CHATS[currentGroup] = [];
+    CHATS[currentGroup].push(userMsg);
+    appendMessage(userMsg);
+
+    // Simulate typing + response
+    typing = true;
+    setTimeout(() => {
+      showTyping();
+      const delay = 1200 + Math.random() * 1600;
+      setTimeout(() => {
+        hideTyping();
+        typing = false;
+        const responseText = BOT_RESPONSES[Math.floor(Math.random() * BOT_RESPONSES.length)];
+        const botMsg = { role: 'received', sender: 'Warden', text: responseText, time: now() };
+        CHATS[currentGroup].push(botMsg);
+        appendMessage(botMsg);
+      }, delay);
+    }, 400);
+  }
+
+  function chatKeydown(e) {
+    // Auto-resize
+    const ta = e.target;
+    ta.style.height = 'auto';
+    ta.style.height = Math.min(ta.scrollHeight, 160) + 'px';
+    // Send on Enter (not Shift+Enter)
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChat(); }
+  }
+
+  function switchChat(group) {
+    currentGroup = group;
+    renderMessages(group);
+    document.getElementById('chatBadge') && (document.getElementById('chatBadge').style.display = 'none');
+  }
+
+  // ── Navigation ──────────────────────────────────────────────────────────────
+  function nav(viewId, el) {
+    // Hide all views
+    document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+    document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+    // Show target
+    const view = document.getElementById(`view-${viewId}`);
+    if (view) view.classList.add('active');
+    if (el) el.classList.add('active');
+    else {
+      const match = document.querySelector(`.nav-item[data-view="${viewId}"]`);
+      if (match) match.classList.add('active');
+    }
+    // Init chat on first visit
+    if (viewId === 'chat') {
+      renderMessages(currentGroup);
+      document.getElementById('chatBadge') && (document.getElementById('chatBadge').style.display = 'none');
+    }
+    closeSidebar();
+  }
+
+  // ── Theme ───────────────────────────────────────────────────────────────────
+  function toggleTheme() {
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+    document.documentElement.setAttribute('data-theme', isDark ? '' : 'dark');
+  }
+
+  // ── Sidebar (mobile) ────────────────────────────────────────────────────────
+  function openSidebar() {
+    document.getElementById('sidebar').classList.add('open');
+    document.getElementById('sidebarOverlay').classList.add('visible');
+  }
+  function closeSidebar() {
+    document.getElementById('sidebar').classList.remove('open');
+    document.getElementById('sidebarOverlay').classList.remove('visible');
+  }
+
+  // ── Toast ───────────────────────────────────────────────────────────────────
+  function toast(msg) {
+    const container = document.getElementById('toastContainer');
+    const el = document.createElement('div');
+    el.className = 'toast'; el.textContent = msg;
+    container.appendChild(el);
+    setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity 0.3s'; setTimeout(() => el.remove(), 300); }, 2800);
+  }
+
+  // ── Init ────────────────────────────────────────────────────────────────────
+  function init() {
+    // Textarea auto-resize
+    const ta = document.getElementById('chatInput');
+    if (ta) ta.addEventListener('input', () => {
+      ta.style.height = 'auto';
+      ta.style.height = Math.min(ta.scrollHeight, 160) + 'px';
+    });
+    // Keyboard shortcut
+    document.addEventListener('keydown', e => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
+        e.preventDefault();
+        document.getElementById('searchInput')?.focus();
+      }
+    });
+  }
+
+  document.addEventListener('DOMContentLoaded', init);
+  setTimeout(() => document.querySelector('.demo-banner')?.classList.add('hidden'), 10000);
+
+  return { nav, toggleTheme, openSidebar, closeSidebar, sendChat, chatKeydown, switchChat, toast };
+})();
+</script>
+</body>
+</html>

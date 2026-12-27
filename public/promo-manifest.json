@@ -1,0 +1,17 @@
+{
+  "name": "Warden Promo",
+  "short_name": "Promo",
+  "description": "Warden product promo slides",
+  "start_url": "/promo.html",
+  "display": "fullscreen",
+  "orientation": "portrait",
+  "background_color": "#08080f",
+  "theme_color": "#08080f",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'><rect width='192' height='192' rx='40' fill='%2308080f'/><text x='96' y='120' font-size='100' text-anchor='middle' fill='%23D97757' font-family='sans-serif' font-weight='bold'>M</text></svg>",
+      "sizes": "192x192",
+      "type": "image/svg+xml"
+    }
+  ]
+}

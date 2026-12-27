@@ -1,0 +1,1195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Craig Whiteman — Eloquence Bard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
+:root{
+  --bg:#0f0f1a;
+  --surface:#1a1a2e;
+  --surface2:#22223a;
+  --accent:#c41e3a;
+  --accent-dim:#8a1528;
+  --accent2:#7c3aed;
+  --gold:#e8c547;
+  --silver:#a0a0b8;
+  --copper:#cd7f32;
+  --text:#e8e8f0;
+  --text-dim:#7878a0;
+  --border:#2a2a45;
+  --green:#3aaa5a;
+  --yellow:#e8c547;
+  --red:#c41e3a;
+  --tab-h:64px;
+  --safe-bottom:env(safe-area-inset-bottom,0px);
+}
+html,body{height:100%;background:var(--bg);color:var(--text);font-family:'Inter',sans-serif;font-size:16px;-webkit-tap-highlight-color:transparent;overflow:hidden;}
+body{display:flex;flex-direction:column;height:100dvh;}
+#main-scroll{flex:1;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;padding:12px 12px 8px;}
+.tab-panel{display:none;}
+.tab-panel.active{display:block;}
+.card{background:var(--surface);border-radius:14px;padding:14px 16px;margin-bottom:10px;border:1px solid var(--border);}
+.card-title{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--text-dim);margin-bottom:10px;}
+#char-name{font-size:26px;font-weight:900;color:var(--text);background:transparent;border:none;outline:none;width:100%;caret-color:var(--accent);font-family:inherit;}
+#char-name:focus{border-bottom:2px solid var(--accent);}
+#char-sub{font-size:13px;color:var(--text-dim);background:transparent;border:none;outline:none;width:100%;margin-top:2px;font-family:inherit;}
+#char-sub:focus{border-bottom:1px solid var(--border);}
+.lvl-badge{display:inline-flex;align-items:center;justify-content:center;background:var(--accent);color:#fff;font-size:11px;font-weight:800;letter-spacing:.06em;border-radius:8px;padding:3px 10px;margin-top:8px;}
+.hp-display{display:flex;align-items:baseline;gap:6px;margin-bottom:10px;}
+#hp-current{font-size:52px;font-weight:900;line-height:1;background:transparent;border:none;outline:none;color:var(--text);width:90px;caret-color:var(--accent);font-family:inherit;}
+.hp-sep{font-size:28px;color:var(--text-dim);}
+#hp-max-display{font-size:28px;color:var(--text-dim);font-weight:700;}
+.hp-bar-wrap{height:8px;background:var(--surface2);border-radius:4px;overflow:hidden;margin-bottom:10px;}
+#hp-bar{height:100%;border-radius:4px;transition:width .3s,background .3s;}
+.hp-temp-wrap{display:flex;align-items:center;gap:8px;margin-bottom:10px;font-size:13px;color:var(--text-dim);}
+#hp-temp{font-size:20px;font-weight:800;color:var(--accent2);min-width:36px;}
+.btn-row{display:flex;gap:8px;flex-wrap:wrap;}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px;padding:0 14px;border-radius:10px;border:1px solid var(--border);background:var(--surface2);color:var(--text);font-family:inherit;font-size:14px;font-weight:600;cursor:pointer;user-select:none;-webkit-user-select:none;transition:background .15s,transform .1s;flex:1;}
+.btn:active{transform:scale(.95);background:var(--border);}
+.btn.accent{background:var(--accent);border-color:var(--accent);color:#fff;}
+.btn.accent:active{background:var(--accent-dim);}
+.btn.small{min-height:38px;font-size:13px;flex:none;padding:0 12px;}
+.currency-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+.currency-col{display:flex;flex-direction:column;align-items:center;gap:6px;}
+.currency-icon{font-size:20px;line-height:1;}
+.currency-label{font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;}
+.currency-value{font-size:24px;font-weight:800;min-width:48px;text-align:center;}
+.currency-col.gp .currency-label,.currency-col.gp .currency-value{color:var(--gold);}
+.currency-col.sp .currency-label,.currency-col.sp .currency-value{color:var(--silver);}
+.currency-col.cp .currency-label,.currency-col.cp .currency-value{color:var(--copper);}
+.currency-col.pp .currency-label,.currency-col.pp .currency-value{color:#c8b0ff;}
+.currency-btns{display:flex;gap:4px;}
+.currency-btns .btn{min-width:38px;min-height:38px;padding:0 8px;font-size:18px;flex:none;}
+.actions-row{display:flex;gap:10px;align-items:center;}
+.inspire-btn{display:flex;align-items:center;gap:6px;min-height:48px;padding:0 16px;border-radius:12px;border:2px solid var(--border);background:var(--surface2);color:var(--text-dim);font-family:inherit;font-size:14px;font-weight:700;cursor:pointer;transition:all .2s;flex:1;}
+.inspire-btn.on{border-color:var(--gold);color:var(--gold);background:rgba(232,197,71,.08);}
+.inspire-btn .star{font-size:22px;}
+.uses-track{display:flex;align-items:center;gap:8px;margin-top:10px;padding:10px 14px;background:var(--surface2);border:1px solid var(--border);border-radius:12px;}
+.uses-label{flex:1;font-size:14px;font-weight:700;}
+.uses-dots{display:flex;gap:6px;}
+.uses-dot{width:22px;height:22px;border-radius:50%;border:2px solid var(--border);background:transparent;cursor:pointer;transition:all .2s;}
+.uses-dot.filled{background:var(--accent2);border-color:var(--accent2);}
+.uses-dot.filled.used{background:var(--accent);border-color:var(--accent);}
+.ability-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;}
+.ability-card{background:var(--surface2);border:1px solid var(--border);border-radius:12px;padding:10px 8px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:2px;}
+.ability-name{font-size:10px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--text-dim);}
+.ability-mod{font-size:32px;font-weight:900;line-height:1;color:var(--text);}
+.ability-score{font-size:12px;color:var(--text-dim);}
+.ability-save{font-size:11px;color:var(--text-dim);display:flex;align-items:center;gap:4px;margin-top:2px;}
+.save-dot{width:8px;height:8px;border-radius:50%;border:1.5px solid var(--text-dim);background:transparent;display:inline-block;}
+.save-dot.filled{background:var(--accent);border-color:var(--accent);}
+.passive-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:8px;}
+.passive-item{background:var(--surface2);border:1px solid var(--border);border-radius:10px;padding:8px 10px;text-align:center;}
+.passive-label{font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--text-dim);}
+.passive-val{font-size:22px;font-weight:800;color:var(--text);}
+.skills-list{display:flex;flex-direction:column;gap:2px;}
+.skill-row{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:10px;background:var(--surface2);border:1px solid transparent;}
+.skill-row.proficient{border-color:var(--accent);background:rgba(196,30,58,.06);}
+.skill-row.expertise{border-color:var(--gold);background:rgba(232,197,71,.06);}
+.skill-row.jack{border-color:rgba(124,58,237,.4);background:rgba(124,58,237,.04);}
+.prof-dot{width:10px;height:10px;border-radius:50%;border:2px solid var(--text-dim);flex-shrink:0;}
+.prof-dot.prof{background:var(--accent);border-color:var(--accent);}
+.prof-dot.exp{background:var(--gold);border-color:var(--gold);}
+.prof-dot.jack{background:var(--accent2);border-color:var(--accent2);}
+.skill-name{flex:1;font-size:14px;font-weight:500;}
+.skill-stat{font-size:11px;color:var(--text-dim);width:28px;text-align:center;}
+.skill-bonus{font-size:16px;font-weight:800;min-width:36px;text-align:right;}
+.skill-row.proficient .skill-bonus{color:var(--accent);}
+.skill-row.expertise .skill-bonus{color:var(--gold);}
+.skill-row.jack .skill-bonus{color:var(--accent2);}
+.combat-top{display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:8px;margin-bottom:10px;}
+.combat-stat-card{background:var(--surface2);border:1px solid var(--border);border-radius:12px;padding:12px 8px;text-align:center;}
+.combat-stat-label{font-size:10px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--text-dim);margin-bottom:4px;}
+.combat-stat-value{font-size:30px;font-weight:900;color:var(--text);}
+.combat-stat-sub{font-size:12px;color:var(--text-dim);margin-top:2px;}
+.attack-card{background:var(--surface2);border:1px solid var(--border);border-radius:12px;padding:12px 14px;margin-bottom:8px;display:flex;align-items:center;gap:12px;}
+.attack-name{flex:1;font-size:15px;font-weight:700;}
+.attack-hit{font-size:20px;font-weight:900;color:var(--accent);}
+.attack-dmg-wrap{display:flex;flex-direction:column;align-items:flex-end;}
+.attack-dmg{font-size:15px;font-weight:700;}
+.attack-type{font-size:11px;color:var(--text-dim);}
+.death-saves-wrap{display:flex;gap:16px;flex-wrap:wrap;}
+.ds-group{display:flex;flex-direction:column;gap:6px;}
+.ds-label{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;}
+.ds-label.success{color:var(--green);}
+.ds-label.fail{color:var(--red);}
+.ds-checks{display:flex;gap:8px;}
+.ds-check{width:34px;height:34px;border-radius:50%;border:2px solid var(--border);background:transparent;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:700;transition:all .2s;}
+.ds-check.on-s{background:var(--green);border-color:var(--green);color:#fff;}
+.ds-check.on-f{background:var(--red);border-color:var(--red);color:#fff;}
+.item-group-title{font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--accent);margin:14px 0 6px;}
+.item-group-title:first-child{margin-top:0;}
+.item-row{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:10px;background:var(--surface2);border:1px solid var(--border);margin-bottom:6px;}
+.item-name{flex:1;font-size:14px;font-weight:600;}
+.item-detail{font-size:13px;color:var(--text-dim);}
+.dice-ref{color:var(--accent);font-weight:700;cursor:pointer;text-decoration:underline dotted;border-radius:4px;padding:0 2px;}
+.dice-ref:active{background:rgba(196,30,58,.2);}
+.spell-slots-row{display:flex;align-items:center;gap:8px;padding:10px 14px;background:var(--surface2);border:1px solid var(--border);border-radius:12px;margin-bottom:8px;}
+.spell-slots-label{font-size:14px;font-weight:700;min-width:80px;}
+.spell-slots-dots{display:flex;gap:6px;flex:1;}
+.spell-slot-dot{width:22px;height:22px;border-radius:50%;border:2px solid var(--border);background:transparent;cursor:pointer;transition:all .2s;}
+.spell-slot-dot.available{background:var(--green);border-color:var(--green);}
+.spell-slot-dot.used{background:var(--accent);border-color:var(--accent);}
+.spell-reset-btn{font-size:11px;padding:4px 10px;min-height:30px;}
+.feature-row{padding:10px 12px;border-radius:10px;background:var(--surface2);border:1px solid var(--border);margin-bottom:6px;}
+.feature-name{font-size:14px;font-weight:700;margin-bottom:2px;}
+.feature-desc{font-size:12px;color:var(--text-dim);line-height:1.5;}
+.notes-section-title{font-size:13px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--text-dim);margin-bottom:8px;}
+#session-notes{width:100%;background:var(--surface2);border:1px solid var(--border);border-radius:12px;color:var(--text);font-family:inherit;font-size:14px;line-height:1.6;padding:12px 14px;resize:none;outline:none;min-height:100px;overflow:hidden;}
+#session-notes:focus{border-color:var(--accent);}
+.chat-feed{max-height:340px;overflow-y:auto;background:var(--surface2);border:1px solid var(--border);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:8px;margin-bottom:10px;-webkit-overflow-scrolling:touch;}
+.chat-empty{font-size:13px;color:var(--text-dim);text-align:center;padding:20px 0;}
+.chat-msg{display:flex;flex-direction:column;max-width:80%;}
+.chat-msg.me{align-self:flex-end;align-items:flex-end;}
+.chat-msg.bot{align-self:flex-start;align-items:flex-start;}
+.chat-bubble{padding:8px 12px;border-radius:14px;font-size:14px;line-height:1.5;word-break:break-word;}
+.chat-msg.me .chat-bubble{background:var(--accent);color:#fff;border-bottom-right-radius:4px;}
+.chat-msg.bot .chat-bubble{background:var(--surface);border:1px solid var(--border);border-bottom-left-radius:4px;}
+.chat-ts{font-size:10px;color:var(--text-dim);margin-top:2px;padding:0 4px;}
+.chat-input-row{display:flex;gap:8px;align-items:flex-end;}
+#chat-input{flex:1;background:var(--surface2);border:1px solid var(--border);border-radius:12px;color:var(--text);font-family:inherit;font-size:14px;line-height:1.5;padding:10px 14px;resize:none;outline:none;min-height:44px;max-height:120px;overflow:hidden;}
+#chat-input:focus{border-color:var(--accent);}
+#chat-send{width:44px;height:44px;border-radius:50%;background:var(--accent);border:none;color:#fff;font-size:20px;cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0;transition:background .15s,transform .1s;}
+#chat-send:active{transform:scale(.93);background:var(--accent-dim);}
+#tab-bar{height:calc(var(--tab-h) + var(--safe-bottom));padding-bottom:var(--safe-bottom);background:var(--surface);border-top:1px solid var(--border);display:flex;flex-shrink:0;}
+.tab-btn{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;border:none;background:transparent;color:var(--text-dim);font-family:inherit;font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;cursor:pointer;transition:color .2s;padding:0;min-height:48px;}
+.tab-btn .tab-icon{font-size:20px;line-height:1;}
+.tab-btn.active{color:var(--accent);}
+#dice-toast{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%) scale(.8);background:var(--surface);border:2px solid var(--accent);border-radius:20px;padding:20px 28px;text-align:center;z-index:999;pointer-events:none;opacity:0;transition:opacity .2s,transform .2s;min-width:180px;}
+#dice-toast.show{opacity:1;transform:translate(-50%,-50%) scale(1);}
+.toast-expr{font-size:13px;color:var(--text-dim);font-weight:600;margin-bottom:4px;}
+.toast-total{font-size:56px;font-weight:900;color:var(--accent);line-height:1;}
+.toast-breakdown{font-size:12px;color:var(--text-dim);margin-top:6px;}
+#levelup-modal{position:fixed;inset:0;background:rgba(0,0,0,.75);display:none;align-items:center;justify-content:center;z-index:1000;padding:20px;}
+#levelup-modal.open{display:flex;}
+.modal-box{background:var(--surface);border:1px solid var(--border);border-radius:20px;padding:28px 24px;width:100%;max-width:340px;}
+.modal-title{font-size:22px;font-weight:900;margin-bottom:6px;}
+.modal-sub{font-size:14px;color:var(--text-dim);margin-bottom:20px;}
+.modal-label{font-size:13px;font-weight:600;margin-bottom:8px;color:var(--text-dim);}
+.modal-input{width:100%;background:var(--surface2);border:1px solid var(--border);border-radius:10px;color:var(--text);font-family:inherit;font-size:24px;font-weight:800;padding:10px 14px;outline:none;margin-bottom:20px;text-align:center;}
+.modal-input:focus{border-color:var(--accent);}
+.modal-btns{display:flex;gap:10px;}
+#saved-indicator{position:fixed;top:12px;right:12px;background:rgba(58,170,90,.9);color:#fff;font-size:12px;font-weight:700;padding:5px 12px;border-radius:20px;opacity:0;transition:opacity .3s;pointer-events:none;z-index:500;}
+#saved-indicator.show{opacity:1;}
+.short-rest-btn{margin-bottom:10px;}
+::-webkit-scrollbar{width:4px;}
+::-webkit-scrollbar-track{background:transparent;}
+::-webkit-scrollbar-thumb{background:var(--border);border-radius:2px;}
+</style>
+</head>
+<body>
+
+<div id="main-scroll">
+
+  <!-- STATS TAB -->
+  <div id="tab-stats" class="tab-panel active">
+
+    <div class="card">
+      <input id="char-name" type="text" placeholder="Character Name" autocomplete="off" spellcheck="false">
+      <input id="char-sub" type="text" placeholder="Race · Class · Campaign" autocomplete="off">
+      <br><span class="lvl-badge" id="lvl-badge">LVL 1</span>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Hit Points</div>
+      <div class="hp-display">
+        <input id="hp-current" type="number" inputmode="numeric" min="0" max="999">
+        <span class="hp-sep">/</span>
+        <span id="hp-max-display">31</span>
+      </div>
+      <div class="hp-bar-wrap"><div id="hp-bar"></div></div>
+      <div class="hp-temp-wrap">
+        <span>Temp HP</span>
+        <span id="hp-temp">0</span>
+        <button class="btn small" onclick="modTempHp(-1)">−</button>
+        <button class="btn small" onclick="modTempHp(1)">+</button>
+      </div>
+      <div class="btn-row">
+        <button class="btn small" onclick="modHp(-5)">−5</button>
+        <button class="btn small" onclick="modHp(-1)">−1</button>
+        <button class="btn small accent" onclick="modHp(1)">+1</button>
+        <button class="btn small accent" onclick="modHp(5)">+5</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Rests</div>
+      <div class="btn-row" style="margin-bottom:8px;">
+        <button class="btn" onclick="shortRest()" style="font-size:15px;font-weight:700;">🛌 Short Rest</button>
+      </div>
+      <div class="btn-row">
+        <button class="btn accent" onclick="longRest()" style="font-size:15px;font-weight:700;">🌙 Long Rest</button>
+      </div>
+      <div style="font-size:11px;color:var(--text-dim);margin-top:8px;line-height:1.5;">
+        Short: spend 1 Hit Die to heal. Long: full HP, recover ½ HD, reset spell slots &amp; bardic uses.
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Currency</div>
+      <div class="currency-grid">
+        <div class="currency-col pp">
+          <span class="currency-icon">💎</span>
+          <span class="currency-label">Platinum</span>
+          <span class="currency-value" id="pp-val">0</span>
+          <div class="currency-btns">
+            <button class="btn small" onclick="modCoin('pp',-1)">−</button>
+            <button class="btn small" onclick="modCoin('pp',1)">+</button>
+          </div>
+        </div>
+        <div class="currency-col gp">
+          <span class="currency-icon">🪙</span>
+          <span class="currency-label">Gold</span>
+          <span class="currency-value" id="gp-val">34</span>
+          <div class="currency-btns">
+            <button class="btn small" onclick="modCoin('gp',-1)">−</button>
+            <button class="btn small" onclick="modCoin('gp',1)">+</button>
+          </div>
+        </div>
+        <div class="currency-col sp">
+          <span class="currency-icon" style="color:var(--silver)">⬤</span>
+          <span class="currency-label">Silver</span>
+          <span class="currency-value" id="sp-val">0</span>
+          <div class="currency-btns">
+            <button class="btn small" onclick="modCoin('sp',-1)">−</button>
+            <button class="btn small" onclick="modCoin('sp',1)">+</button>
+          </div>
+        </div>
+        <div class="currency-col cp">
+          <span class="currency-icon" style="color:var(--copper)">⬤</span>
+          <span class="currency-label">Copper</span>
+          <span class="currency-value" id="cp-val">0</span>
+          <div class="currency-btns">
+            <button class="btn small" onclick="modCoin('cp',-1)">−</button>
+            <button class="btn small" onclick="modCoin('cp',1)">+</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="actions-row">
+        <button class="btn accent" style="flex:1;min-height:48px;" onclick="openLevelUp()">⬆ Level Up</button>
+        <button class="inspire-btn" id="inspire-btn" onclick="toggleInspiration()">
+          <span class="star" id="inspire-star">★</span>
+          <span id="inspire-label">Inspired</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Bardic Inspiration — <span style="font-weight:400;color:var(--text-dim);">5 per Long Rest</span></div>
+      <div class="uses-track">
+        <span class="uses-label">Remaining</span>
+        <div class="uses-dots" id="bardic-dots"></div>
+        <button class="btn small" onclick="resetBardic()" style="font-size:11px;">Reset</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Ability Scores</div>
+      <div class="ability-grid" id="ability-grid"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Passive Scores</div>
+      <div class="passive-grid">
+        <div class="passive-item"><div class="passive-label">Perception</div><div class="passive-val" id="pass-perc">—</div></div>
+        <div class="passive-item"><div class="passive-label">Investigation</div><div class="passive-val" id="pass-inv">—</div></div>
+        <div class="passive-item"><div class="passive-label">Insight</div><div class="passive-val" id="pass-ins">—</div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Class Features</div>
+      <div class="feature-row">
+        <div class="feature-name">Bardic Inspiration — <span class="dice-ref" data-dice="1d6">1d6</span></div>
+        <div class="feature-desc">Bonus Action, 60ft. Target can add the die to any d20 roll within 10 minutes. 5 uses per Long Rest.</div>
+      </div>
+      <div class="feature-row">
+        <div class="feature-name">Expertise</div>
+        <div class="feature-desc">Double your Proficiency Bonus for Performance and Persuasion.</div>
+      </div>
+      <div class="feature-row">
+        <div class="feature-name">Jack of All Trades</div>
+        <div class="feature-desc">Add half your Proficiency Bonus (rounded down) to any ability check that doesn't already include it.</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">College of Eloquence</div>
+      <div class="feature-row">
+        <div class="feature-name">Silver Tongue</div>
+        <div class="feature-desc">When you make a Persuasion or Deception check, treat a roll of 9 or lower as a 10.</div>
+      </div>
+      <div class="feature-row">
+        <div class="feature-name">Unsettling Words</div>
+        <div class="feature-desc">When a creature within 60ft makes a saving throw, you can expend one Bardic Inspiration die and subtract the result from their roll.</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Hit Dice</div>
+      <div class="feature-row">
+        <div class="feature-name" id="hitdice-display">4d8</div>
+        <div class="feature-desc">Roll <span class="dice-ref" data-dice="1d8">1d8</span> per die spent and add CON mod (+1) to each. Recover half your total (2) on a Long Rest.</div>
+      </div>
+      <div class="btn-row">
+        <button class="btn small short-rest-btn" onclick="shortRest()">🛌 Short Rest (spend HD)</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Species Traits — Halfling</div>
+      <div class="feature-row"><div class="feature-name">Luck</div><div class="feature-desc">When you roll a 1 on a d20 test, reroll and use the new result.</div></div>
+      <div class="feature-row"><div class="feature-name">Brave</div><div class="feature-desc">Advantage on saves to avoid or end the Frightened condition.</div></div>
+      <div class="feature-row"><div class="feature-name">Halfling Nimbleness</div><div class="feature-desc">Move through the space of creatures one size larger than you (can't stop there).</div></div>
+      <div class="feature-row"><div class="feature-name">Naturally Stealthy</div><div class="feature-desc">You can Hide even when obscured only by a creature at least one size larger than you.</div></div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Background — Charlatan</div>
+      <div class="feature-row"><div class="feature-name">Skill Proficiencies</div><div class="feature-desc">Deception, Sleight of Hand</div></div>
+      <div class="feature-row"><div class="feature-name">Tool Proficiencies</div><div class="feature-desc">Disguise Kit, Forgery Kit</div></div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Feats</div>
+      <div class="feature-row">
+        <div class="feature-name">Skill Expert</div>
+        <div class="feature-desc">+1 to one ability score, proficiency in one skill, expertise in one skill.</div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- SKILLS TAB -->
+  <div id="tab-skills" class="tab-panel">
+    <div class="card">
+      <div class="card-title">Skills — Proficiency Bonus: <span id="skills-pb">+2</span></div>
+      <div class="skills-list" id="skills-list"></div>
+    </div>
+    <div class="card">
+      <div class="card-title">Proficiencies &amp; Training</div>
+      <div class="feature-row"><div class="feature-name">Armor</div><div class="feature-desc">Light Armor</div></div>
+      <div class="feature-row"><div class="feature-name">Weapons</div><div class="feature-desc">Simple Weapons, Hand Crossbow, Rapier, Shortsword, Whip</div></div>
+      <div class="feature-row"><div class="feature-name">Tools</div><div class="feature-desc">Fiddle, Flute, Lute, Forgery Kit, Disguise Kit</div></div>
+      <div class="feature-row"><div class="feature-name">Languages</div><div class="feature-desc">Common, Halfling</div></div>
+    </div>
+  </div>
+
+  <!-- COMBAT TAB -->
+  <div id="tab-combat" class="tab-panel">
+    <div class="combat-top">
+      <div class="combat-stat-card"><div class="combat-stat-label">AC</div><div class="combat-stat-value" id="cbt-ac">16</div><div class="combat-stat-sub">Studded Leather</div></div>
+      <div class="combat-stat-card"><div class="combat-stat-label">Initiative</div><div class="combat-stat-value" id="cbt-init">+4</div><div class="combat-stat-sub">DEX + Jack</div></div>
+      <div class="combat-stat-card"><div class="combat-stat-label">Speed</div><div class="combat-stat-value" id="cbt-speed">30ft</div></div>
+      <div class="combat-stat-card"><div class="combat-stat-label">Prof Bonus</div><div class="combat-stat-value" id="cbt-pb">+2</div></div>
+    </div>
+    <div class="card">
+      <div class="card-title">Attacks</div>
+      <div class="attack-card">
+        <div class="attack-name">Dagger</div>
+        <div style="text-align:center"><div class="attack-hit">+6</div><div style="font-size:11px;color:var(--text-dim)">to hit · 20/60ft</div></div>
+        <div class="attack-dmg-wrap">
+          <span class="attack-dmg"><span class="dice-ref" data-dice="1d4+4">1d4+4</span></span>
+          <span class="attack-type">piercing · Finesse, Light</span>
+        </div>
+      </div>
+      <div class="attack-card">
+        <div class="attack-name">Dagger (Off-hand)</div>
+        <div style="text-align:center"><div class="attack-hit">+6</div><div style="font-size:11px;color:var(--text-dim)">to hit · 20/60ft</div></div>
+        <div class="attack-dmg-wrap">
+          <span class="attack-dmg"><span class="dice-ref" data-dice="1d4">1d4</span></span>
+          <span class="attack-type">piercing</span>
+        </div>
+      </div>
+      <div class="attack-card">
+        <div class="attack-name">Rapier</div>
+        <div style="text-align:center"><div class="attack-hit">+6</div><div style="font-size:11px;color:var(--text-dim)">to hit · 5ft</div></div>
+        <div class="attack-dmg-wrap">
+          <span class="attack-dmg"><span class="dice-ref" data-dice="1d8+4">1d8+4</span></span>
+          <span class="attack-type">piercing · Finesse, Vex</span>
+        </div>
+      </div>
+      <div class="attack-card">
+        <div class="attack-name">Starry Wisp (Cantrip)</div>
+        <div style="text-align:center"><div class="attack-hit">+7</div><div style="font-size:11px;color:var(--text-dim)">spell attack · 60ft</div></div>
+        <div class="attack-dmg-wrap">
+          <span class="attack-dmg"><span class="dice-ref" data-dice="1d8">1d8</span></span>
+          <span class="attack-type">radiant · V,S</span>
+        </div>
+      </div>
+      <div class="attack-card">
+        <div class="attack-name">True Strike (Cantrip)</div>
+        <div style="text-align:center"><div class="attack-hit">+7</div><div style="font-size:11px;color:var(--text-dim)">spell attack · Self</div></div>
+        <div class="attack-dmg-wrap">
+          <span class="attack-dmg"><span class="dice-ref" data-dice="1d6+4">1d6+4</span></span>
+          <span class="attack-type">radiant · S,M</span>
+        </div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-title">Death Saves</div>
+      <div class="death-saves-wrap">
+        <div class="ds-group">
+          <div class="ds-label success">Successes</div>
+          <div class="ds-checks" id="ds-success"></div>
+        </div>
+        <div class="ds-group">
+          <div class="ds-label fail">Failures</div>
+          <div class="ds-checks" id="ds-fail"></div>
+        </div>
+      </div>
+      <div style="margin-top:12px"><button class="btn small" onclick="resetDeathSaves()">Reset</button></div>
+    </div>
+  </div>
+
+  <!-- SPELLS TAB -->
+  <div id="tab-spells" class="tab-panel">
+    <div class="card">
+      <div class="card-title">Spellcasting — DC <span id="spell-dc">15</span> · Attack <span id="spell-atk">+7</span></div>
+      <div class="spell-slots-row">
+        <span class="spell-slots-label">1st Level</span>
+        <div class="spell-slots-dots" id="spell-slots-1"></div>
+        <button class="btn small spell-reset-btn" onclick="resetSpellSlots(1)">Reset</button>
+      </div>
+      <div class="spell-slots-row">
+        <span class="spell-slots-label">2nd Level</span>
+        <div class="spell-slots-dots" id="spell-slots-2"></div>
+        <button class="btn small spell-reset-btn" onclick="resetSpellSlots(2)">Reset</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Cantrips (At Will)</div>
+      <div class="feature-row">
+        <div class="feature-name">Minor Illusion</div>
+        <div class="feature-desc">1A · 30ft / 5ft cube · S,M · 1 min · Create a sound or image of an object.</div>
+      </div>
+      <div class="feature-row">
+        <div class="feature-name">True Strike <span class="dice-ref" data-dice="1d6+4">1d6+4</span></div>
+        <div class="feature-desc">1A · Self · S,M · Instant · Radiant. Use spellcasting ability for attack & damage instead of STR/DEX.</div>
+      </div>
+      <div class="feature-row">
+        <div class="feature-name">Starry Wisp <span class="dice-ref" data-dice="1d8">1d8</span></div>
+        <div class="feature-desc">1A · 60ft · V,S · Instant · Radiant. On hit, target sheds dim light 10ft and can't go invisible until end of your next turn.</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">1st Level Spells</div>
+      <div class="feature-row">
+        <div class="feature-name">Cure Wounds <span class="dice-ref" data-dice="1d8+4">1d8+4</span></div>
+        <div class="feature-desc">1A · Touch · V,S · Instant · Heal a creature. +1d8 per slot level above 1st.</div>
+      </div>
+      <div class="feature-row">
+        <div class="feature-name">Healing Word <span class="dice-ref" data-dice="1d4+4">1d4+4</span></div>
+        <div class="feature-desc">1 Bonus Action · 60ft · V · Instant · Heal a creature you can see. +1d4 per slot level.</div>
+      </div>
+      <div class="feature-row">
+        <div class="feature-name">Silvery Barbs</div>
+        <div class="feature-desc">1 Reaction · 60ft · V · Instant · Force a creature to reroll a successful d20 and take the lower result. Then give advantage to another creature.</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">2nd Level Spells</div>
+      <div class="feature-row">
+        <div class="feature-name">Phantasmal Force</div>
+        <div class="feature-desc">1A · 60ft / 10ft cube · V,S,M · Conc, 1 min · INT save DC 15. Create an illusion only the target perceives. Deals <span class="dice-ref" data-dice="1d6">1d6</span> psychic each turn.</div>
+      </div>
+      <div class="feature-row">
+        <div class="feature-name">Suggestion</div>
+        <div class="feature-desc">1A · 30ft · V,M · Conc, 8 hrs · WIS save DC 15. Suggest a course of activity (1-2 sentences).</div>
+      </div>
+      <div class="feature-row">
+        <div class="feature-name">Mirror Image</div>
+        <div class="feature-desc">1A · Self · V,S · 1 min · Create 3 illusory duplicates. Each has a chance to take a hit instead of you.</div>
+      </div>
+      <div class="feature-row">
+        <div class="feature-name">Kinetic Jaunt</div>
+        <div class="feature-desc">1 Bonus Action · Self · S · Conc, 1 min · Speed +10ft, movement doesn't provoke opportunity attacks.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ITEMS TAB -->
+  <div id="tab-items" class="tab-panel">
+    <div class="card">
+      <div class="card-title">Inventory — <span style="font-weight:400;color:var(--text-dim);" id="weight-display">92.5 / 120 lb</span></div>
+      <div id="dyn-items-list"></div>
+      <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;">
+        <input id="add-item-name" type="text" placeholder="Item name…" autocomplete="off"
+          style="flex:2;min-width:120px;background:var(--surface2);border:1px solid var(--border);border-radius:10px;color:var(--text);font-family:inherit;font-size:14px;padding:9px 12px;outline:none;">
+        <input id="add-item-note" type="text" placeholder="Note (optional)" autocomplete="off"
+          style="flex:3;min-width:120px;background:var(--surface2);border:1px solid var(--border);border-radius:10px;color:var(--text);font-family:inherit;font-size:13px;padding:9px 12px;outline:none;">
+        <button class="btn small accent" onclick="addDynItem()" style="flex:none;">Add</button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="item-group-title">Weapons &amp; Armor</div>
+      <div id="weapons-list"></div>
+      <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;">
+        <input id="add-weapon-name" type="text" placeholder="Weapon/armor name…" autocomplete="off"
+          style="flex:2;min-width:120px;background:var(--surface2);border:1px solid var(--border);border-radius:10px;color:var(--text);font-family:inherit;font-size:13px;padding:8px 10px;outline:none;">
+        <input id="add-weapon-detail" type="text" placeholder="Detail (weight, damage, etc.)" autocomplete="off"
+          style="flex:3;min-width:140px;background:var(--surface2);border:1px solid var(--border);border-radius:10px;color:var(--text);font-family:inherit;font-size:13px;padding:8px 10px;outline:none;">
+        <button class="btn small accent" onclick="addWeapon()" style="flex:none;">Add</button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="item-group-title">Instruments &amp; Tools</div>
+      <div id="instruments-list"></div>
+      <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;">
+        <input id="add-instrument-name" type="text" placeholder="Instrument/tool name…" autocomplete="off"
+          style="flex:2;min-width:120px;background:var(--surface2);border:1px solid var(--border);border-radius:10px;color:var(--text);font-family:inherit;font-size:13px;padding:8px 10px;outline:none;">
+        <input id="add-instrument-detail" type="text" placeholder="Detail (weight, etc.)" autocomplete="off"
+          style="flex:3;min-width:140px;background:var(--surface2);border:1px solid var(--border);border-radius:10px;color:var(--text);font-family:inherit;font-size:13px;padding:8px 10px;outline:none;">
+        <button class="btn small accent" onclick="addInstrument()" style="flex:none;">Add</button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="item-group-title">Adventuring Gear</div>
+      <div id="gear-list"></div>
+      <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;">
+        <input id="add-gear-name" type="text" placeholder="Gear name…" autocomplete="off"
+          style="flex:2;min-width:120px;background:var(--surface2);border:1px solid var(--border);border-radius:10px;color:var(--text);font-family:inherit;font-size:13px;padding:8px 10px;outline:none;">
+        <input id="add-gear-detail" type="text" placeholder="Detail (weight, qty, etc.)" autocomplete="off"
+          style="flex:3;min-width:140px;background:var(--surface2);border:1px solid var(--border);border-radius:10px;color:var(--text);font-family:inherit;font-size:13px;padding:8px 10px;outline:none;">
+        <button class="btn small accent" onclick="addGear()" style="flex:none;">Add</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- NOTES TAB -->
+  <div id="tab-notes" class="tab-panel">
+    <div class="card">
+      <div class="notes-section-title">Session Notes</div>
+      <textarea id="session-notes" placeholder="Notes from this session..."></textarea>
+    </div>
+
+  </div>
+
+</div>
+
+<div id="tab-bar">
+  <button class="tab-btn active" data-tab="stats" onclick="switchTab('stats')"><span class="tab-icon">⚔️</span>STATS</button>
+  <button class="tab-btn" data-tab="skills" onclick="switchTab('skills')"><span class="tab-icon">🎲</span>SKILLS</button>
+  <button class="tab-btn" data-tab="combat" onclick="switchTab('combat')"><span class="tab-icon">🛡️</span>COMBAT</button>
+  <button class="tab-btn" data-tab="spells" onclick="switchTab('spells')"><span class="tab-icon">✨</span>SPELLS</button>
+  <button class="tab-btn" data-tab="items" onclick="switchTab('items')"><span class="tab-icon">🎒</span>ITEMS</button>
+  <button class="tab-btn" data-tab="notes" onclick="switchTab('notes')"><span class="tab-icon">📝</span>NOTES</button>
+</div>
+
+<div id="saved-indicator">Saved ✓</div>
+
+<div id="dice-toast">
+  <div class="toast-expr" id="toast-expr"></div>
+  <div class="toast-total" id="toast-total"></div>
+  <div class="toast-breakdown" id="toast-breakdown"></div>
+</div>
+
+<div id="levelup-modal">
+  <div class="modal-box">
+    <div class="modal-title" id="lu-title">Level Up!</div>
+    <div class="modal-sub" id="lu-sub">Craig grows stronger.</div>
+    <div class="modal-label">HP to add</div>
+    <input type="number" class="modal-input" id="lu-hp-input" value="5" min="1" max="20" inputmode="numeric">
+    <div class="modal-btns">
+      <button class="btn" onclick="closeLevelUp()">Cancel</button>
+      <button class="btn accent" onclick="confirmLevelUp()">Confirm</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const STORAGE_KEY = 'craigwhiteman-bard';
+const CHAT_JID = 'web:dominic';
+const DEFAULTS = {
+  name:'Craig Whiteman', subLine:'Halfling · College of Eloquence · Bard 4',
+  level:4, hp:31, maxHp:31, tempHp:0, inspiration:true,
+  pp:0, gp:34, sp:0, cp:0, dynItems:[], notes:'', sneakUsed:false,
+  weapons:[
+    {name:'Dagger',detail:'x2 · 1 lb ea · <span class="dice-ref" data-dice="1d4+4">1d4+4</span> piercing · finesse, light, thrown',qty:2},
+    {name:'Rapier',detail:'2 lb · <span class="dice-ref" data-dice="1d8+4">1d8+4</span> piercing · finesse, Vex',qty:1},
+    {name:'Studded Leather Armor',detail:'13 lb · AC 12 + DEX (16 total)',qty:1}
+  ],
+  instruments:[
+    {name:'Fiddle',detail:'1 lb',qty:1},
+    {name:'Flute',detail:'1 lb',qty:1},
+    {name:'Lute',detail:'2 lb',qty:1},
+    {name:'Forgery Kit',detail:'5 lb',qty:1}
+  ],
+  gear:[
+    {name:'Backpack',detail:'5 lb',qty:1},
+    {name:'Fine Clothes',detail:'6 lb',qty:1},
+    {name:'Costume',detail:'4 lb ea',qty:3},
+    {name:'Bedroll',detail:'7 lb',qty:1},
+    {name:'Bullseye Lantern',detail:'2 lb · 60ft cone bright + 60ft dim',qty:1},
+    {name:'Mirror',detail:'0.5 lb',qty:1},
+    {name:'Oil (flasks)',detail:'1 lb ea',qty:8},
+    {name:'Rations',detail:'2 lb ea · 1 day each',qty:9},
+    {name:'Waterskin',detail:'5 lb (full)',qty:1},
+    {name:'Bell',detail:'—',qty:1},
+    {name:'Tinderbox',detail:'1 lb',qty:1}
+  ],
+  bardicUses:5, bardicMax:5,
+  spellSlots:{1:{max:4,used:0},2:{max:3,used:0}},
+  hitDice:{total:4,spent:0,size:8},
+  deathSaves:{s:[false,false,false],f:[false,false,false]},
+  abilities:{STR:8,DEX:14,CON:12,INT:10,WIS:13,CHA:18},
+  saveProficiencies:['DEX','CHA'],
+  ac:16, initiative:'+4', speed:'30ft'
+};
+const SKILLS_DATA = [
+  ['Acrobatics','DEX',1],['Animal Handling','WIS',0],['Arcana','INT',0],
+  ['Athletics','STR',0],['Deception','CHA',1],['History','INT',0],
+  ['Insight','WIS',0],['Intimidation','CHA',1],['Investigation','INT',1],
+  ['Medicine','WIS',0],['Nature','INT',0],['Perception','WIS',0],
+  ['Performance','CHA',2],['Persuasion','CHA',2],['Religion','INT',0],
+  ['Sleight of Hand','DEX',1],['Stealth','DEX',1],['Survival','WIS',0]
+];
+
+let state = {};
+let saveTimer = null;
+let chatPollTimer = null;
+let chatLastTs = null;
+const knownMsgIds = new Set();
+
+const amod = s => Math.floor((s-10)/2);
+const fmtMod = m => (m>=0?'+':'')+m;
+const profBonus = lvl => 2+Math.floor((lvl-1)/4);
+const clamp = (v,lo,hi) => Math.max(lo,Math.min(hi,v));
+
+function skillBonus(stat, profLvl) {
+  const base = amod(state.abilities[stat]);
+  if(!state.level) return base;
+  const p = profBonus(state.level);
+  if (profLvl===2) return base+p*2;
+  if (profLvl===1) return base+p;
+  // Jack of All Trades applies to non-proficient skills
+  return base+Math.floor(p/2);
+}
+
+function deepMerge(target, src) {
+  for (const k of Object.keys(src)) {
+    if (src[k]!==null && typeof src[k]==='object' && !Array.isArray(src[k]) && typeof target[k]==='object') {
+      target[k] = deepMerge(target[k]||{}, src[k]);
+    } else { target[k]=src[k]; }
+  }
+  return target;
+}
+
+async function loadState() {
+  try {
+    const r = await fetch('/api/files/read?path=main%2Fcraigwhiteman-bard.json');
+    if (r.ok) {
+      const d = await r.json();
+      if (d && d.content) { state = deepMerge(JSON.parse(JSON.stringify(DEFAULTS)), JSON.parse(d.content)); return; }
+    }
+  } catch(e) {}
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) { state = deepMerge(JSON.parse(JSON.stringify(DEFAULTS)), JSON.parse(raw)); return; }
+  } catch(e) {}
+  state = JSON.parse(JSON.stringify(DEFAULTS));
+}
+
+function persistState() {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch(e) {}
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(serverSave, 1500);
+}
+
+async function serverSave() {
+  try {
+    const r = await fetch('/api/files/upload?path=main', {
+      method:'POST',
+      headers:{'x-filename':'craigwhiteman-bard.json','Content-Type':'application/json'},
+      body:JSON.stringify(state,null,2)
+    });
+    if (r.ok) flashSaved();
+  } catch(e) {}
+}
+
+function flashSaved() {
+  const el = document.getElementById('saved-indicator');
+  el.classList.add('show');
+  setTimeout(() => el.classList.remove('show'), 2000);
+}
+
+function render() {
+  const s = state;
+  const p = profBonus(s.level);
+  const nameEl = document.getElementById('char-name');
+  if (document.activeElement!==nameEl) nameEl.value = s.name;
+  const subEl = document.getElementById('char-sub');
+  if (document.activeElement!==subEl) subEl.value = s.subLine;
+  document.getElementById('lvl-badge').textContent = 'LVL '+s.level;
+  const hpEl = document.getElementById('hp-current');
+  if (document.activeElement!==hpEl) hpEl.value = s.hp;
+  document.getElementById('hp-max-display').textContent = s.maxHp;
+  document.getElementById('hp-temp').textContent = s.tempHp||0;
+  const pct = s.maxHp>0 ? clamp(s.hp/s.maxHp*100,0,100) : 0;
+  const bar = document.getElementById('hp-bar');
+  bar.style.width = pct+'%';
+  bar.style.background = pct>50?'var(--green)':pct>25?'var(--yellow)':'var(--red)';
+
+  document.getElementById('pp-val').textContent = s.pp??0;
+  document.getElementById('gp-val').textContent = s.gp;
+  document.getElementById('sp-val').textContent = s.sp;
+  document.getElementById('cp-val').textContent = s.cp;
+  renderWeapons();
+  renderInstruments();
+  renderGear();
+  const ib = document.getElementById('inspire-btn');
+  ib.classList.toggle('on', !!s.inspiration);
+  document.getElementById('inspire-star').textContent = s.inspiration ? '★' : '☆';
+  document.getElementById('inspire-label').textContent = s.inspiration ? 'Inspired' : 'No Inspiration';
+  renderBardicDots();
+  renderAbilities();
+  renderPassives();
+  document.getElementById('skills-pb').textContent = fmtMod(p);
+  renderSkills();
+  document.getElementById('cbt-ac').textContent = s.ac||16;
+  document.getElementById('cbt-init').textContent = s.initiative||'+4';
+  document.getElementById('cbt-speed').textContent = s.speed||'30ft';
+  document.getElementById('cbt-pb').textContent = fmtMod(p);
+  renderDeathSaves();
+  renderSpellSlots();
+  renderHitDice();
+  renderDynItems();
+  const notesEl = document.getElementById('session-notes');
+  if (document.activeElement!==notesEl) notesEl.value = s.notes||'';
+  autoResize(notesEl);
+}
+
+function renderBardicDots() {
+  const s=state; const max=s.bardicMax||5; const used=Math.max(0,max-(s.bardicUses||5));
+  document.getElementById('bardic-dots').innerHTML = Array.from({length:max},(_,i)=>
+    `<div class="uses-dot filled${i>=s.bardicUses?' used':''}" onclick="toggleBardic(${i})"></div>`).join('');
+}
+
+function toggleBardic(idx) {
+  const max=state.bardicMax||5;
+  if(idx<state.bardicUses){state.bardicUses=idx;}else{state.bardicUses=idx+1;}
+  state.bardicUses=clamp(state.bardicUses,0,max);
+  renderBardicDots(); persistState();
+}
+
+function resetBardic() { state.bardicUses=state.bardicMax||5; renderBardicDots(); persistState(); }
+
+function renderAbilities() {
+  const s=state; const p=profBonus(s.level);
+  document.getElementById('ability-grid').innerHTML = Object.entries(s.abilities).map(([ab,score]) => {
+    const m=amod(score);
+    const saveProf=(s.saveProficiencies||[]).includes(ab);
+    const sv=m+(saveProf?p:0);
+    return `<div class="ability-card">
+      <div class="ability-name">${ab}</div>
+      <div class="ability-mod">${fmtMod(m)}</div>
+      <div class="ability-score">${score}</div>
+      <div class="ability-save"><span class="save-dot${saveProf?' filled':''}"></span><span>${fmtMod(sv)}</span></div>
+    </div>`;
+  }).join('');
+}
+
+function renderPassives() {
+  document.getElementById('pass-perc').textContent = 10+skillBonus('WIS',0);
+  document.getElementById('pass-inv').textContent  = 10+skillBonus('INT',1);
+  document.getElementById('pass-ins').textContent  = 10+skillBonus('WIS',0);
+}
+
+function renderSkills() {
+  document.getElementById('skills-list').innerHTML = SKILLS_DATA.map(([name,stat,profLvl]) => {
+    const bonus = skillBonus(stat, profLvl);
+    const base = amod(state.abilities[stat]);
+    const cls = profLvl===2?'expertise':profLvl===1?'proficient':'jack';
+    const dotCls = profLvl===2?'exp':profLvl===1?'prof':'jack';
+    return `<div class="skill-row ${cls}"><span class="prof-dot ${dotCls}"></span><span class="skill-name">${name}</span><span class="skill-stat">${stat}</span><span class="skill-bonus">${fmtMod(bonus)}</span></div>`;
+  }).join('');
+}
+
+function renderDeathSaves() {
+  const ds=state.deathSaves||{s:[false,false,false],f:[false,false,false]};
+  document.getElementById('ds-success').innerHTML = ds.s.map((v,i)=>
+    `<div class="ds-check${v?' on-s':''}" onclick="toggleDS('s',${i})">${v?'✓':''}</div>`).join('');
+  document.getElementById('ds-fail').innerHTML = ds.f.map((v,i)=>
+    `<div class="ds-check${v?' on-f':''}" onclick="toggleDS('f',${i})">${v?'✗':''}</div>`).join('');
+}
+
+function renderSpellSlots() {
+  const ss=state.spellSlots||{};
+  for(const lvl of [1,2]){
+    const sl=ss[lvl]||{max:lvl===1?4:3,used:0};
+    document.getElementById('spell-slots-'+lvl).innerHTML = Array.from({length:sl.max},(_,i)=>
+      `<div class="spell-slot-dot ${i<sl.max-sl.used?'available':'used'}" onclick="toggleSpellSlot(${lvl},${i})"></div>`).join('');
+  }
+  document.getElementById('spell-dc').textContent = 8+profBonus(state.level)+amod(state.abilities.CHA);
+  document.getElementById('spell-atk').textContent = fmtMod(profBonus(state.level)+amod(state.abilities.CHA));
+}
+
+function toggleSpellSlot(lvl,idx) {
+  if(!state.spellSlots) state.spellSlots={};
+  if(!state.spellSlots[lvl]) state.spellSlots[lvl]={max:lvl===1?4:3,used:0};
+  const sl=state.spellSlots[lvl];
+  if(idx<(sl.max-sl.used)){sl.used++;}else{sl.used--;}
+  sl.used=clamp(sl.used,0,sl.max);
+  renderSpellSlots(); persistState();
+}
+
+function resetSpellSlots(lvl) {
+  if(!state.spellSlots) state.spellSlots={};
+  if(!state.spellSlots[lvl]) state.spellSlots[lvl]={max:lvl===1?4:3,used:0};
+  state.spellSlots[lvl].used=0;
+  renderSpellSlots(); persistState();
+}
+
+function renderHitDice() {
+  const hd=state.hitDice||{total:4,spent:0,size:8};
+  document.getElementById('hitdice-display').textContent = (hd.total-hd.spent)+'/'+hd.total+' d'+hd.size+' remaining';
+}
+
+function switchTab(name) {
+  document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById('tab-'+name).classList.add('active');
+  document.querySelector('[data-tab="'+name+'"]').classList.add('active');
+  document.getElementById('main-scroll').scrollTop = 0;
+  if (name==='notes') startChatPoll(); else stopChatPoll();
+}
+
+function modHp(d) { state.hp=clamp(state.hp+d,0,state.maxHp*2); render(); persistState(); }
+function modTempHp(d) { state.tempHp=Math.max(0,(state.tempHp||0)+d); render(); persistState(); }
+function modCoin(t,d) { state[t]=Math.max(0,(state[t]||0)+d); render(); persistState(); }
+
+// --- Weapons ---
+function renderWeapons() {
+  const list = document.getElementById('weapons-list'); if(!list) return;
+  const items = state.weapons||[];
+  if(!items.length){ list.innerHTML='<div style="font-size:13px;color:var(--text-dim);padding:2px 0 4px;">No weapons or armor — add one below.</div>'; return; }
+  list.innerHTML = items.map((it,i)=>`
+    <div class="item-row" style="gap:8px;flex-wrap:wrap;">
+      <div style="flex:1;min-width:0;">
+        <div class="item-name">${escHtml(it.name)}</div>
+        ${it.detail?`<div class="item-detail">${it.detail}</div>`:''}
+      </div>
+      <div style="display:flex;align-items:center;gap:4px;flex-shrink:0;">
+        <button class="btn small" style="background:rgba(196,30,58,.2);border-color:var(--accent);color:var(--accent);flex:none;" onclick="removeWeapon(${i})">✕</button>
+      </div>
+    </div>`).join('');
+}
+function addWeapon() {
+  const n=document.getElementById('add-weapon-name').value.trim(); if(!n) return;
+  const detail=document.getElementById('add-weapon-detail').value.trim();
+  if(!state.weapons) state.weapons=[];
+  state.weapons.push({name:n,detail,qty:1});
+  document.getElementById('add-weapon-name').value='';
+  document.getElementById('add-weapon-detail').value='';
+  renderWeapons(); persistState();
+}
+function removeWeapon(i) {
+  if(!state.weapons) return;
+  state.weapons.splice(i,1); renderWeapons(); persistState();
+}
+
+// --- Instruments & Tools ---
+function renderInstruments() {
+  const list = document.getElementById('instruments-list'); if(!list) return;
+  const items = state.instruments||[];
+  if(!items.length){ list.innerHTML='<div style="font-size:13px;color:var(--text-dim);padding:2px 0 4px;">No instruments or tools — add one below.</div>'; return; }
+  list.innerHTML = items.map((it,i)=>`
+    <div class="item-row" style="gap:8px;flex-wrap:wrap;">
+      <div style="flex:1;min-width:0;">
+        <div class="item-name">${escHtml(it.name)}</div>
+        ${it.detail?`<div class="item-detail">${it.detail}</div>`:''}
+      </div>
+      <div style="display:flex;align-items:center;gap:4px;flex-shrink:0;">
+        <button class="btn small" style="background:rgba(196,30,58,.2);border-color:var(--accent);color:var(--accent);flex:none;" onclick="removeInstrument(${i})">✕</button>
+      </div>
+    </div>`).join('');
+}
+function addInstrument() {
+  const n=document.getElementById('add-instrument-name').value.trim(); if(!n) return;
+  const detail=document.getElementById('add-instrument-detail').value.trim();
+  if(!state.instruments) state.instruments=[];
+  state.instruments.push({name:n,detail,qty:1});
+  document.getElementById('add-instrument-name').value='';
+  document.getElementById('add-instrument-detail').value='';
+  renderInstruments(); persistState();
+}
+function removeInstrument(i) {
+  if(!state.instruments) return;
+  state.instruments.splice(i,1); renderInstruments(); persistState();
+}
+
+// --- Adventuring Gear ---
+function renderGear() {
+  const list = document.getElementById('gear-list'); if(!list) return;
+  const items = state.gear||[];
+  if(!items.length){ list.innerHTML='<div style="font-size:13px;color:var(--text-dim);padding:2px 0 4px;">No gear — add some below.</div>'; return; }
+  list.innerHTML = items.map((it,i)=>`
+    <div class="item-row" style="gap:8px;flex-wrap:wrap;">
+      <div style="flex:1;min-width:0;">
+        <div class="item-name">${escHtml(it.name)}</div>
+        ${it.detail?`<div class="item-detail">x<span>${it.qty||1}</span> · ${it.detail}</div>`:''}
+      </div>
+      <div style="display:flex;align-items:center;gap:4px;flex-shrink:0;">
+        <button class="btn small" onclick="modGearQty(${i},-1)">−</button>
+        <span style="font-size:15px;font-weight:800;min-width:26px;text-align:center;">${it.qty||1}</span>
+        <button class="btn small" onclick="modGearQty(${i},1)">+</button>
+        <button class="btn small" style="background:rgba(196,30,58,.2);border-color:var(--accent);color:var(--accent);flex:none;" onclick="removeGear(${i})">✕</button>
+      </div>
+    </div>`).join('');
+}
+function addGear() {
+  const n=document.getElementById('add-gear-name').value.trim(); if(!n) return;
+  const detail=document.getElementById('add-gear-detail').value.trim();
+  if(!state.gear) state.gear=[];
+  state.gear.push({name:n,detail,qty:1});
+  document.getElementById('add-gear-name').value='';
+  document.getElementById('add-gear-detail').value='';
+  renderGear(); persistState();
+}
+function modGearQty(i,d) {
+  if(!state.gear) return;
+  state.gear[i].qty=Math.max(0,(state.gear[i].qty||1)+d);
+  renderGear(); persistState();
+}
+function removeGear(i) {
+  if(!state.gear) return;
+  state.gear.splice(i,1); renderGear(); persistState();
+}
+
+function shortRest() {
+  const hd=state.hitDice||{total:4,spent:0,size:8};
+  if(hd.spent>=hd.total){ alert('No hit dice remaining!'); return; }
+  hd.spent++;
+  state.hitDice=hd;
+  const conMod=amod(state.abilities.CON);
+  const roll=Math.floor(Math.random()*hd.size)+1+conMod;
+  const healed=Math.max(1,roll);
+  state.hp=clamp(state.hp+healed,0,state.maxHp);
+  render(); persistState();
+  const toast=document.getElementById('dice-toast');
+  document.getElementById('toast-expr').textContent='Short Rest — 1d'+hd.size+(conMod>=0?'+':'')+conMod;
+  document.getElementById('toast-total').textContent=healed+' HP';
+  document.getElementById('toast-breakdown').textContent='Hit dice remaining: '+(hd.total-hd.spent)+'/'+hd.total;
+  toast.classList.add('show');
+  clearTimeout(window._diceTimer);
+  window._diceTimer=setTimeout(()=>toast.classList.remove('show'),3000);
+}
+
+function longRest() {
+  // Full heal
+  state.hp=state.maxHp;
+  state.tempHp=0;
+  // Recover half hit dice (rounded down, min 1)
+  const hd=state.hitDice||{total:4,spent:0,size:8};
+  const recover=Math.max(1,Math.floor(hd.total/2));
+  hd.spent=Math.max(0,hd.spent-recover);
+  state.hitDice=hd;
+  // Reset spell slots
+  if(state.spellSlots){
+    for(const lvl in state.spellSlots){
+      state.spellSlots[lvl].used=0;
+    }
+  }
+  // Reset bardic inspiration
+  state.bardicUses=state.bardicMax||5;
+  // Reset inspiration (optional, house rule — comment out to keep it)
+  // state.inspiration=false;
+  render(); persistState();
+  const toast=document.getElementById('dice-toast');
+  document.getElementById('toast-expr').textContent='Long Rest';
+  document.getElementById('toast-total').textContent='✨';
+  document.getElementById('toast-breakdown').textContent='Full HP restored · '+recover+' HD recovered · All slots & bardic reset';
+  toast.classList.add('show');
+  clearTimeout(window._diceTimer);
+  window._diceTimer=setTimeout(()=>toast.classList.remove('show'),3500);
+}
+
+function renderDynItems() {
+  const list = document.getElementById('dyn-items-list'); if(!list) return;
+  const items = state.dynItems||[];
+  if(!items.length){ list.innerHTML='<div style="font-size:13px;color:var(--text-dim);padding:2px 0 4px;">No extra items — add one below.</div>'; return; }
+  list.innerHTML = items.map((it,i)=>`
+    <div class="item-row" style="gap:8px;flex-wrap:wrap;">
+      <div style="flex:1;min-width:0;">
+        <div class="item-name">${escHtml(it.name)}</div>
+        ${it.note?`<div class="item-detail">${escHtml(it.note)}</div>`:''}
+      </div>
+      <div style="display:flex;align-items:center;gap:4px;flex-shrink:0;">
+        <button class="btn small" onclick="modDynQty(${i},-1)">−</button>
+        <span style="font-size:15px;font-weight:800;min-width:26px;text-align:center;">${it.qty}</span>
+        <button class="btn small" onclick="modDynQty(${i},1)">+</button>
+        <button class="btn small" style="background:rgba(196,30,58,.2);border-color:var(--accent);color:var(--accent);flex:none;" onclick="removeDynItem(${i})">✕</button>
+      </div>
+    </div>`).join('');
+}
+function addDynItem() {
+  const n=document.getElementById('add-item-name').value.trim(); if(!n) return;
+  const note=document.getElementById('add-item-note').value.trim();
+  if(!state.dynItems) state.dynItems=[];
+  state.dynItems.push({name:n,note,qty:1});
+  document.getElementById('add-item-name').value='';
+  document.getElementById('add-item-note').value='';
+  renderDynItems(); persistState();
+}
+function modDynQty(i,d) {
+  if(!state.dynItems) return;
+  state.dynItems[i].qty=Math.max(0,(state.dynItems[i].qty||1)+d);
+  renderDynItems(); persistState();
+}
+function removeDynItem(i) {
+  if(!state.dynItems) return;
+  state.dynItems.splice(i,1); renderDynItems(); persistState();
+}
+function toggleInspiration() { state.inspiration=!state.inspiration; render(); persistState(); }
+function toggleDS(type,idx) {
+  if (!state.deathSaves) state.deathSaves={s:[false,false,false],f:[false,false,false]};
+  state.deathSaves[type][idx] = !state.deathSaves[type][idx];
+  renderDeathSaves(); persistState();
+}
+function resetDeathSaves() { state.deathSaves={s:[false,false,false],f:[false,false,false]}; renderDeathSaves(); persistState(); }
+
+document.getElementById('hp-current').addEventListener('change', function() {
+  state.hp=clamp(parseInt(this.value)||0,0,state.maxHp*2); render(); persistState();
+});
+document.getElementById('char-name').addEventListener('input', function() { state.name=this.value; persistState(); });
+document.getElementById('char-sub').addEventListener('input', function() { state.subLine=this.value; persistState(); });
+document.getElementById('session-notes').addEventListener('input', function() { state.notes=this.value; autoResize(this); persistState(); });
+document.getElementById('add-item-name').addEventListener('keydown', function(e){ if(e.key==='Enter') addDynItem(); });
+document.getElementById('add-weapon-name').addEventListener('keydown', function(e){ if(e.key==='Enter') addWeapon(); });
+document.getElementById('add-instrument-name').addEventListener('keydown', function(e){ if(e.key==='Enter') addInstrument(); });
+document.getElementById('add-gear-name').addEventListener('keydown', function(e){ if(e.key==='Enter') addGear(); });
+
+function autoResize(el) { el.style.height='auto'; el.style.height=el.scrollHeight+'px'; }
+
+function openLevelUp() {
+  const s=state;
+  document.getElementById('lu-title').textContent='Level '+s.level+' → '+(s.level+1);
+  document.getElementById('lu-sub').textContent='HP gain? (avg: '+(Math.ceil((state.hitDice?.size||8)/2)+1)+' = half+1+CON)';
+  document.getElementById('lu-hp-input').value=5;
+  document.getElementById('levelup-modal').classList.add('open');
+}
+function closeLevelUp() { document.getElementById('levelup-modal').classList.remove('open'); }
+function confirmLevelUp() {
+  const gain=parseInt(document.getElementById('lu-hp-input').value)||0;
+  state.level++; state.maxHp+=gain; state.hp=clamp(state.hp+gain,0,state.maxHp);
+  if(!state.hitDice) state.hitDice={total:4,spent:0,size:8};
+  state.hitDice.total++;
+  state.bardicMax=profBonus(state.level);
+  state.bardicUses=state.bardicMax;
+  if(state.level>=5&&(!state.spellSlots[3])) state.spellSlots[3]={max:2,used:0};
+  closeLevelUp(); render(); persistState();
+}
+document.getElementById('levelup-modal').addEventListener('click', function(e) { if(e.target===this) closeLevelUp(); });
+document.getElementById('lu-hp-input').addEventListener('keydown', function(e) {
+  if(e.key==='Enter') confirmLevelUp(); if(e.key==='Escape') closeLevelUp();
+});
+
+document.addEventListener('click', function(e) {
+  const el=e.target.closest('.dice-ref'); if(!el) return;
+  e.stopPropagation(); rollDice(el.dataset.dice);
+});
+function rollDice(expr) {
+  const m=expr.match(/^(\d+)d(\d+)([+-]\d+)?$/i); if(!m) return;
+  const count=parseInt(m[1]), sides=parseInt(m[2]), bonus=m[3]?parseInt(m[3]):0;
+  const rolls=Array.from({length:count},()=>Math.floor(Math.random()*sides)+1);
+  const total=rolls.reduce((a,b)=>a+b,0)+bonus;
+  document.getElementById('toast-expr').textContent=expr;
+  document.getElementById('toast-total').textContent=total;
+  let bd='['+rolls.join(', ')+']';
+  if(bonus!==0) bd+=(bonus>0?' + ':' − ')+Math.abs(bonus);
+  document.getElementById('toast-breakdown').textContent=bd;
+  const toast=document.getElementById('dice-toast');
+  toast.classList.add('show');
+  clearTimeout(window._diceTimer);
+  window._diceTimer=setTimeout(()=>toast.classList.remove('show'),3000);
+}
+
+const chatInputEl=document.getElementById('chat-input');
+chatInputEl.addEventListener('input',function(){autoResize(this);});
+chatInputEl.addEventListener('keydown',function(e){if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendChatMsg();}});
+
+function fmtTime(ts){try{return new Date(ts).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});}catch(e){return '';}}
+function escHtml(s){return(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+
+function appendChatBubble(text,isMe,ts){
+  const feed=document.getElementById('chat-feed');
+  const empty=document.getElementById('chat-empty');
+  if(empty) empty.style.display='none';
+  const div=document.createElement('div');
+  div.className='chat-msg '+(isMe?'me':'bot');
+  div.innerHTML='<div class="chat-bubble">'+escHtml(text)+'</div><div class="chat-ts">'+fmtTime(ts)+'</div>';
+  feed.appendChild(div);
+  feed.scrollTop=feed.scrollHeight;
+}
+
+async function sendChatMsg(){
+  const text=chatInputEl.value.trim(); if(!text) return;
+  chatInputEl.value=''; autoResize(chatInputEl);
+  const ts=new Date().toISOString();
+  appendChatBubble(text,true,ts);
+  if(!chatLastTs||ts>chatLastTs) chatLastTs=ts;
+  try{await fetch('/api/messages',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text,jid:CHAT_JID})});}catch(e){}
+}
+
+async function pollChat(){
+  try{
+    let url='/api/messages?jid='+encodeURIComponent(CHAT_JID)+'&limit=30';
+    if(chatLastTs) url+='&since='+encodeURIComponent(chatLastTs);
+    const r=await fetch(url); if(!r.ok) return;
+    const data=await r.json();
+    const msgs=Array.isArray(data)?data:(data.messages||[]);
+    if(!msgs.length) return;
+    msgs.sort((a,b)=>((a.timestamp||'')<(b.timestamp||'')?-1:1));
+    for(const m of msgs){
+      const id=m.id||m.timestamp; if(knownMsgIds.has(id)) continue;
+      knownMsgIds.add(id);
+      const ts=m.timestamp||new Date().toISOString();
+      // Determine if this is a bot (Warden) message or user message
+      const isBot = m.is_bot_message || m.is_from_me===false;
+      if(isBot) appendChatBubble(m.content||m.text||'',false,ts);
+      else if(!m.is_bot_message && m.is_from_me!==false) appendChatBubble(m.content||m.text||'',true,ts);
+      if(!chatLastTs||ts>chatLastTs) chatLastTs=ts;
+    }
+  }catch(e){}
+}
+
+function startChatPoll(){stopChatPoll();pollChat();chatPollTimer=setInterval(pollChat,3000);}
+function stopChatPoll(){if(chatPollTimer){clearInterval(chatPollTimer);chatPollTimer=null;}}
+
+(async function init(){
+  await loadState();
+  render();
+  try{
+    const r=await fetch('/api/messages?jid='+encodeURIComponent(CHAT_JID)+'&limit=30');
+    if(r.ok){
+      const data=await r.json();
+      const msgs=Array.isArray(data)?data:(data.messages||[]);
+      if(msgs.length){
+        msgs.sort((a,b)=>((a.timestamp||'')<(b.timestamp||'')?-1:1));
+        for(const m of msgs){
+          const id=m.id||m.timestamp; knownMsgIds.add(id);
+          const ts=m.timestamp||'';
+          const isBot = m.is_bot_message || m.is_from_me===false;
+          if(isBot) appendChatBubble(m.content||m.text||'',false,ts);
+          else if(!m.is_bot_message && m.is_from_me!==false) appendChatBubble(m.content||m.text||'',true,ts);
+          if(!chatLastTs||ts>chatLastTs) chatLastTs=ts;
+        }
+        document.getElementById('chat-feed').scrollTop=9999;
+      }
+    }
+  }catch(e){}
+})();
+</script>
+</body>
+</html>

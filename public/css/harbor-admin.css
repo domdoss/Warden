@@ -1,0 +1,112 @@
+/* ============================================================
+   WARDEN ADMIN — Meridian token treatment
+   Loaded after /css/style.css. Fonts + color variables only;
+   no structural restyling of the admin dashboard.
+   Light = "Daylight" (default) / Dark = "Midnight"
+   ============================================================ */
+
+:root {
+  /* Daylight — slate-blue wash + cobalt→violet */
+  --color-bg: #eef1f7;
+  --color-surface: #ffffff;
+  --color-surface-elevated: #ffffff;
+  --color-surface-hover: rgba(22, 26, 37, 0.04);
+  --color-surface-active: rgba(22, 26, 37, 0.08);
+  --color-primary: #3056f0;
+  --color-primary-hover: #2444d6;
+  --color-primary-light: rgba(48, 86, 240, 0.09);
+  --color-primary-medium: rgba(48, 86, 240, 0.18);
+  --color-secondary: #1e9e6a;
+  --color-secondary-light: rgba(30, 158, 106, 0.10);
+  --color-warning: #d9890b;
+  --color-warning-light: rgba(217, 137, 11, 0.10);
+  --color-error: #dc3d43;
+  --color-error-light: rgba(220, 61, 67, 0.10);
+  --color-text-primary: #14161c;
+  --color-text-secondary: #5b6170;
+  --color-text-tertiary: #9298a6;
+  --color-border: rgba(18, 22, 33, 0.09);
+  --color-border-light: rgba(18, 22, 33, 0.055);
+  --color-shadow: rgba(18, 22, 33, 0.05);
+  --color-shadow-lg: rgba(18, 22, 33, 0.12);
+  --color-backdrop: rgba(16, 18, 26, 0.40);
+  --color-sidebar-bg: rgba(255, 255, 255, 0.72);
+  --color-sidebar-hover: rgba(22, 26, 37, 0.04);
+  --color-sidebar-active: rgba(48, 86, 240, 0.09);
+  --color-topbar-bg: rgba(255, 255, 255, 0.72);
+  --color-chat-sent: #1c2030;
+  --color-chat-sent-text: #f4f5f8;
+  --color-chat-received: #ffffff;
+  --color-chat-received-text: #14161c;
+  --color-code-bg: rgba(18, 22, 33, 0.055);
+  --color-msg-actions-border: rgba(18, 22, 33, 0.09);
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+
+  --font-body: 'Instrument Sans', -apple-system, system-ui, sans-serif;
+  --font-heading: 'Bricolage Grotesque', 'Instrument Sans', sans-serif;
+  --font-mono: 'Geist Mono', ui-monospace, 'SF Mono', monospace;
+}
+
+[data-theme="dark"] {
+  /* Midnight → true black + gold + darker crimson (matches the app) */
+  --color-bg: #050506;
+  --color-surface: #111114;
+  --color-surface-elevated: #18181c;
+  --color-surface-hover: rgba(255, 255, 255, 0.045);
+  --color-surface-active: rgba(255, 255, 255, 0.085);
+  --color-primary: #FFB300;
+  --color-primary-hover: #ffce54;
+  --color-primary-light: rgba(255, 179, 0, 0.11);
+  --color-primary-medium: rgba(255, 179, 0, 0.22);
+  --color-secondary: #2ecc71;
+  --color-secondary-light: rgba(46, 204, 113, 0.12);
+  --color-warning: #ffaa00;
+  --color-warning-light: rgba(255, 170, 0, 0.12);
+  --color-error: #e84a5f;
+  --color-error-light: rgba(232, 74, 95, 0.13);
+  --color-text-primary: #f2f2f2;
+  --color-text-secondary: #a0a0a8;
+  --color-text-tertiary: #6b6b74;
+  --color-border: rgba(255, 255, 255, 0.085);
+  --color-border-light: rgba(255, 255, 255, 0.05);
+  --color-shadow: rgba(0, 0, 0, 0.5);
+  --color-shadow-lg: rgba(0, 0, 0, 0.7);
+  --color-backdrop: rgba(0, 0, 0, 0.7);
+  --color-sidebar-bg: rgba(17, 17, 20, 0.72);
+  --color-sidebar-hover: rgba(255, 255, 255, 0.045);
+  --color-sidebar-active: rgba(255, 179, 0, 0.14);
+  --color-topbar-bg: rgba(17, 17, 20, 0.72);
+  --color-chat-sent: #2a2008;
+  --color-chat-sent-text: #fff1e0;
+  --color-chat-received: #241018;
+  --color-chat-received-text: #f5e6e9;
+  --color-code-bg: rgba(0, 0, 0, 0.32);
+  --color-msg-actions-border: rgba(255, 255, 255, 0.085);
+}
+
+/* Heading font carries the display face */
+h1, h2, h3, .view-title, .modal-title {
+  font-family: var(--font-heading);
+  font-weight: 700;
+  letter-spacing: -0.025em;
+}
+
+/* Tinted ambient field — keeps admin coherent with the user shell */
+body {
+  background:
+    radial-gradient(1100px 720px at 10% -12%, rgba(64, 96, 245, 0.14), transparent 60%),
+    radial-gradient(900px 620px at 96% -8%, rgba(122, 61, 240, 0.09), transparent 55%),
+    var(--color-bg);
+  background-attachment: fixed;
+}
+[data-theme="dark"] body, body[data-theme="dark"] {
+  background:
+    radial-gradient(1000px 680px at 10% -12%, rgba(255, 179, 0, 0.16), transparent 60%),
+    radial-gradient(900px 620px at 96% -8%, rgba(217, 40, 60, 0.12), transparent 55%),
+    var(--color-bg);
+  background-attachment: fixed;
+}

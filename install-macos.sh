@@ -1,0 +1,125 @@
+#!/usr/bin/env bash
+# Warden — macOS (Apple Silicon) installer.
+# Installs Homebrew deps, builds the Node host + agent-runner, writes the
+# LaunchAgents, and starts Warden. Run from the repo root.
+set -euo pipefail
+
+[ "$(uname -s)" = "Darwin" ] || { echo "This installer is for macOS." >&2; exit 1; }
+[ -f package.json ] || { echo "Run from the Warden repo root." >&2; exit 1; }
+REPO="$(pwd)"
+UID_NUM="$(id -u)"
+
+ok()   { echo "  ✓ $1"; }
+warn() { echo "  ! $1"; }
+die()  { echo "  ✗ $1" >&2; exit 1; }
+
+echo ""
+echo "  Warden · macOS install"
+echo "  ----------------------"
+
+# 1. Homebrew
+if ! command -v brew >/dev/null 2>&1; then
+  echo "  Installing Homebrew..."
+  /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+  [ -x /opt/homebrew/bin/brew ] && eval "$(/opt/homebrew/bin/brew shellenv)"
+fi
+BREW_PREFIX="$(brew --prefix)"
+ok "Homebrew at $BREW_PREFIX"
+
+# 2. System deps
+brew install node tmux sqlite poppler cliclick terminal-notifier ffmpeg cmake ninja uv >/dev/null
+NODE_MAJOR="$(node -e 'console.log(process.versions.node.split(".")[0])')"
+[ "$NODE_MAJOR" -ge 20 ] || die "Node >= 20 required (found $(node -v))."
+ok "node $(node -v) + tools"
+
+# 3. Build (agent-runner before host tsc — host imports dist/agent-runner)
+export HUSKY=0
+echo "  → npm ci (root)..."
+npm ci --include=dev --loglevel=warn || npm install --include=dev --loglevel=warn
+echo "  → npm ci (agent-runner)..."
+( cd container/agent-runner && (npm ci --include=dev --loglevel=warn || npm install --include=dev --loglevel=warn) )
+npm run build:agent-runner
+npx tsc --noEmit
+npx tsc
+ok "Built dist/ + agent-runner"
+
+# 4. Data/env
+mkdir -p data/env logs
+if [ ! -f data/env/env ]; then
+  cat > data/env/env <<EOF
+ASSISTANT_NAME=Warden
+UPDATE_WORKSPACE=$REPO
+OLLAMA_URL=http://127.0.0.1:11434
+STATUS_PORT=3200
+BIND_HOST=127.0.0.1
+DESKTOP_CONTROL_ENABLED=true
+EOF
+  warn "Created data/env/env — set model/credentials as needed."
+else
+  ok "data/env/env present"
+fi
+
+# 5. LaunchAgents
+PLISTS="$HOME/Library/LaunchAgents"
+mkdir -p "$PLISTS"
+write_plist() { # label program args-xml workdir
+  local label="$1" prog="$2" args="$3" wd="$4"
+  cat > "$PLISTS/${label}.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>${label}</string>
+  <key>ProgramArguments</key><array>
+    <string>${prog}</string>
+    ${args}
+  </array>
+  <key>WorkingDirectory</key><string>${wd}</string>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>EnvironmentVariables</key><dict>
+    <key>PATH</key><string>${BREW_PREFIX}/bin:${BREW_PREFIX}/sbin:$HOME/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+  <key>StandardOutPath</key><string>${wd}/logs/${label}.log</string>
+  <key>StandardErrorPath</key><string>${wd}/logs/${label}.error.log</string>
+</dict></plist>
+EOF
+  launchctl bootout "gui/${UID_NUM}/${label}" >/dev/null 2>&1 || true
+  launchctl bootstrap "gui/${UID_NUM}" "$PLISTS/${label}.plist" 2>/dev/null \
+    || launchctl load -w "$PLISTS/${label}.plist"
+}
+
+NODE_BIN="$(command -v node)"
+write_plist "com.warden.warden" "$NODE_BIN" "<string>dist/index.js</string>" "$REPO"
+ok "LaunchAgent com.warden.warden"
+
+if [ -x "$HOME/.local/bin/marm-memory" ]; then
+  mkdir -p "$HOME/.local/share/warden"
+  write_plist "com.warden.marm-memory" "$HOME/.local/bin/marm-memory" "<string>http</string><string>--profile</string><string>trusted</string>" "$HOME"
+  ok "LaunchAgent com.warden.marm-memory"
+fi
+
+if [ -f "$REPO/voice/warden_voice.py" ] && [ -x "$REPO/voice/.venv/bin/python" ]; then
+  write_plist "com.warden.voice" "$REPO/voice/.venv/bin/python" "<string>-u</string><string>${REPO}/voice/warden_voice.py</string>" "$REPO/voice"
+  ok "LaunchAgent com.warden.voice"
+fi
+
+# 6. Health
+sleep 3
+if curl -sf -o /dev/null "http://127.0.0.1:${STATUS_PORT:-3200}/api/status"; then
+  ok "Warden is up — http://localhost:${STATUS_PORT:-3200}"
+else
+  warn "Service loaded but health check failed — see $REPO/logs/com.warden.warden.error.log"
+fi
+
+cat <<EOF
+
+Done.
+  Restart: launchctl kickstart -k gui/${UID_NUM}/com.warden.warden
+  Stop:    launchctl bootout gui/${UID_NUM}/com.warden.warden
+
+Local inference: install Ollama (https://ollama.com) and pull a model;
+Warden on macOS talks to Ollama directly (no shim/llama.cpp).
+
+Grant Accessibility + Screen Recording to '${NODE_BIN}' in
+System Settings → Privacy & Security for desktop control/screenshots.
+EOF

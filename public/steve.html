@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, interactive-widget=resizes-content">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#1a1a2e">
+<link rel="manifest" href="/steve-manifest.json">
+<link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
+<link rel="apple-touch-icon" href="/icons/icon-192.png">
+<title>Steve - Voice Assistant</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    height: 100%; width: 100%;
+    background: #1a1a2e;
+    color: #e0e0e0;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    overflow: hidden;
+    touch-action: manipulation;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  #app {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    padding: 16px;
+  }
+  #btn {
+    width: 90vw;
+    height: 70vh;
+    max-width: 600px;
+    border: none;
+    border-radius: 24px;
+    font-size: 2.5rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    cursor: pointer;
+    transition: background 0.2s, transform 0.1s;
+    outline: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #btn:active { transform: scale(0.97); }
+
+  .state-idle #btn     { background: #2563eb; color: #fff; }
+  .state-listen #btn   { background: #dc2626; color: #fff; }
+  .state-think #btn    { background: #ea580c; color: #fff; animation: pulse 1s infinite; }
+  .state-speak #btn    { background: #16a34a; color: #fff; }
+  .state-error #btn    { background: #7c2d12; color: #fff; }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.6; }
+  }
+
+  #transcript {
+    margin-top: 20px;
+    padding: 12px 20px;
+    font-size: 1.2rem;
+    text-align: center;
+    max-height: 20vh;
+    overflow-y: auto;
+    width: 90vw;
+    max-width: 600px;
+    color: #ccc;
+    line-height: 1.4;
+  }
+  #transcript .you { color: #93c5fd; }
+  #transcript .bot { color: #86efac; }
+  .fs-toggle{display:none;position:fixed;top:12px;right:12px;z-index:9999;width:36px;height:36px;border:none;border-radius:8px;background:rgba(255,255,255,0.15);color:#fff;cursor:pointer;align-items:center;justify-content:center;opacity:0.6;transition:opacity 0.2s}
+  .fs-toggle:hover,.fs-toggle:active{opacity:1}
+  .fs-toggle svg{width:18px;height:18px}
+  @media(max-width:768px){.fs-toggle{display:flex}}
+  @media(display-mode:standalone){.fs-toggle{display:none}}
+</style>
+</head>
+<body>
+<button class="fs-toggle" id="fsToggle" title="Toggle fullscreen">
+  <svg id="fsExpand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+  <svg id="fsCompress" style="display:none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+</button>
+<div id="app" class="state-idle">
+  <button id="btn" aria-label="Push and hold to talk">PUSH TO TALK</button>
+  <div id="transcript" aria-live="polite"></div>
+</div>
+<script>
+(function() {
+  'use strict';
+
+  const JID = 'web:steve';
+  const SENDER = 'Steve';
+  const POLL_MS = 2000;
+
+  const btn = document.getElementById('btn');
+  const transcript = document.getElementById('transcript');
+  const app = document.getElementById('app');
+
+  let state = 'idle'; // idle, listen, think, speak, error
+  let lastTimestamp = new Date().toISOString();
+  let pollTimer = null;
+  let recognition = null;
+  let finalText = '';
+  let interimText = '';
+  let speaking = false;
+  let pendingSend = false;
+
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const synth = window.speechSynthesis;
+
+  function setState(s, label) {
+    state = s;
+    app.className = 'state-' + s;
+    btn.textContent = label || s.toUpperCase();
+    btn.setAttribute('aria-label', label || s);
+  }
+
+  function addTranscript(text, cls) {
+    const div = document.createElement('div');
+    div.className = cls;
+    div.textContent = text;
+    transcript.prepend(div);
+    // Keep max 10 entries
+    while (transcript.children.length > 10) transcript.removeChild(transcript.lastChild);
+  }
+
+  // --- Speech Recognition ---
+
+  function startListening() {
+    if (state !== 'idle' || !SpeechRecognition) return;
+    setState('listen', 'LISTENING...');
+    finalText = '';
+
+    recognition = new SpeechRecognition();
+    recognition.lang = 'en-US';
+    recognition.interimResults = true;
+    recognition.continuous = true;
+    recognition.maxAlternatives = 1;
+
+    recognition.onresult = function(e) {
+      interimText = '';
+      finalText = '';
+      for (let i = 0; i < e.results.length; i++) {
+        if (e.results[i].isFinal) {
+          finalText += e.results[i][0].transcript;
+        } else {
+          interimText += e.results[i][0].transcript;
+        }
+      }
+      btn.textContent = finalText + interimText || 'LISTENING...';
+    };
+
+    recognition.onerror = function(e) {
+      console.error('Speech error:', e.error);
+      if (e.error === 'no-speech' || e.error === 'aborted') {
+        setState('idle', 'PUSH TO TALK');
+      } else {
+        setState('error', 'MIC ERROR - TAP TO RETRY');
+        setTimeout(function() { setState('idle', 'PUSH TO TALK'); }, 3000);
+      }
+    };
+
+    recognition.onend = function() {
+      if (pendingSend) {
+        pendingSend = false;
+        // Use finalText; if empty, fall back to whatever we had including interim
+        var text = (finalText || interimText).trim();
+        recognition = null;
+        if (!text) {
+          setState('idle', 'PUSH TO TALK');
+          return;
+        }
+        addTranscript('You: ' + text, 'you');
+        sendMessage(text);
+      } else if (state === 'listen') {
+        // Recognition ended unexpectedly (e.g. silence timeout)
+        recognition = null;
+        var text = finalText.trim();
+        if (text) {
+          addTranscript('You: ' + text, 'you');
+          sendMessage(text);
+        } else {
+          setState('idle', 'PUSH TO TALK');
+        }
+      }
+    };
+
+    recognition.start();
+  }
+
+  function stopListening() {
+    if (state !== 'listen') return;
+
+    if (recognition) {
+      // Signal that we want to send after recognition finalizes
+      pendingSend = true;
+      try { recognition.stop(); } catch(e) {}
+      // recognition.onend will handle sending the text
+      // Set a safety timeout in case onend doesn't fire
+      setTimeout(function() {
+        if (pendingSend) {
+          pendingSend = false;
+          var text = (finalText || interimText).trim();
+          if (recognition) {
+            try { recognition.abort(); } catch(e) {}
+            recognition = null;
+          }
+          if (!text) {
+            setState('idle', 'PUSH TO TALK');
+            return;
+          }
+          addTranscript('You: ' + text, 'you');
+          sendMessage(text);
+        }
+      }, 1500);
+    } else {
+      setState('idle', 'PUSH TO TALK');
+    }
+  }
+
+  // --- API ---
+
+  function sendMessage(text) {
+    setState('think', 'THINKING...');
+
+    fetch('/api/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: text, jid: JID, sender_name: SENDER })
+    })
+    .then(function(r) { return r.json(); })
+    .then(function() {
+      // Start polling for bot response
+      startPolling();
+    })
+    .catch(function(err) {
+      console.error('Send error:', err);
+      setState('error', 'SEND FAILED');
+      setTimeout(function() { setState('idle', 'PUSH TO TALK'); }, 3000);
+    });
+  }
+
+  function startPolling() {
+    let attempts = 0;
+    const maxAttempts = 150; // 5 minutes at 2s intervals
+
+    if (pollTimer) clearInterval(pollTimer);
+    pollTimer = setInterval(function() {
+      attempts++;
+      if (attempts > maxAttempts) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+        setState('idle', 'PUSH TO TALK');
+        return;
+      }
+
+      fetch('/api/messages?jid=' + encodeURIComponent(JID) + '&since=' + encodeURIComponent(lastTimestamp) + '&limit=5')
+        .then(function(r) { return r.json(); })
+        .then(function(data) {
+          if (!data.messages || !data.messages.length) return;
+
+          // Look for bot messages
+          var botMsgs = data.messages.filter(function(m) {
+            return m.is_bot_message && m.timestamp > lastTimestamp;
+          });
+
+          if (botMsgs.length > 0) {
+            clearInterval(pollTimer);
+            pollTimer = null;
+
+            // Use the latest bot message
+            var latest = botMsgs[botMsgs.length - 1];
+            lastTimestamp = latest.timestamp;
+
+            // Update lastTimestamp to latest message overall
+            data.messages.forEach(function(m) {
+              if (m.timestamp > lastTimestamp) lastTimestamp = m.timestamp;
+            });
+
+            speakResponse(latest.content);
+          } else {
+            // Update timestamp to avoid re-fetching non-bot messages
+            data.messages.forEach(function(m) {
+              if (m.timestamp > lastTimestamp && !m.is_bot_message) {
+                lastTimestamp = m.timestamp;
+              }
+            });
+          }
+        })
+        .catch(function(err) {
+          console.error('Poll error:', err);
+        });
+    }, POLL_MS);
+  }
+
+  // --- Speech Synthesis ---
+
+  function speakResponse(text) {
+    // Strip any XML/HTML tags for cleaner speech
+    var clean = text.replace(/<[^>]+>/g, '').replace(/\n{2,}/g, '. ').replace(/\n/g, '. ').trim();
+
+    addTranscript('Assistant: ' + clean, 'bot');
+    setState('speak', 'SPEAKING...');
+
+    // Cancel any pending speech
+    synth.cancel();
+
+    var utter = new SpeechSynthesisUtterance(clean);
+    utter.lang = 'en-US';
+    utter.rate = 1.0;
+    utter.pitch = 1.0;
+
+    utter.onend = function() {
+      speaking = false;
+      setState('idle', 'PUSH TO TALK');
+    };
+    utter.onerror = function() {
+      speaking = false;
+      setState('idle', 'PUSH TO TALK');
+    };
+
+    speaking = true;
+
+    // Workaround: Chrome sometimes pauses long utterances. Split into chunks.
+    if (clean.length > 200) {
+      speakInChunks(clean);
+    } else {
+      synth.speak(utter);
+    }
+  }
+
+  function speakInChunks(text) {
+    // Split on sentence boundaries
+    var sentences = text.match(/[^.!?]+[.!?]+|[^.!?]+$/g) || [text];
+    var chunks = [];
+    var current = '';
+
+    sentences.forEach(function(s) {
+      if ((current + s).length > 180) {
+        if (current) chunks.push(current.trim());
+        current = s;
+      } else {
+        current += s;
+      }
+    });
+    if (current.trim()) chunks.push(current.trim());
+
+    var i = 0;
+    function speakNext() {
+      if (i >= chunks.length) {
+        speaking = false;
+        setState('idle', 'PUSH TO TALK');
+        return;
+      }
+      var utter = new SpeechSynthesisUtterance(chunks[i]);
+      utter.lang = 'en-US';
+      utter.rate = 1.0;
+      utter.onend = function() { i++; speakNext(); };
+      utter.onerror = function() { speaking = false; setState('idle', 'PUSH TO TALK'); };
+      synth.speak(utter);
+    }
+    speakNext();
+  }
+
+  // --- Touch / Click Handlers ---
+
+  function onDown(e) {
+    e.preventDefault();
+    if (state === 'speak') {
+      // Tap while speaking = stop speech
+      synth.cancel();
+      speaking = false;
+      setState('idle', 'PUSH TO TALK');
+      return;
+    }
+    if (state === 'think') return; // Waiting for response, ignore
+    startListening();
+  }
+
+  function onUp(e) {
+    e.preventDefault();
+    if (state === 'listen') {
+      stopListening();
+    }
+  }
+
+  // Touch events (mobile)
+  btn.addEventListener('touchstart', onDown, { passive: false });
+  btn.addEventListener('touchend', onUp, { passive: false });
+  btn.addEventListener('touchcancel', onUp, { passive: false });
+
+  // Mouse events (desktop)
+  btn.addEventListener('mousedown', onDown);
+  btn.addEventListener('mouseup', onUp);
+  btn.addEventListener('mouseleave', function(e) {
+    if (state === 'listen') onUp(e);
+  });
+
+  // Prevent context menu on long press
+  btn.addEventListener('contextmenu', function(e) { e.preventDefault(); });
+
+  // Prevent zoom on double tap
+  document.addEventListener('dblclick', function(e) { e.preventDefault(); });
+
+  // Check browser support on load
+  if (!SpeechRecognition) {
+    setState('error', 'SPEECH NOT SUPPORTED');
+    addTranscript('This browser does not support speech recognition. Use Chrome or Edge.', 'bot');
+  }
+
+  if (!synth) {
+    addTranscript('Warning: Speech synthesis not available. Responses will be text only.', 'bot');
+  }
+
+  // Keep-alive: prevent Chrome from stopping speech synth
+  setInterval(function() {
+    if (speaking && synth.speaking) {
+      synth.resume();
+    }
+  }, 5000);
+
+})();
+
+// --- Fullscreen on first interaction (for blind user PWA) ---
+(function(){
+  var fsRequested = false;
+  function tryFullscreen() {
+    if (fsRequested) return;
+    fsRequested = true;
+    if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+      document.documentElement.requestFullscreen().catch(function(){});
+    }
+  }
+  document.addEventListener('touchstart', tryFullscreen, { once: true });
+  document.addEventListener('mousedown', tryFullscreen, { once: true });
+
+  // Toggle button
+  var btn = document.getElementById('fsToggle');
+  var ex = document.getElementById('fsExpand');
+  var co = document.getElementById('fsCompress');
+  function update() {
+    var fs = !!document.fullscreenElement;
+    ex.style.display = fs ? 'none' : '';
+    co.style.display = fs ? '' : 'none';
+  }
+  btn.addEventListener('click', function(e) {
+    e.stopPropagation();
+    if (document.fullscreenElement) { document.exitFullscreen(); }
+    else { document.documentElement.requestFullscreen().catch(function(){}); }
+  });
+  document.addEventListener('fullscreenchange', update);
+})();
+
+// --- PWA Install ---
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js');
+}
+
+let deferredPrompt = null;
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  deferredPrompt = e;
+  // Show install banner
+  const banner = document.createElement('div');
+  banner.id = 'installBanner';
+  banner.style.cssText = 'position:fixed;bottom:0;left:0;right:0;background:linear-gradient(135deg,#4a4aff,#2a2a8f);padding:16px 20px;display:flex;align-items:center;justify-content:space-between;z-index:100;font-size:16px';
+  banner.innerHTML = '<span>Install for fullscreen</span><button id="installBtn" style="background:#fff;color:#2a2a8f;border:none;padding:10px 24px;border-radius:8px;font-size:16px;font-weight:700;cursor:pointer">Install</button>';
+  document.body.appendChild(banner);
+  document.getElementById('installBtn').addEventListener('click', async () => {
+    banner.remove();
+    if (deferredPrompt) {
+      deferredPrompt.prompt();
+      await deferredPrompt.userChoice;
+      deferredPrompt = null;
+    }
+  });
+});
+
+// Hide install hint if already installed
+if (window.matchMedia('(display-mode: standalone)').matches || navigator.standalone) {
+  const hint = document.getElementById('installHint');
+  if (hint) hint.style.display = 'none';
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,790 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Warden — Promo</title>
+<link rel="manifest" href="/promo-manifest.json">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#f5f6fa">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,300;9..40,400;9..40,500;9..40,600;9..40,700;9..40,800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+*,*::before,*::after{margin:0;padding:0;box-sizing:border-box;}
+html,body{width:100%;height:100%;overflow:hidden;font-family:'DM Sans','Inter',sans-serif;background:#f5f6fa;}
+
+.deck{width:100%;height:100%;position:relative;}
+.slide{
+  position:absolute;inset:0;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  padding:40px 24px;text-align:center;
+  opacity:0;transform:translateY(20px);
+  transition:opacity .6s ease,transform .6s ease;
+  pointer-events:none;overflow:hidden;
+}
+.slide.active{opacity:1;transform:translateY(0);pointer-events:auto;z-index:2;}
+.slide.exiting{opacity:0;transform:translateY(-20px);z-index:1;}
+
+.bg-dark{background:linear-gradient(160deg,#f5f6fa 0%,#e8eaf6 50%,#f0f1f8 100%);}
+.bg-red{background:linear-gradient(160deg,#fef2f2 0%,#fde8e8 50%,#fef2f2 100%);}
+.bg-blue{background:linear-gradient(160deg,#eff6ff 0%,#dbeafe 50%,#eff6ff 100%);}
+.bg-warm{background:linear-gradient(160deg,#f0f9ff 0%,#e0f2fe 50%,#f0f9ff 100%);}
+.bg-accent{background:linear-gradient(160deg,#fff7ed 0%,#ffedd5 50%,#fff7ed 100%);}
+.bg-teal{background:linear-gradient(160deg,#f0fdfa 0%,#ccfbf1 50%,#f0fdfa 100%);}
+.bg-purple{background:linear-gradient(160deg,#faf5ff 0%,#f3e8ff 50%,#faf5ff 100%);}
+.bg-final{background:linear-gradient(160deg,#f5f6fa 0%,#ede9fe 50%,#f5f6fa 100%);}
+
+.glow{position:absolute;border-radius:50%;filter:blur(100px);opacity:.15;pointer-events:none;}
+.g1{width:300px;height:300px;background:#93b4f6;top:-100px;right:-80px;}
+.g2{width:280px;height:280px;background:#93b4f6;bottom:-80px;left:-60px;}
+.g3{width:240px;height:240px;background:#c4b5fd;top:20%;left:-60px;}
+.g4{width:260px;height:260px;background:#6ee7b7;bottom:20%;right:-60px;}
+
+.grid-ov{
+  position:absolute;inset:0;pointer-events:none;
+  background-image:linear-gradient(rgba(0,0,0,.03) 1px,transparent 1px),linear-gradient(90deg,rgba(0,0,0,.03) 1px,transparent 1px);
+  background-size:50px 50px;
+}
+
+.label{
+  font-size:11px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;
+  border-radius:20px;padding:5px 14px;margin-bottom:16px;display:inline-block;
+}
+.label.orange{color:#c2410c;background:rgba(194,65,12,.08);border:1px solid rgba(194,65,12,.15);}
+.label.blue{color:#2563eb;background:rgba(37,99,235,.08);border:1px solid rgba(37,99,235,.15);}
+.label.teal{color:#059669;background:rgba(5,150,105,.08);border:1px solid rgba(5,150,105,.15);}
+.label.purple{color:#7c3aed;background:rgba(124,58,237,.08);border:1px solid rgba(124,58,237,.15);}
+.label.white{color:rgba(0,0,0,.4);background:rgba(0,0,0,.04);border:1px solid rgba(0,0,0,.08);}
+.label.red{color:#dc2626;background:rgba(220,38,38,.08);border:1px solid rgba(220,38,38,.12);}
+
+h1{font-size:clamp(38px,9vw,58px);font-weight:800;line-height:1.05;color:#1e293b;letter-spacing:-.03em;}
+h2{font-size:clamp(26px,6vw,40px);font-weight:700;line-height:1.12;color:#1e293b;letter-spacing:-.02em;margin-bottom:8px;}
+.sub{font-size:clamp(14px,3.2vw,17px);color:rgba(30,41,59,.5);line-height:1.5;max-width:300px;margin-top:8px;}
+.hi{color:#2563eb;}.hi-b{color:#2563eb;}.hi-t{color:#059669;}.hi-p{color:#7c3aed;}.hi-r{color:#dc2626;}
+
+/* ===== PROBLEM SLIDE: scattered apps ===== */
+.chaos-container{position:relative;width:280px;height:200px;margin-top:24px;}
+.app-icon{
+  position:absolute;width:52px;height:52px;border-radius:14px;
+  display:flex;align-items:center;justify-content:center;
+  font-size:22px;font-weight:700;color:#fff;
+  opacity:0;transform:scale(.5);
+  transition:all .5s cubic-bezier(.34,1.56,.64,1);
+  box-shadow:0 4px 20px rgba(0,0,0,.12);
+}
+.app-icon.show{opacity:1;transform:scale(1);}
+.app-icon.shake{animation:shake .4s ease;}
+@keyframes shake{0%,100%{transform:scale(1) rotate(0)}25%{transform:scale(1) rotate(-4deg)}75%{transform:scale(1) rotate(4deg)}}
+
+.notif-badge{
+  position:absolute;top:-4px;right:-4px;
+  min-width:18px;height:18px;border-radius:9px;
+  background:#ef4444;color:#fff;font-size:9px;font-weight:800;
+  display:flex;align-items:center;justify-content:center;padding:0 4px;
+  opacity:0;transform:scale(0);transition:all .3s cubic-bezier(.34,1.56,.64,1);
+}
+.notif-badge.show{opacity:1;transform:scale(1);}
+
+.chaos-line{
+  position:absolute;height:1px;background:rgba(239,68,68,.25);
+  transform-origin:left center;opacity:0;transition:opacity .4s;
+}
+.chaos-line.show{opacity:1;}
+
+/* ===== SOLUTION SLIDE: convergence ===== */
+.converge-container{position:relative;width:280px;height:220px;margin-top:20px;}
+.channel-pill{
+  position:absolute;display:flex;align-items:center;gap:6px;
+  padding:8px 14px;border-radius:12px;
+  font-size:12px;font-weight:600;color:rgba(0,0,0,.7);
+  background:rgba(0,0,0,.04);border:1px solid rgba(0,0,0,.08);
+  opacity:0;transition:all .8s cubic-bezier(.25,.46,.45,.94);
+  white-space:nowrap;
+}
+.channel-pill .ch-icon{font-size:16px;}
+.channel-pill.show{opacity:1;}
+.channel-pill.converged{opacity:0;transform:scale(.8);}
+
+.center-hub{
+  position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) scale(0);
+  width:80px;height:80px;border-radius:20px;
+  background:linear-gradient(135deg,#2563eb,#3b82f6);
+  display:flex;align-items:center;justify-content:center;
+  font-size:28px;font-weight:900;color:#fff;
+  box-shadow:0 8px 40px rgba(37,99,235,.3);
+  transition:transform .6s cubic-bezier(.34,1.56,.64,1);
+  letter-spacing:-.02em;
+}
+.center-hub.show{transform:translate(-50%,-50%) scale(1);}
+
+.hub-ring{
+  position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+  width:120px;height:120px;border-radius:30px;
+  border:1px solid rgba(37,99,235,.2);
+  opacity:0;transition:opacity .6s;
+}
+.hub-ring.show{opacity:1;animation:pulse-ring 2s infinite;}
+@keyframes pulse-ring{0%,100%{transform:translate(-50%,-50%) scale(1);opacity:.3}50%{transform:translate(-50%,-50%) scale(1.1);opacity:.1}}
+
+/* ===== FLOW SLIDE: the actual workflow ===== */
+.flow-mock{
+  width:min(300px,82vw);border-radius:16px;overflow:hidden;
+  background:#fff;border:1px solid rgba(0,0,0,.08);
+  margin-top:16px;text-align:left;
+  box-shadow:0 8px 40px rgba(0,0,0,.08);
+}
+.flow-head{
+  padding:10px 14px;display:flex;align-items:center;gap:8px;
+  background:rgba(0,0,0,.02);border-bottom:1px solid rgba(0,0,0,.06);
+  font-size:12px;font-weight:600;color:rgba(0,0,0,.45);
+}
+.flow-dot{width:7px;height:7px;border-radius:50%;background:rgba(0,0,0,.1);}
+.flow-body{padding:12px;min-height:240px;}
+
+.flow-step{
+  opacity:0;transform:translateY(8px);
+  transition:opacity .4s ease,transform .4s ease;
+  margin-bottom:8px;
+}
+.flow-step.show{opacity:1;transform:translateY(0);}
+
+/* Chat messages in flow */
+.fm{display:flex;gap:8px;margin-bottom:8px;}
+.fm-av{width:24px;height:24px;border-radius:50%;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;color:#fff;}
+.fm-b{padding:7px 11px;border-radius:11px;font-size:11px;line-height:1.4;color:rgba(0,0,0,.75);max-width:200px;}
+.fm-b.them{background:rgba(0,0,0,.04);}
+.fm-b.ai{background:rgba(124,58,237,.08);border:1px solid rgba(124,58,237,.1);}
+.fm-name{font-size:9px;font-weight:600;margin-bottom:1px;}
+.fm-src{font-size:8px;color:rgba(0,0,0,.3);margin-top:2px;}
+
+/* Action card in flow */
+.flow-action{
+  display:flex;align-items:center;gap:8px;
+  padding:8px 10px;border-radius:10px;margin:6px 0;
+  background:rgba(37,99,235,.05);border:1px solid rgba(37,99,235,.1);
+  font-size:11px;color:rgba(0,0,0,.6);
+}
+.flow-action-icon{font-size:14px;}
+.flow-action.blue{background:rgba(37,99,235,.05);border-color:rgba(37,99,235,.1);}
+.flow-action.teal{background:rgba(5,150,105,.05);border-color:rgba(5,150,105,.1);}
+
+/* Typing indicator */
+.typing{display:flex;gap:3px;padding:6px 12px;opacity:0;transition:opacity .3s;}
+.typing.show{opacity:1;}
+.typing span{width:4px;height:4px;border-radius:50%;background:rgba(0,0,0,.2);animation:blink 1.2s infinite;}
+.typing span:nth-child(2){animation-delay:.2s;}
+.typing span:nth-child(3){animation-delay:.4s;}
+@keyframes blink{0%,100%{opacity:.3;}50%{opacity:1;}}
+
+/* ===== TASK MOCKUP ===== */
+.mock{
+  width:min(300px,80vw);border-radius:16px;overflow:hidden;
+  background:#fff;border:1px solid rgba(0,0,0,.08);
+  margin-top:20px;text-align:left;box-shadow:0 8px 40px rgba(0,0,0,.08);
+}
+.mock-head{
+  padding:10px 14px;display:flex;align-items:center;gap:8px;
+  background:rgba(0,0,0,.02);border-bottom:1px solid rgba(0,0,0,.06);
+  font-size:12px;font-weight:600;color:rgba(0,0,0,.45);
+}
+.mock-dot{width:7px;height:7px;border-radius:50%;background:rgba(0,0,0,.1);}
+.mock-body{padding:14px;min-height:180px;position:relative;}
+
+.task-item{
+  display:flex;align-items:center;gap:10px;
+  padding:9px 12px;border-radius:10px;margin-bottom:6px;
+  background:rgba(0,0,0,.02);border:1px solid rgba(0,0,0,.05);
+  opacity:0;transform:translateX(-10px);transition:all .4s ease;
+}
+.task-item.show{opacity:1;transform:translateX(0);}
+.task-item.done{background:rgba(37,99,235,.05);border-color:rgba(37,99,235,.1);}
+.task-check{
+  width:18px;height:18px;border-radius:5px;border:1.5px solid rgba(0,0,0,.15);
+  display:flex;align-items:center;justify-content:center;flex-shrink:0;
+  transition:all .3s;font-size:10px;color:transparent;
+}
+.task-item.done .task-check{background:#2563eb;border-color:#2563eb;color:#fff;}
+.task-label{font-size:12px;color:rgba(0,0,0,.6);flex:1;transition:all .3s;}
+.task-item.done .task-label{text-decoration:line-through;color:rgba(0,0,0,.25);}
+.task-pri{font-size:9px;font-weight:700;border-radius:4px;padding:2px 6px;text-transform:uppercase;letter-spacing:.05em;}
+.task-pri.urgent{background:rgba(239,68,68,.1);color:#dc2626;}
+.task-pri.high{background:rgba(37,99,235,.1);color:#2563eb;}
+.task-pri.med{background:rgba(37,99,235,.08);color:#3b82f6;}
+
+/* ===== PING ===== */
+.ping-phone{
+  width:min(240px,65vw);border-radius:20px;
+  background:#fff;border:1px solid rgba(0,0,0,.08);
+  overflow:hidden;margin-top:20px;box-shadow:0 12px 50px rgba(0,0,0,.1);
+}
+.ping-status{padding:8px 16px;display:flex;justify-content:space-between;font-size:10px;color:rgba(0,0,0,.3);}
+.ping-notif{
+  margin:8px 12px 16px;padding:12px 14px;border-radius:14px;
+  background:rgba(0,0,0,.03);backdrop-filter:blur(20px);
+  border:1px solid rgba(0,0,0,.06);
+  opacity:0;transform:translateY(-20px) scale(.95);
+  transition:all .5s cubic-bezier(.34,1.56,.64,1);
+}
+.ping-notif.show{opacity:1;transform:translateY(0) scale(1);}
+.ping-notif-head{display:flex;align-items:center;gap:8px;margin-bottom:6px;}
+.ping-notif-icon{width:22px;height:22px;border-radius:6px;background:linear-gradient(135deg,#2563eb,#3b82f6);display:flex;align-items:center;justify-content:center;font-size:11px;}
+.ping-notif-app{font-size:10px;font-weight:600;color:rgba(0,0,0,.35);}
+.ping-notif-time{font-size:10px;color:rgba(0,0,0,.25);margin-left:auto;}
+.ping-notif-title{font-size:13px;font-weight:700;color:#1e293b;margin-bottom:2px;}
+.ping-notif-body{font-size:11px;color:rgba(0,0,0,.5);line-height:1.4;}
+
+/* ===== CALENDAR ===== */
+.cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:3px;margin-bottom:10px;}
+.cal-day-label{font-size:9px;color:rgba(0,0,0,.3);text-align:center;padding:4px 0;font-weight:600;}
+.cal-day{aspect-ratio:1;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:11px;color:rgba(0,0,0,.4);position:relative;}
+.cal-day.today{background:rgba(37,99,235,.1);color:#2563eb;font-weight:700;}
+.cal-day .cal-dot{position:absolute;bottom:3px;width:4px;height:4px;border-radius:50%;opacity:0;transform:scale(0);transition:all .3s ease;}
+.cal-day .cal-dot.show{opacity:1;transform:scale(1);}
+.cal-event{
+  display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;margin-bottom:5px;
+  background:rgba(0,0,0,.02);border-left:3px solid transparent;
+  opacity:0;transform:translateX(-8px);transition:all .4s ease;
+}
+.cal-event.show{opacity:1;transform:translateX(0);}
+.cal-event .ev-time{font-size:10px;color:rgba(0,0,0,.35);white-space:nowrap;}
+.cal-event .ev-title{font-size:11px;color:rgba(0,0,0,.6);font-weight:500;}
+.cal-event.c-blue{border-left-color:#2563eb;}.cal-event.c-orange{border-left-color:#f97316;}.cal-event.c-teal{border-left-color:#059669;}
+
+/* ===== DASH ===== */
+.dash-card{
+  padding:12px;border-radius:10px;margin-bottom:8px;
+  background:rgba(0,0,0,.02);border:1px solid rgba(0,0,0,.05);
+  opacity:0;transform:translateY(8px);transition:all .4s ease;
+}
+.dash-card.show{opacity:1;transform:translateY(0);}
+.dash-card-title{font-size:10px;font-weight:600;color:rgba(0,0,0,.35);text-transform:uppercase;letter-spacing:.08em;margin-bottom:8px;}
+.dash-stat{display:flex;gap:12px;}
+.dash-num{font-size:28px;font-weight:800;color:#1e293b;line-height:1;}
+.dash-num-label{font-size:10px;color:rgba(0,0,0,.35);margin-top:2px;}
+.dash-bar{height:6px;border-radius:3px;background:rgba(0,0,0,.06);margin-top:8px;overflow:hidden;}
+.dash-bar-fill{height:100%;border-radius:3px;width:0;transition:width 1s ease;}
+.dash-mini-list{display:flex;flex-direction:column;gap:4px;margin-top:6px;}
+.dash-mini-item{display:flex;align-items:center;gap:8px;font-size:11px;color:rgba(0,0,0,.5);}
+.dash-mini-dot{width:6px;height:6px;border-radius:50%;flex-shrink:0;}
+
+/* ===== ADMIN ===== */
+.admin-row{
+  display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:8px;margin-bottom:5px;
+  background:rgba(0,0,0,.02);border:1px solid rgba(0,0,0,.05);
+  opacity:0;transform:translateY(6px);transition:all .4s ease;
+}
+.admin-row.show{opacity:1;transform:translateY(0);}
+.admin-av{width:24px;height:24px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;color:#fff;flex-shrink:0;}
+.admin-info{flex:1;}
+.admin-name{font-size:11px;font-weight:600;color:rgba(0,0,0,.7);}
+.admin-role{font-size:9px;color:rgba(0,0,0,.35);}
+.admin-toggle{width:32px;height:18px;border-radius:9px;background:rgba(0,0,0,.1);position:relative;transition:background .3s;}
+.admin-toggle.on{background:rgba(5,150,105,.5);}
+.admin-toggle::after{content:'';position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#fff;transition:transform .3s;box-shadow:0 1px 3px rgba(0,0,0,.15);}
+.admin-toggle.on::after{transform:translateX(14px);}
+
+.bottom-logo{position:absolute;bottom:36px;font-size:12px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:rgba(0,0,0,.15);}
+.bottom-logo span{color:#2563eb;}
+
+.progress{position:fixed;top:0;left:0;height:3px;z-index:200;background:linear-gradient(90deg,#2563eb,#3b82f6);width:0;transition:width linear;}
+.nav{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);display:flex;gap:6px;z-index:100;background:rgba(255,255,255,.8);backdrop-filter:blur(12px);padding:7px 12px;border-radius:16px;border:1px solid rgba(0,0,0,.06);}
+.dot{width:6px;height:6px;border-radius:50%;background:rgba(0,0,0,.12);cursor:pointer;transition:all .3s;}
+.dot.active{background:#2563eb;width:20px;border-radius:3px;}
+.play-btn{position:fixed;top:16px;right:16px;z-index:200;width:36px;height:36px;border-radius:50%;border:none;background:rgba(0,0,0,.05);color:rgba(0,0,0,.4);font-size:14px;cursor:pointer;display:flex;align-items:center;justify-content:center;backdrop-filter:blur(10px);}
+
+.fi{opacity:0;transform:translateY(12px);transition:opacity .5s ease,transform .5s ease;}
+.slide.active .fi{opacity:1;transform:translateY(0);}
+.slide.active .fi.d1{transition-delay:.1s;}
+.slide.active .fi.d2{transition-delay:.2s;}
+.slide.active .fi.d3{transition-delay:.3s;}
+.slide.active .fi.d4{transition-delay:.4s;}
+.slide.active .fi.d5{transition-delay:.5s;}
+</style>
+</head>
+<body>
+
+<div class="progress" id="progress"></div>
+<button class="play-btn" id="playBtn" title="Auto-play">▶</button>
+
+<div class="deck" id="deck">
+
+<!-- ======== SLIDE 0: TITLE ======== -->
+<div class="slide bg-dark active" data-idx="0" data-dur="5000">
+  <div class="glow g1"></div><div class="glow g2"></div><div class="grid-ov"></div>
+  <div class="label white fi d1">Introducing</div>
+  <h1 class="fi d2">Warden</h1>
+  <p class="sub fi d3">Your team keeps using Slack.<br>Warden adds AI on top.</p>
+  <p class="sub fi d4" style="color:rgba(0,0,0,.3);font-size:12px;margin-top:14px">No new apps to learn. No migration. Just plug in.</p>
+  <div class="bottom-logo fi d5"><span>Warden</span></div>
+</div>
+
+<!-- ======== SLIDE 1: THE PROBLEM ======== -->
+<div class="slide bg-red" data-idx="1" data-dur="7000">
+  <div class="glow g2" style="background:#ef4444;opacity:.15"></div><div class="glow g1" style="background:#f97316;opacity:.1"></div><div class="grid-ov"></div>
+  <div class="label red fi d1">The Problem</div>
+  <h2 class="fi d2">Your team is<br><span class="hi-r">everywhere.</span></h2>
+  <div class="chaos-container fi d3" id="chaosBox">
+    <!-- App icons scattered -->
+    <div class="app-icon" id="ai0" style="background:#4A154B;left:10px;top:20px">
+      <span style="font-size:18px">⚡</span>
+      <div class="notif-badge" id="nb0">12</div>
+    </div>
+    <div class="app-icon" id="ai1" style="background:#0088cc;right:20px;top:10px">
+      <span style="font-size:18px">✈️</span>
+      <div class="notif-badge" id="nb1">8</div>
+    </div>
+    <div class="app-icon" id="ai2" style="background:#25D366;left:60px;top:85px">
+      <span style="font-size:18px">📱</span>
+      <div class="notif-badge" id="nb2">23</div>
+    </div>
+    <div class="app-icon" id="ai3" style="background:#5865F2;right:50px;top:90px">
+      <span style="font-size:18px">🎮</span>
+      <div class="notif-badge" id="nb3">5</div>
+    </div>
+    <div class="app-icon" id="ai4" style="background:#1DA1F2;left:110px;top:145px">
+      <span style="font-size:16px">📧</span>
+      <div class="notif-badge" id="nb4">47</div>
+    </div>
+    <!-- Chaos lines -->
+    <div class="chaos-line" id="cl0" style="top:46px;left:62px;width:120px;transform:rotate(10deg)"></div>
+    <div class="chaos-line" id="cl1" style="top:100px;left:30px;width:160px;transform:rotate(-15deg)"></div>
+    <div class="chaos-line" id="cl2" style="top:140px;left:80px;width:100px;transform:rotate(25deg)"></div>
+  </div>
+  <p class="sub fi d4" style="color:rgba(220,38,38,.5)">Messages scattered. Context lost.<br>Nothing connected.</p>
+  <div class="bottom-logo fi d5"><span>Warden</span></div>
+</div>
+
+<!-- ======== SLIDE 2: THE SOLUTION ======== -->
+<div class="slide bg-dark" data-idx="2" data-dur="7500">
+  <div class="glow g2"></div><div class="glow g1"></div><div class="grid-ov"></div>
+  <div class="label orange fi d1">The Solution</div>
+  <h2 class="fi d2">One place.<br><span class="hi">Everything.</span></h2>
+  <div class="converge-container fi d3" id="convergeBox">
+    <div class="channel-pill" id="cp0" style="left:0;top:10px"><span class="ch-icon">⚡</span> Slack</div>
+    <div class="channel-pill" id="cp1" style="right:0;top:10px"><span class="ch-icon">✈️</span> Telegram</div>
+    <div class="channel-pill" id="cp2" style="left:10px;bottom:30px"><span class="ch-icon">📱</span> WhatsApp</div>
+    <div class="channel-pill" id="cp3" style="right:10px;bottom:30px"><span class="ch-icon">🤖</span> AI</div>
+    <div class="hub-ring" id="hubRing"></div>
+    <div class="center-hub" id="centerHub">M</div>
+  </div>
+  <p class="sub fi d4">Every channel. Every message.<br>One AI-powered dashboard.</p>
+  <div class="bottom-logo fi d5"><span>Warden</span></div>
+</div>
+
+<!-- ======== SLIDE 3: THE FLOW ======== -->
+<div class="slide bg-blue" data-idx="3" data-dur="12000">
+  <div class="glow g1"></div><div class="glow g3" style="background:#2563eb"></div><div class="grid-ov"></div>
+  <div class="label blue fi d1">See it in action</div>
+  <h2 class="fi d2" style="font-size:clamp(22px,5vw,32px)">Chat → AI → <span class="hi">Action</span></h2>
+  <div class="flow-mock fi d3">
+    <div class="flow-head">
+      <div class="flow-dot"></div><div class="flow-dot"></div><div class="flow-dot"></div>
+      <span style="margin-left:6px">#general</span>
+      <span style="margin-left:auto;font-size:9px;color:rgba(0,0,0,.3)">⚡ Slack synced</span>
+    </div>
+    <div class="flow-body" id="flowBody">
+      <!-- Step 1: Slack message arrives -->
+      <div class="flow-step" id="fs0">
+        <div class="fm">
+          <div class="fm-av" style="background:#2563eb">D</div>
+          <div>
+            <div class="fm-name" style="color:#2563eb">Dominic</div>
+            <div class="fm-b them">@Warden schedule a team sync for tomorrow at 2pm</div>
+            <div class="fm-src">via Slack</div>
+          </div>
+        </div>
+      </div>
+      <!-- Step 2: AI typing -->
+      <div class="flow-step" id="fs1">
+        <div class="typing" id="flowTyping"><span></span><span></span><span></span></div>
+      </div>
+      <!-- Step 3: AI responds -->
+      <div class="flow-step" id="fs2">
+        <div class="fm" style="flex-direction:row-reverse">
+          <div class="fm-av" style="background:#8b5cf6">J</div>
+          <div style="text-align:right">
+            <div class="fm-name" style="color:#7c3aed">Warden</div>
+            <div class="fm-b ai">Done. I've created the event and notified the team.</div>
+          </div>
+        </div>
+      </div>
+      <!-- Step 4: Action cards -->
+      <div class="flow-step" id="fs3">
+        <div class="flow-action teal"><span class="flow-action-icon">📅</span> <strong style="color:rgba(0,0,0,.8)">Event created</strong>&nbsp;— Tomorrow 2:00 PM</div>
+      </div>
+      <div class="flow-step" id="fs4">
+        <div class="flow-action"><span class="flow-action-icon">🔔</span> <strong style="color:rgba(0,0,0,.8)">Team notified</strong>&nbsp;— 4 members pinged</div>
+      </div>
+      <!-- Step 5: Another message from Slack -->
+      <div class="flow-step" id="fs5">
+        <div class="fm">
+          <div class="fm-av" style="background:#059669">S</div>
+          <div>
+            <div class="fm-name" style="color:#059669">Sarah</div>
+            <div class="fm-b them">Got it, see you all there 👍</div>
+            <div class="fm-src">via Slack</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="bottom-logo fi d5"><span>Warden</span></div>
+</div>
+
+<!-- ======== SLIDE 4: TASKS ======== -->
+<div class="slide bg-warm" data-idx="4" data-dur="8000">
+  <div class="glow g2"></div><div class="glow g3" style="background:#3b82f6"></div><div class="grid-ov"></div>
+  <div class="label orange fi d1">Tasks</div>
+  <h2 class="fi d2">Track it.<br><span class="hi">Ship it.</span></h2>
+  <div class="mock fi d3">
+    <div class="mock-head"><div class="mock-dot"></div><div class="mock-dot"></div><div class="mock-dot"></div><span style="margin-left:6px">My Tasks</span></div>
+    <div class="mock-body">
+      <div class="task-item" id="t0"><div class="task-check">✓</div><div class="task-label">Deploy v2.1 to production</div><div class="task-pri urgent">Urgent</div></div>
+      <div class="task-item" id="t1"><div class="task-check">✓</div><div class="task-label">Review Slack integration PR</div><div class="task-pri high">High</div></div>
+      <div class="task-item" id="t2"><div class="task-check">✓</div><div class="task-label">Update team calendar events</div><div class="task-pri med">Med</div></div>
+      <div class="task-item" id="t3"><div class="task-check">✓</div><div class="task-label">Write onboarding docs</div><div class="task-pri med">Med</div></div>
+      <div class="task-item" id="t4"><div class="task-check">✓</div><div class="task-label">Set up new user permissions</div><div class="task-pri high">High</div></div>
+    </div>
+  </div>
+  <div class="bottom-logo fi d5"><span>Warden</span></div>
+</div>
+
+<!-- ======== SLIDE 5: PING ======== -->
+<div class="slide bg-accent" data-idx="5" data-dur="7000">
+  <div class="glow g2" style="background:#3b82f6"></div><div class="glow g1"></div><div class="grid-ov"></div>
+  <div class="label orange fi d1">Ping</div>
+  <h2 class="fi d2">Get their<br><span class="hi">attention.</span></h2>
+  <div class="ping-phone fi d3">
+    <div class="ping-status"><span>9:41</span><span>📶 🔋</span></div>
+    <div class="ping-notif" id="ping0">
+      <div class="ping-notif-head"><div class="ping-notif-icon">M</div><div class="ping-notif-app">WARDEN</div><div class="ping-notif-time">now</div></div>
+      <div class="ping-notif-title">Dominic pinged you</div>
+      <div class="ping-notif-body">Hey — check the new dashboard when you get a sec</div>
+    </div>
+    <div class="ping-notif" id="ping1" style="transition-delay:.6s">
+      <div class="ping-notif-head"><div class="ping-notif-icon">M</div><div class="ping-notif-app">WARDEN</div><div class="ping-notif-time">2m ago</div></div>
+      <div class="ping-notif-title">Task assigned to you</div>
+      <div class="ping-notif-body">Review Slack integration PR — due tomorrow</div>
+    </div>
+    <div style="height:80px"></div>
+  </div>
+  <div class="bottom-logo fi d5"><span>Warden</span></div>
+</div>
+
+<!-- ======== SLIDE 6: CALENDAR ======== -->
+<div class="slide bg-teal" data-idx="6" data-dur="8500">
+  <div class="glow g4"></div><div class="glow g1" style="background:#059669"></div><div class="grid-ov"></div>
+  <div class="label teal fi d1">Calendar</div>
+  <h2 class="fi d2">Plan.<br><span class="hi-t">Coordinate.</span></h2>
+  <div class="mock fi d3">
+    <div class="mock-head"><div class="mock-dot"></div><div class="mock-dot"></div><div class="mock-dot"></div><span style="margin-left:6px">March 2026</span></div>
+    <div class="mock-body">
+      <div class="cal-grid">
+        <div class="cal-day-label">S</div><div class="cal-day-label">M</div><div class="cal-day-label">T</div><div class="cal-day-label">W</div><div class="cal-day-label">T</div><div class="cal-day-label">F</div><div class="cal-day-label">S</div>
+        <div class="cal-day">1</div><div class="cal-day">2</div><div class="cal-day">3</div><div class="cal-day">4</div><div class="cal-day">5</div><div class="cal-day">6</div><div class="cal-day">7</div>
+        <div class="cal-day">8</div><div class="cal-day">9</div><div class="cal-day">10</div><div class="cal-day">11</div><div class="cal-day">12</div><div class="cal-day">13</div><div class="cal-day">14</div>
+        <div class="cal-day">15</div><div class="cal-day">16</div><div class="cal-day">17</div><div class="cal-day">18</div><div class="cal-day">19</div><div class="cal-day">20</div><div class="cal-day">21</div>
+        <div class="cal-day">22</div><div class="cal-day today">23<div class="cal-dot" style="background:#2563eb"></div></div><div class="cal-day">24<div class="cal-dot" style="background:#3b82f6"></div></div><div class="cal-day">25<div class="cal-dot" style="background:#059669"></div></div><div class="cal-day">26</div><div class="cal-day">27<div class="cal-dot" style="background:#2563eb"></div></div><div class="cal-day">28</div>
+      </div>
+      <div class="cal-event c-blue" id="ce0"><div class="ev-time">10:00</div><div class="ev-title">Team standup</div></div>
+      <div class="cal-event c-orange" id="ce1"><div class="ev-time">14:00</div><div class="ev-title">Client demo — Warden v2</div></div>
+      <div class="cal-event c-teal" id="ce2"><div class="ev-time">16:30</div><div class="ev-title">Sprint review</div></div>
+    </div>
+  </div>
+  <div class="bottom-logo fi d5"><span>Warden</span></div>
+</div>
+
+<!-- ======== SLIDE 7: DASHBOARD ======== -->
+<div class="slide bg-purple" data-idx="7" data-dur="8000">
+  <div class="glow g3"></div><div class="glow g1" style="background:#8b5cf6"></div><div class="grid-ov"></div>
+  <div class="label purple fi d1">Dashboard</div>
+  <h2 class="fi d2">Your<br><span class="hi-p">workspace.</span></h2>
+  <div class="mock fi d3">
+    <div class="mock-head"><div class="mock-dot"></div><div class="mock-dot"></div><div class="mock-dot"></div><span style="margin-left:6px">Dashboard</span><span style="margin-left:auto;font-size:10px;color:rgba(0,0,0,.35)">👤 Dominic</span></div>
+    <div class="mock-body">
+      <div class="dash-card" id="dc0">
+        <div class="dash-card-title">Today's Overview</div>
+        <div class="dash-stat">
+          <div><div class="dash-num" style="color:#2563eb">5</div><div class="dash-num-label">Tasks</div></div>
+          <div><div class="dash-num" style="color:#3b82f6">12</div><div class="dash-num-label">Messages</div></div>
+          <div><div class="dash-num" style="color:#059669">3</div><div class="dash-num-label">Events</div></div>
+        </div>
+      </div>
+      <div class="dash-card" id="dc1">
+        <div class="dash-card-title">Task Progress</div>
+        <div class="dash-bar"><div class="dash-bar-fill" id="dashBar" style="background:linear-gradient(90deg,#2563eb,#3b82f6)"></div></div>
+        <div style="display:flex;justify-content:space-between;margin-top:4px;font-size:10px;color:rgba(0,0,0,.35)"><span>3 of 5 done</span><span>60%</span></div>
+      </div>
+      <div class="dash-card" id="dc2">
+        <div class="dash-card-title">Active Channels</div>
+        <div class="dash-mini-list">
+          <div class="dash-mini-item"><div class="dash-mini-dot" style="background:#2563eb"></div>#general <span style="margin-left:auto;color:rgba(0,0,0,.3)">4 new</span></div>
+          <div class="dash-mini-item"><div class="dash-mini-dot" style="background:#059669"></div>#dev-team <span style="margin-left:auto;color:rgba(0,0,0,.3)">2 new</span></div>
+          <div class="dash-mini-item"><div class="dash-mini-dot" style="background:#3b82f6"></div>#social <span style="margin-left:auto;color:rgba(0,0,0,.3)">8 new</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="bottom-logo fi d5"><span>Warden</span></div>
+</div>
+
+<!-- ======== SLIDE 8: ADMIN ======== -->
+<div class="slide bg-dark" data-idx="8" data-dur="8000">
+  <div class="glow g1"></div><div class="glow g2"></div><div class="grid-ov"></div>
+  <div class="label orange fi d1">Admin</div>
+  <h2 class="fi d2">Total<br><span class="hi">control.</span></h2>
+  <div class="mock fi d3">
+    <div class="mock-head"><div class="mock-dot"></div><div class="mock-dot"></div><div class="mock-dot"></div><span style="margin-left:6px">Admin Panel</span></div>
+    <div class="mock-body">
+      <div style="font-size:10px;font-weight:600;color:rgba(0,0,0,.35);text-transform:uppercase;letter-spacing:.08em;margin-bottom:8px">Team Members</div>
+      <div class="admin-row" id="ar0"><div class="admin-av" style="background:#2563eb">D</div><div class="admin-info"><div class="admin-name">Dominic</div><div class="admin-role">Admin</div></div><div class="admin-toggle on" id="at0"></div></div>
+      <div class="admin-row" id="ar1"><div class="admin-av" style="background:#059669">S</div><div class="admin-info"><div class="admin-name">Sarah</div><div class="admin-role">Member</div></div><div class="admin-toggle on" id="at1"></div></div>
+      <div class="admin-row" id="ar2"><div class="admin-av" style="background:#3b82f6">M</div><div class="admin-info"><div class="admin-name">Mike</div><div class="admin-role">Member</div></div><div class="admin-toggle" id="at2"></div></div>
+      <div class="admin-row" id="ar3"><div class="admin-av" style="background:#8b5cf6">J</div><div class="admin-info"><div class="admin-name">Warden</div><div class="admin-role">AI Agent</div></div><div class="admin-toggle on" id="at3"></div></div>
+      <div style="font-size:10px;font-weight:600;color:rgba(0,0,0,.35);text-transform:uppercase;letter-spacing:.08em;margin:12px 0 6px">Channels</div>
+      <div class="admin-row" id="ar4"><div style="font-size:14px">⚡</div><div class="admin-info"><div class="admin-name">Slack</div><div class="admin-role">3 channels synced</div></div><div class="admin-toggle on" id="at4"></div></div>
+      <div class="admin-row" id="ar5"><div style="font-size:14px">✈️</div><div class="admin-info"><div class="admin-name">Telegram</div><div class="admin-role">2 groups connected</div></div><div class="admin-toggle on" id="at5"></div></div>
+    </div>
+  </div>
+  <div class="bottom-logo fi d5"><span>Warden</span></div>
+</div>
+
+<!-- ======== SLIDE 9: CANADIAN DATA SOVEREIGNTY ======== -->
+<div class="slide bg-red" data-idx="9" data-dur="8000">
+  <div class="glow g2" style="background:#dc2626;opacity:.15"></div><div class="glow g1" style="background:#fff;opacity:.05"></div><div class="grid-ov"></div>
+  <div class="label red fi d1">&#x1F1E8;&#x1F1E6; Canada</div>
+  <h2 class="fi d2">Canadian Data<br><span class="hi-r">Sovereignty.</span></h2>
+  <div class="mock fi d3">
+    <div class="mock-head"><div class="mock-dot"></div><div class="mock-dot"></div><div class="mock-dot"></div><span style="margin-left:6px">Data Residency</span></div>
+    <div class="mock-body">
+      <div class="ca-item" id="ca0" style="display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:10px;margin-bottom:6px;background:rgba(220,38,38,.06);border:1px solid rgba(220,38,38,.1);opacity:0;transform:translateX(-10px);transition:all .4s ease">
+        <span style="font-size:16px">🏛️</span>
+        <div style="font-size:11px;color:rgba(0,0,0,.6)">Canadian-hosted infrastructure only</div>
+      </div>
+      <div class="ca-item" id="ca1" style="display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:10px;margin-bottom:6px;background:rgba(220,38,38,.06);border:1px solid rgba(220,38,38,.1);opacity:0;transform:translateX(-10px);transition:all .4s ease">
+        <span style="font-size:16px">🤖</span>
+        <div style="font-size:11px;color:rgba(0,0,0,.6)">Compatible with <strong style="color:#dc2626">Augure AI</strong> &mdash; Canadian-made LLM</div>
+      </div>
+      <div class="ca-item" id="ca2" style="display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:10px;margin-bottom:6px;background:rgba(220,38,38,.06);border:1px solid rgba(220,38,38,.1);opacity:0;transform:translateX(-10px);transition:all .4s ease">
+        <span style="font-size:16px">🔒</span>
+        <div style="font-size:11px;color:rgba(0,0,0,.6)">Your data never leaves the country</div>
+      </div>
+      <div class="ca-item" id="ca3" style="display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:10px;margin-bottom:6px;background:rgba(220,38,38,.06);border:1px solid rgba(220,38,38,.1);opacity:0;transform:translateX(-10px);transition:all .4s ease">
+        <span style="font-size:16px">📋</span>
+        <div style="font-size:11px;color:rgba(0,0,0,.6)">Government contracts &amp; privacy mandates</div>
+      </div>
+    </div>
+  </div>
+  <p class="sub fi d4" style="color:rgba(220,38,38,.5)">Available as an add-on for organizations<br>with residency requirements.</p>
+  <div class="bottom-logo fi d5"><span>Warden</span></div>
+</div>
+
+<!-- ======== SLIDE 10: CLOSING ======== -->
+<div class="slide bg-final" data-idx="10" data-dur="6000">
+  <div class="glow g1"></div><div class="glow g2"></div><div class="glow g3"></div><div class="grid-ov"></div>
+  <p class="sub fi d1" style="color:rgba(0,0,0,.35);font-size:12px;margin-bottom:8px">Your team already uses Slack.</p>
+  <h1 class="fi d2" style="font-size:clamp(28px,7vw,44px)">Now give them<br><span class="hi">superpowers.</span></h1>
+  <p class="sub fi d3" style="margin-top:10px">AI + Tasks + Calendar + Alerts.<br>On your server. Under your control.</p>
+  <div class="fi d4" style="margin-top:28px">
+    <div style="padding:12px 24px;border-radius:12px;background:linear-gradient(135deg,#2563eb,#3b82f6);color:#fff;font-size:14px;font-weight:700;box-shadow:0 4px 24px rgba(37,99,235,.3);display:inline-block">Get Started →</div>
+  </div>
+  <p class="fi d5" style="margin-top:16px;font-size:12px;color:rgba(0,0,0,.3)">warden.dev</p>
+  <div class="bottom-logo fi d5"><span>Warden</span></div>
+</div>
+
+</div>
+
+<div class="nav" id="nav"></div>
+
+<script>
+const slides=document.querySelectorAll('.slide');
+const nav=document.getElementById('nav');
+const progress=document.getElementById('progress');
+const playBtn=document.getElementById('playBtn');
+let current=0,transitioning=false,autoPlay=false,autoTimer=null;
+
+slides.forEach((_,i)=>{
+  const d=document.createElement('div');
+  d.className='dot'+(i===0?' active':'');
+  d.onclick=()=>{stopAuto();goTo(i);};
+  nav.appendChild(d);
+});
+
+function goTo(idx){
+  if(idx===current||transitioning)return;
+  transitioning=true;
+  slides[current].classList.remove('active');
+  slides[current].classList.add('exiting');
+  slides[idx].classList.add('active');
+  nav.children[current].classList.remove('active');
+  nav.children[idx].classList.add('active');
+  current=idx;
+  setTimeout(()=>{
+    slides.forEach((s,i)=>{if(i!==current)s.classList.remove('exiting');});
+    transitioning=false;
+    runSlideAnim(current);
+    if(autoPlay)scheduleNext();
+  },650);
+}
+
+function startAuto(){autoPlay=true;playBtn.textContent='⏸';runSlideAnim(current);scheduleNext();}
+function stopAuto(){autoPlay=false;playBtn.textContent='▶';clearTimeout(autoTimer);progress.style.transition='none';progress.style.width='0';}
+function scheduleNext(){
+  clearTimeout(autoTimer);
+  const dur=parseInt(slides[current].dataset.dur)||6000;
+  progress.style.transition='none';progress.style.width='0';
+  requestAnimationFrame(()=>{progress.style.transition=`width ${dur}ms linear`;progress.style.width='100%';});
+  autoTimer=setTimeout(()=>{if(current<slides.length-1)goTo(current+1);else stopAuto();},dur);
+}
+playBtn.onclick=()=>{autoPlay?stopAuto():startAuto();};
+
+let sx=0,sy=0;
+document.addEventListener('touchstart',e=>{sx=e.touches[0].clientX;sy=e.touches[0].clientY;});
+document.addEventListener('touchend',e=>{
+  const dx=e.changedTouches[0].clientX-sx,dy=e.changedTouches[0].clientY-sy;
+  if(Math.abs(dx)>Math.abs(dy)&&Math.abs(dx)>50){stopAuto();if(dx<0&&current<slides.length-1)goTo(current+1);if(dx>0&&current>0)goTo(current-1);}
+});
+document.addEventListener('keydown',e=>{
+  if(e.key==='ArrowRight'||e.key===' '){e.preventDefault();if(current<slides.length-1)goTo(current+1);}
+  if(e.key==='ArrowLeft'){if(current>0)goTo(current-1);}
+  if(e.key==='p'||e.key==='P'){autoPlay?stopAuto():startAuto();}
+});
+
+// ====== ANIMATIONS ======
+function runSlideAnim(idx){
+  resetAnims();
+  const fns=[animTitle,animProblem,animSolution,animFlow,animTasks,animPing,animCalendar,animDash,animAdmin,animCanada,animClosing];
+  if(fns[idx])setTimeout(fns[idx],400);
+}
+
+function resetAnims(){
+  // Problem
+  document.querySelectorAll('.app-icon').forEach(a=>a.classList.remove('show','shake'));
+  document.querySelectorAll('.notif-badge').forEach(n=>n.classList.remove('show'));
+  document.querySelectorAll('.chaos-line').forEach(l=>l.classList.remove('show'));
+  // Solution
+  document.querySelectorAll('.channel-pill').forEach(p=>{p.classList.remove('show','converged');p.style.transform='';});
+  document.getElementById('centerHub')?.classList.remove('show');
+  document.getElementById('hubRing')?.classList.remove('show');
+  // Flow
+  document.querySelectorAll('.flow-step').forEach(s=>s.classList.remove('show'));
+  document.getElementById('flowTyping')?.classList.remove('show');
+  // Tasks
+  document.querySelectorAll('.task-item').forEach(t=>t.classList.remove('show','done'));
+  // Ping
+  document.querySelectorAll('.ping-notif').forEach(p=>p.classList.remove('show'));
+  // Calendar
+  document.querySelectorAll('.cal-dot').forEach(d=>d.classList.remove('show'));
+  document.querySelectorAll('.cal-event').forEach(e=>e.classList.remove('show'));
+  // Dash
+  document.querySelectorAll('.dash-card').forEach(c=>c.classList.remove('show'));
+  const bar=document.getElementById('dashBar');if(bar)bar.style.width='0';
+  // Admin
+  document.querySelectorAll('.admin-row').forEach(r=>r.classList.remove('show'));
+  document.getElementById('at2')?.classList.remove('on');
+  // Canada
+  document.querySelectorAll('.ca-item').forEach(c=>{c.style.opacity='0';c.style.transform='translateX(-10px)';});
+}
+
+function animTitle(){}
+
+function animProblem(){
+  const icons=['ai0','ai1','ai2','ai3','ai4'];
+  const badges=['nb0','nb1','nb2','nb3','nb4'];
+  const lines=['cl0','cl1','cl2'];
+  // Icons pop in staggered
+  icons.forEach((id,i)=>setTimeout(()=>document.getElementById(id)?.classList.add('show'),i*300));
+  // Badges pop after icons
+  badges.forEach((id,i)=>setTimeout(()=>document.getElementById(id)?.classList.add('show'),1800+i*200));
+  // Chaos lines
+  lines.forEach((id,i)=>setTimeout(()=>document.getElementById(id)?.classList.add('show'),2800+i*200));
+  // Shake effect
+  setTimeout(()=>icons.forEach(id=>document.getElementById(id)?.classList.add('shake')),3500);
+}
+
+function animSolution(){
+  const pills=['cp0','cp1','cp2','cp3'];
+  // Pills appear at edges
+  pills.forEach((id,i)=>setTimeout(()=>document.getElementById(id)?.classList.add('show'),i*300));
+  // Converge toward center
+  setTimeout(()=>{
+    pills.forEach(id=>{
+      const el=document.getElementById(id);
+      if(el){el.style.transition='all .8s cubic-bezier(.25,.46,.45,.94)';el.classList.add('converged');}
+    });
+  },2200);
+  // Hub appears
+  setTimeout(()=>{document.getElementById('centerHub')?.classList.add('show');},3000);
+  setTimeout(()=>{document.getElementById('hubRing')?.classList.add('show');},3400);
+}
+
+function animFlow(){
+  const typing=document.getElementById('flowTyping');
+  // Message from Slack arrives
+  setTimeout(()=>document.getElementById('fs0')?.classList.add('show'),300);
+  // AI typing
+  setTimeout(()=>{document.getElementById('fs1')?.classList.add('show');typing?.classList.add('show');},1800);
+  // AI responds
+  setTimeout(()=>{typing?.classList.remove('show');document.getElementById('fs2')?.classList.add('show');},3600);
+  // Action: calendar event
+  setTimeout(()=>document.getElementById('fs3')?.classList.add('show'),5000);
+  // Action: team pinged
+  setTimeout(()=>document.getElementById('fs4')?.classList.add('show'),6000);
+  // Sarah replies from Slack
+  setTimeout(()=>document.getElementById('fs5')?.classList.add('show'),7500);
+}
+
+function animTasks(){
+  ['t0','t1','t2','t3','t4'].forEach((id,i)=>{
+    setTimeout(()=>document.getElementById(id)?.classList.add('show'),i*400);
+    if(i<3)setTimeout(()=>document.getElementById(id)?.classList.add('done'),i*400+1200);
+  });
+}
+
+function animPing(){
+  setTimeout(()=>document.getElementById('ping0')?.classList.add('show'),600);
+  setTimeout(()=>document.getElementById('ping1')?.classList.add('show'),1800);
+}
+
+function animCalendar(){
+  document.querySelectorAll('.cal-dot').forEach((d,i)=>setTimeout(()=>d.classList.add('show'),300+i*300));
+  ['ce0','ce1','ce2'].forEach((id,i)=>setTimeout(()=>document.getElementById(id)?.classList.add('show'),1200+i*500));
+}
+
+function animDash(){
+  ['dc0','dc1','dc2'].forEach((id,i)=>setTimeout(()=>document.getElementById(id)?.classList.add('show'),i*500));
+  setTimeout(()=>{const b=document.getElementById('dashBar');if(b)b.style.width='60%';},1200);
+}
+
+function animAdmin(){
+  ['ar0','ar1','ar2','ar3','ar4','ar5'].forEach((id,i)=>setTimeout(()=>document.getElementById(id)?.classList.add('show'),i*350));
+  setTimeout(()=>document.getElementById('at2')?.classList.add('on'),2800);
+}
+
+function animCanada(){
+  ['ca0','ca1','ca2','ca3'].forEach((id,i)=>setTimeout(()=>{const el=document.getElementById(id);if(el){el.style.opacity='1';el.style.transform='translateX(0)';}},i*400));
+}
+
+function animClosing(){}
+
+// ?record mode: hides controls, auto-plays, sizes for 9:16 vertical video
+const isRecord=new URLSearchParams(location.search).has('record');
+if(isRecord){
+  nav.style.display='none';
+  playBtn.style.display='none';
+  progress.style.display='none';
+  document.body.style.maxWidth='430px';
+  document.body.style.maxHeight='932px';
+  document.body.style.margin='0 auto';
+  document.body.style.overflow='hidden';
+  setTimeout(startAuto,800);
+} else {
+  setTimeout(()=>runSlideAnim(0),100);
+}
+if('serviceWorker' in navigator) navigator.serviceWorker.register('/promo-sw.js');
+</script>
+</body>
+</html>

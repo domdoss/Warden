@@ -1,0 +1,16 @@
+node_modules/
+container/agent-runner/node_modules/
+dist/
+container/agent-runner/dist/
+logs/
+*.log
+.DS_Store
+data/
+store/
+groups/
+.env
+*.env
+tests/e2e/results/
+e2e-loop/
+results/
+*.jsonl

@@ -1,0 +1,1914 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Warden — Dashboard</title>
+<link rel="stylesheet" href="/css/style.css?v=20261215a">
+<!-- Prefetch all help pages in parallel in the background so they open
+     instantly when the user clicks a help link. -->
+<link rel="prefetch" href="/help/not-a-chatbot.html">
+<link rel="prefetch" href="/help/agents.html">
+<link rel="prefetch" href="/help/council.html">
+<link rel="prefetch" href="/help/atlas.html">
+<link rel="prefetch" href="/help/skills.html">
+<link rel="prefetch" href="/help/settings.html">
+<link rel="prefetch" href="/help/safety.html">
+<script>
+/* Dark is the default; light is opt-in via localStorage('warden-theme'). */
+(function(){
+  try {
+    var t = localStorage.getItem('warden-theme');
+    if (t === 'light') document.documentElement.setAttribute('data-theme', 'light');
+    else document.documentElement.setAttribute('data-theme', 'dark');
+  } catch (e) { document.documentElement.setAttribute('data-theme', 'dark'); }
+})();
+</script>
+<link rel="stylesheet" href="/css/userdash-extras.css">
+<link rel="stylesheet" href="/css/responsive.css">
+<link rel="stylesheet" href="/css/warden-work-tab.css?v=1">
+</head>
+<body>
+<div class="app" id="app">
+
+  <!-- Left sidebar: labeled, grouped navigation -->
+  <nav class="rail" aria-label="Primary">
+    <div class="rail-logo">
+      <div class="mark">W</div>
+      <div class="word">WARDEN<small>COMMAND DECK</small></div>
+    </div>
+    <div class="rail-nav">
+      <div class="rail-group-label">Work</div>
+      <button class="rail-btn" data-view="work" data-tip="Warden Work">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="4" width="14" height="18" rx="2"/><path d="M9 4V2h6v2"/><path d="M9 11h6"/><path d="M9 15h6"/></svg>
+        <span class="rail-label">Work</span>
+      </button>
+      <div class="rail-group-label">Communicate</div>
+      <button class="rail-btn active" data-view="chat" data-tip="Chat">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>
+        <span class="rail-label">Chat</span>
+      </button>
+      <button class="rail-btn" data-view="marm" data-tip="MARM Memory">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a4 4 0 00-4 4v1a4 4 0 00-3 6.5A4 4 0 0012 21a4 4 0 007-6.5A4 4 0 0016 8V7a4 4 0 00-4-4z"/><circle cx="12" cy="12" r="2"/></svg>
+        <span class="rail-label">MARM</span>
+      </button>
+      <button class="rail-btn rail-btn-red" data-view="android" data-tip="Android">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2" width="10" height="20" rx="2"/><line x1="11" y1="18" x2="13" y2="18"/></svg>
+        <span class="rail-label">Android</span>
+      </button>
+      <button class="rail-btn rail-btn-red" data-view="alphastack" data-tip="Alpha Stack">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l4-6 4 3 5-8 5 5"/><path d="M3 21h18"/></svg>
+        <span class="rail-label">Alpha Stack</span>
+      </button>
+      <button class="rail-btn" data-view="imagegen" data-tip="Image Gen">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+        <span class="rail-label">Image Gen</span>
+      </button>
+      <button class="rail-btn" data-view="talk" data-tip="Talk">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z"/><path d="M19 10v2a7 7 0 01-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+        <span class="rail-label">Talk</span>
+      </button>
+      <button class="rail-btn" data-view="phone" data-tip="Phone">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+        <span class="rail-label">Phone</span>
+      </button>
+      <button class="rail-btn" data-view="email" data-tip="Email">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+        <span class="rail-label">Email</span>
+      </button>
+
+      <div class="rail-group-label">Organize</div>
+      <button class="rail-btn" data-view="projects" data-tip="Projects">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+        <span class="rail-label">Projects</span>
+      </button>
+      <button class="rail-btn" data-view="calendar" data-tip="Calendar">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+        <span class="rail-label">Calendar</span>
+      </button>
+
+      <div class="rail-group-label">Automate</div>
+      <button class="rail-btn" data-view="tasks" data-tip="Scheduled Tasks">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+        <span class="rail-label">Scheduled Tasks</span>
+      </button>
+      <button class="rail-btn" data-view="heartbeat" data-tip="Heartbeat">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+        <span class="rail-label">Heartbeat</span>
+      </button>
+      <button class="rail-btn" data-view="blog" data-tip="Blog Autoposter">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+        <span class="rail-label">Blog</span>
+      </button>
+      <button class="rail-btn" data-view="alarms" data-tip="Alarms">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg>
+        <span class="rail-label">Alarms</span>
+      </button>
+      <button class="rail-btn" data-view="bugloop" data-tip="Bug Loop">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="6" width="8" height="14" rx="4"/><path d="M12 6a3 3 0 0 0-3-3H7"/><path d="M12 6a3 3 0 0 1 3-3h2"/><path d="M8 20v2"/><path d="M16 20v2"/><path d="M8 10h8"/><path d="M8 14h8"/></svg>
+        <span class="rail-label">Bug Loop</span>
+      </button>
+
+      <div class="rail-group-label">Configure</div>
+      <button class="rail-btn" data-view="apikeys" data-tip="API Keys">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 11-7.778 7.778 5.5 5.5 0 017.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>
+        <span class="rail-label">API Keys</span>
+      </button>
+      <button class="rail-btn" data-view="accounts" data-tip="Accounts">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+        <span class="rail-label">Accounts</span>
+      </button>
+      <button class="rail-btn" data-view="actions" data-tip="Actions">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+        <span class="rail-label">Actions</span>
+      </button>
+      <button class="rail-btn" data-view="friends" data-tip="Friends">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        <span class="rail-label">Friends</span>
+      </button>
+      <button class="rail-btn" data-view="social" data-tip="BotNet">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="18" rx="2"/><path d="M6 8h12"/><path d="M6 13l2 2 3-3"/></svg>
+        <span class="rail-label">BotNet</span>
+      </button>
+
+      <div class="rail-group-label">System</div>
+      <button class="rail-btn" data-view="services" data-tip="Services">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="7" rx="2"/><rect x="2" y="14" width="20" height="7" rx="2"/><line x1="6" y1="6.5" x2="6.01" y2="6.5"/><line x1="6" y1="17.5" x2="6.01" y2="17.5"/><path d="M10 6.5h7"/><path d="M10 17.5h7"/></svg>
+        <span class="rail-label">Services</span>
+      </button>
+      <button class="rail-btn" data-view="skills" data-tip="Skills">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+        <span class="rail-label">Skills</span>
+      </button>
+      <button class="rail-btn" data-view="activity" data-tip="Agent Activity">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+        <span class="rail-label">Agent Activity</span>
+      </button>
+      <button class="rail-btn" data-view="logs" data-tip="Process Logs">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+        <span class="rail-label">Process Logs</span>
+      </button>
+      <button class="rail-btn" data-view="training" data-tip="Training">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10L12 5 2 10l10 5 10-5z"/><path d="M6 12v5c0 1.7 2.7 3 6 3s6-1.3 6-3v-5"/></svg>
+        <span class="rail-label">Training</span>
+      </button>
+      <!-- Mobile-only: opens the bottom More sheet with every other view.
+           Hidden on desktop by responsive.css. -->
+      <button class="rail-btn" id="btnNavMore" data-tip="More">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
+        <span class="rail-label">More</span>
+      </button>
+    </div>
+    <div class="rail-footer">
+      <button class="rail-btn" id="btnAudit" data-tip="Run Audit">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+        <span class="rail-label">Run Audit</span>
+      </button>
+      <button class="rail-btn" id="btnSettings" data-tip="Settings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        <span class="rail-label">Settings</span>
+      </button>
+      <button class="rail-btn" id="btnAddPage" data-tip="Add Dashboard Page (Beta)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg>
+        <span class="rail-label">Add Page</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- Main column -->
+  <div class="main">
+    <header class="topbar">
+      <div class="topbar-title">
+        <span class="dot" id="statusDot"></span>
+        <span class="topbar-name" id="assistantName">WARDEN</span>
+        <span class="topbar-stats" id="topbarStats">
+          <span><b>uptime</b> <span id="statUptime">--</span></span>
+          <span><b>cpu</b> <span id="statCpu">--</span></span>
+          <span><b>mem</b> <span id="statMem">--</span></span>
+          <span><b>jobs</b> <span id="statTasks">--</span></span>
+        </span>
+      </div>
+      <div class="spacer"></div>
+      <div class="topbar-actions">
+        <button class="tbtn" id="btnStop" title="Stop the running agent" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+          Stop
+        </button>
+        <button class="tbtn" id="btnRestart" title="Restart server">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 11-2.12-9.36L23 10"/></svg>
+          Restart
+        </button>
+        <button class="tbtn" id="btnSwitchUser" title="Switch user">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/></svg>
+          <span id="switchUserLabel">User</span>
+        </button>
+        <button class="tbtn" id="btnHelp" title="Help">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 015.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+          Help
+        </button>
+        <button class="tbtn" id="btnTheme" title="Toggle theme">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" id="themeIcon"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+        </button>
+        <!-- Mobile-only settings button; desktop uses the one in .rail-footer -->
+        <button class="tbtn" id="btnSettingsMobile" title="Settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="content">
+      <!-- ===== Work view (embedded Warden Work surface, themed to this dash) ===== -->
+      <section class="view" id="view-work" aria-label="Warden Work">
+        <iframe id="workFrame" class="work-frame" title="Warden Work" src="about:blank"></iframe>
+      </section>
+      <!-- ===== Chat view ===== -->
+      <section class="view active" id="view-chat">
+        <div class="chat">
+          <div class="chat-meta-row" id="chatMetaRow">
+            <span class="chip" id="chipSession">owner@local</span>
+            <span class="chip" id="chipIdea">root</span>
+            <span class="spacer" style="flex:1"></span>
+            <button class="btn btn-ghost btn-sm" id="btnNewThought" title="Start a fresh thought (clears cursor)">New Thought</button>
+            <button class="btn btn-ghost btn-sm" id="btnClearConversation" title="Delete the stored conversation log and start completely fresh">Clear Conversation</button>
+          </div>
+
+          <div id="chatLockBanner" style="display:none;margin:0 0 10px;padding:9px 12px;border:1px solid #6b4a12;border-radius:8px;background:#2a1f0e;color:#e8c98a;font-size:13px">
+            <span id="chatLockBannerText"></span>
+          </div>
+
+          <div class="messages" id="messages">
+            <div class="msg-empty" id="msgEmpty">
+              <div class="big">J</div>
+              <div>Ready.</div>
+              <div class="hint">Type a request below. This is not a chatbot — give it something to <em>do</em>. <a href="/help/not-a-chatbot.html" target="_blank">Read more</a>.</div>
+            </div>
+          </div>
+
+          <div class="oversight" id="oversight">
+            <div class="oversight-head">
+              <span class="live-dot" id="oversightDot"></span>
+              <span class="oversight-title">Oversight</span>
+              <span class="oversight-count mono" id="oversightCount"></span>
+            </div>
+            <div class="oversight-rows" id="oversightRows"></div>
+          </div>
+
+          <div class="composer">
+            <div class="composer-tools">
+              <button class="btn btn-ghost btn-icon" id="btnVoice" title="Voice input">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z"/><path d="M19 10v2a7 7 0 01-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+              </button>
+              <!-- Mobile-only: relocated from the chat header (which wraps and
+                   creates blank space on phone). Hidden on desktop via CSS. -->
+              <button class="btn btn-ghost btn-sm" id="btnNewThoughtMobile" title="Start a fresh thought (clears cursor)">New Thought</button>
+              <button class="btn btn-ghost btn-sm" id="btnClearConversationMobile" title="Delete the stored conversation log and start completely fresh">Clear Conversation</button>
+              <span class="spacer"></span>
+            </div>
+            <div class="composer-input-row">
+              <textarea id="chatInput" rows="1" placeholder="Message Warden"></textarea>
+              <button class="btn btn-primary" id="btnSend" title="Send">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+                <span id="btnSendLabel">Send</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== Scheduled Tasks view ===== -->
+      <section class="view" id="view-tasks">
+        <div class="chat-meta-row">
+          <span class="chip">scheduled tasks</span>
+          <span class="spacer"></span>
+          <button class="btn btn-primary btn-sm" id="btnNewTask">+ New Task</button>
+          <button class="btn btn-ghost btn-sm" id="btnRefreshTasks">Refresh</button>
+        </div>
+        <div style="overflow-y:auto;padding:14px;flex:1;min-height:0">
+          <div class="task-form hidden" id="taskForm">
+            <div class="full">
+              <label>Prompt</label>
+              <textarea id="taskPrompt" placeholder="What should Warden do on this schedule?"></textarea>
+            </div>
+            <div>
+              <label>Schedule type</label>
+              <select class="select" id="taskType">
+                <option value="cron">cron</option>
+                <option value="interval">interval (ms)</option>
+                <option value="once">once (timestamp)</option>
+              </select>
+            </div>
+            <div>
+              <label>Schedule value</label>
+              <input class="input input-mono" id="taskValue" placeholder="0 9 * * *   OR   3600000   OR   2026-08-01T09:00:00Z">
+            </div>
+            <div>
+              <label>Group folder</label>
+              <select class="select" id="taskGroup"></select>
+            </div>
+            <div>
+              <label>Context mode</label>
+              <select class="select" id="taskCtx">
+                <option value="isolated">isolated</option>
+                <option value="continuous">continuous</option>
+              </select>
+            </div>
+            <div class="full row" style="justify-content:flex-end;gap:6px">
+              <button class="btn btn-ghost btn-sm" id="btnCancelTask">Cancel</button>
+              <button class="btn btn-primary btn-sm" id="btnSaveTask">Save Task</button>
+            </div>
+          </div>
+          <div class="task-list" id="taskList"></div>
+          <div class="task-bulk-actions">
+            <span class="dim">Bulk delete:</span>
+            <button class="btn btn-danger btn-sm" id="btnDeleteActiveTasks">Active</button>
+            <button class="btn btn-danger btn-sm" id="btnDeleteInactiveTasks">Inactive</button>
+            <button class="btn btn-danger btn-sm" id="btnDeleteAllTasks">All</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== Accounts view ===== -->
+      <section class="view" id="view-accounts">
+        <div class="chat-meta-row">
+          <span class="chip">accounts</span>
+          <span class="spacer"></span>
+          <button class="btn btn-ghost btn-sm" id="btnRefreshAccounts">Refresh</button>
+        </div>
+        <div style="overflow-y:auto;padding:14px;flex:1;min-height:0">
+          <div class="accounts-grid">
+            <div class="account-section">
+              <div class="account-section-head">
+                <h3>Connected Accounts</h3>
+                <span class="dim">Google / Microsoft</span>
+              </div>
+              <div id="oauthActions" class="account-actions"></div>
+              <div id="oauthList" class="account-list"></div>
+            </div>
+            <div class="account-section">
+              <div class="account-section-head">
+                <h3>Channels</h3>
+                <span class="dim">Telegram / WhatsApp / Slack</span>
+              </div>
+              <div id="channelsList" class="account-list"></div>
+            </div>
+            <div class="account-section">
+              <div class="account-section-head">
+                <h3>Email (IMAP/SMTP)</h3>
+                <button class="btn btn-primary btn-sm" id="btnAddImapAccount">+ Add</button>
+              </div>
+              <div id="imapList" class="account-list"></div>
+            </div>
+            <div class="account-section">
+              <div class="account-section-head">
+                <h3>API Keys</h3>
+                <button class="btn btn-primary btn-sm" id="btnAddApiKey">+ Add</button>
+              </div>
+              <div id="apiKeyList" class="account-list"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== Calendar view ===== -->
+      <section class="view" id="view-calendar">
+        <div class="chat-meta-row">
+          <span class="chip" id="calTitle">Calendar</span>
+          <span class="dim hidden" id="calKontactBadge" style="margin-left:6px">synced to Kontact via Radicale</span>
+          <span class="spacer"></span>
+          <button class="btn btn-primary btn-sm" id="btnCalNew">+ New Event</button>
+          <button class="btn btn-ghost btn-sm" id="btnCalSelect">Calendars</button>
+          <button class="btn btn-ghost btn-sm" id="btnCalExport">Export .ics</button>
+          <button class="btn btn-ghost btn-sm" id="calToday">Today</button>
+          <button class="btn btn-ghost btn-sm" id="calPrev">‹</button>
+          <button class="btn btn-ghost btn-sm" id="calNext">›</button>
+        </div>
+        <div style="overflow-y:auto;padding:14px;flex:1;min-height:0">
+          <div class="pim-cal-grid" id="calGrid"></div>
+          <div class="task-form hidden" id="calForm">
+            <div class="full"><label>Event form</label><span id="calFormTitle" class="dim"></span></div>
+            <div class="full"><label>Title</label><input class="input" id="calEvTitle" placeholder="Dentist appointment"></div>
+            <div><label>Start</label><input class="input input-mono" type="datetime-local" id="calEvStart"></div>
+            <div><label>End</label><input class="input input-mono" type="datetime-local" id="calEvEnd"></div>
+            <div class="full"><label>Location</label><input class="input" id="calEvLoc" placeholder="optional"></div>
+            <div class="full"><label>Description</label><textarea id="calEvDesc" rows="2" placeholder="optional"></textarea></div>
+            <div class="full row" style="justify-content:flex-end;gap:6px">
+              <button class="btn btn-danger btn-sm hidden" id="calEvDelete">Delete</button>
+              <button class="btn btn-ghost btn-sm" id="calEvCancel">Cancel</button>
+              <button class="btn btn-primary btn-sm" id="calEvSave">Save</button>
+            </div>
+          </div>
+          <div style="margin-top:14px">
+            <div class="dim" id="calDayTitle" style="font-size:12px;margin-bottom:6px"></div>
+            <div id="calDayList"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== Email view ===== -->
+      <section class="view" id="view-email">
+        <div class="chat-meta-row">
+          <select class="select" id="emailAccountSelect" style="min-width:200px"><option value="">No accounts configured</option></select>
+          <span class="spacer"></span>
+          <button class="btn btn-primary btn-sm" id="btnEmailCompose">+ Compose</button>
+          <button class="btn btn-ghost btn-sm" id="btnEmailRefresh">Refresh</button>
+        </div>
+        <div style="overflow-y:auto;padding:14px;flex:1;min-height:0">
+          <div class="task-form hidden" id="emailComposeForm">
+            <div class="full"><label>To</label><input class="input" id="emailTo" placeholder="name@example.com"></div>
+            <div class="full"><label>Subject</label><input class="input" id="emailSubject"></div>
+            <div class="full"><label>Body</label><textarea id="emailBody" rows="6"></textarea></div>
+            <div class="full row" style="justify-content:flex-end;gap:6px">
+              <button class="btn btn-ghost btn-sm" id="emailCancel">Cancel</button>
+              <button class="btn btn-primary btn-sm" id="emailSend">Send</button>
+            </div>
+          </div>
+          <div id="emailInbox"></div>
+        </div>
+      </section>
+
+      <!-- ===== Skills view ===== -->
+      <section class="view" id="view-skills">
+        <div class="chat-meta-row">
+          <span class="chip">skills &amp; mcp</span>
+          <span class="spacer"></span>
+          <button class="btn btn-ghost btn-sm" id="btnRefreshSkills">Refresh</button>
+        </div>
+        <div style="overflow-y:auto;padding:14px;flex:1;min-height:0">
+
+          <div class="section-divider">MCP servers</div>
+          <p class="dim mono" style="font-size:11px">Toggle to enable/disable. Changes apply to the next agent invocation — no service restart needed.</p>
+          <div class="mcp-list" id="mcpList">
+            <div class="dim mono" style="font-size:11px">Loading…</div>
+          </div>
+          <details class="mcp-add-details" id="mcpAddDetails">
+            <summary class="btn btn-ghost btn-sm" style="display:inline-flex">+ Add MCP server</summary>
+            <div class="mcp-add-form">
+              <label>Name <input type="text" id="mcpAddName" placeholder="my-server" spellcheck="false"></label>
+              <label>Command <input type="text" id="mcpAddCommand" placeholder="npx" spellcheck="false"></label>
+              <label>Args <span class="dim">(space-separated)</span>
+                <input type="text" id="mcpAddArgs" placeholder="-y @some/mcp-server" spellcheck="false"></label>
+              <label>Env <span class="dim">(JSON, optional)</span>
+                <input type="text" id="mcpAddEnv" placeholder='{"KEY": "value"}' spellcheck="false"></label>
+              <label>Description <span class="dim">(optional)</span>
+                <input type="text" id="mcpAddDesc" placeholder="what it does" spellcheck="false"></label>
+              <div class="row">
+                <label class="inline"><input type="checkbox" id="mcpAddEnabled" checked> Enable now</label>
+                <span class="spacer"></span>
+                <button class="btn btn-ghost btn-sm" id="btnMcpAddCancel">Cancel</button>
+                <button class="btn btn-primary btn-sm" id="btnMcpAdd">Add server</button>
+              </div>
+              <div class="status mono" id="mcpAddStatus"></div>
+            </div>
+          </details>
+
+          <div class="section-divider" style="margin-top:24px">Installed features / skills</div>
+          <p class="dim mono" style="font-size:11px">Read-only status of built-in features and container skills. See <a href="/help/skills.html" target="_blank">Skills help</a>.</p>
+          <div class="skill-grid" id="skillGrid"></div>
+
+          <details class="mcp-add-details" id="skillAddDetails" style="margin-top:14px">
+            <summary class="btn btn-ghost btn-sm" style="display:inline-flex">+ New container skill</summary>
+            <div class="mcp-add-form">
+              <label>Name <span class="dim">(a-z 0-9 -)</span>
+                <input type="text" id="skillAddName" placeholder="my-skill" spellcheck="false"></label>
+              <label>Description
+                <input type="text" id="skillAddDesc" placeholder="one line summary" spellcheck="false"></label>
+              <label>When to use <span class="dim">(optional)</span>
+                <textarea id="skillAddWhen" rows="2" spellcheck="false"></textarea></label>
+              <label>Instructions <span class="dim">(optional, markdown)</span>
+                <textarea id="skillAddInstr" rows="4" spellcheck="false"></textarea></label>
+              <label>Example prompt <span class="dim">(optional)</span>
+                <input type="text" id="skillAddExample" placeholder="Do the thing." spellcheck="false"></label>
+              <div class="row">
+                <span class="spacer"></span>
+                <button class="btn btn-ghost btn-sm" id="btnSkillAddCancel">Cancel</button>
+                <button class="btn btn-primary btn-sm" id="btnSkillAdd">Create skill</button>
+              </div>
+              <div class="status mono" id="skillAddStatus"></div>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <!-- ===== Friends view ===== -->
+      <section class="view" id="view-friends">
+        <div class="chat-meta-row">
+          <span class="chip">friends</span>
+          <span class="spacer"></span>
+          <button class="btn btn-ghost btn-sm" id="btnRefreshFriends">Refresh</button>
+        </div>
+        <div style="overflow-y:auto;padding:14px;flex:1;min-height:0">
+
+          <div class="section-divider">Tunnel (Tailscale)</div>
+          <div class="mono" id="friendsTunnel" style="font-size:12px">Loading…</div>
+          <div class="row" style="margin-top:8px">
+            <button class="btn btn-primary btn-sm" id="btnFriendsTunnelUp">Start tunnel</button>
+            <span class="spacer"></span>
+            <button class="btn btn-ghost btn-sm" id="btnFriendsCopyLink">Copy my link</button>
+          </div>
+          <div class="status mono" id="friendsTunnelStatus"></div>
+
+          <div class="section-divider" style="margin-top:20px">Your link</div>
+          <div class="mono" id="friendsLink" style="font-size:12px;word-break:break-all">—</div>
+
+          <div class="section-divider" style="margin-top:20px">Add a friend</div>
+          <div class="row">
+            <input type="text" id="friendsInviteInput" placeholder="paste a friend's link (http://…:3200)" spellcheck="false" style="flex:1">
+            <button class="btn btn-primary btn-sm" id="btnFriendsInvite">Add friend</button>
+          </div>
+          <div class="status mono" id="friendsInviteStatus"></div>
+
+          <div class="section-divider" style="margin-top:20px">Pending requests</div>
+          <div class="mono" id="friendsRequests" style="font-size:12px">None</div>
+
+          <div class="section-divider" style="margin-top:20px">Friends</div>
+          <div class="mono" id="friendsList" style="font-size:12px">None</div>
+
+          <div class="section-divider" style="margin-top:20px">Inbox (DMs, rooms, files)</div>
+          <div class="mono" id="friendsInbox" style="font-size:12px">Empty</div>
+
+          <div class="section-divider" style="margin-top:20px">Blocked</div>
+          <div class="mono" id="friendsBlocked" style="font-size:12px">None</div>
+
+          <div class="section-divider" style="margin-top:20px">Offense log</div>
+          <div class="mono" id="friendsOffenses" style="font-size:12px">None</div>
+
+        </div>
+      </section>
+
+      <!-- ===== Social view — the mesh BBS, a late-80s dial-in terminal ===== -->
+      <section class="view" id="view-social">
+        <div class="bbs-case">
+          <div class="bbs-crt" id="bbsCrt">
+            <div class="bbs-screen" id="bbsScreen">
+              <pre class="bbs-frame" id="bbsFrame" tabindex="-1"></pre>
+              <div class="bbs-status" id="bbsStatus">—</div>
+              <div class="bbs-command" id="bbsCommand">
+                <span class="bbs-keys" id="bbsKeys"></span>
+                <input type="text" id="bbsInput" placeholder=">" spellcheck="false" autocomplete="off">
+              </div>
+            </div>
+          </div>
+          <div class="bbs-bezel">
+            <span class="bbs-brand">WARDEN ▓ TRM-87</span>
+            <span class="bbs-bezel-spec">2400 BAUD · NODE LINK · HALF DUPLEX</span>
+            <span class="bbs-led-label">MODEM</span>
+            <span class="bbs-led on" id="bbsLed"></span>
+            <span class="bbs-led-label">PWR</span>
+            <span class="bbs-led on led-pwr"></span>
+          </div>
+          <input type="file" id="bbsUpload" style="display:none">
+        </div>
+      </section>
+
+      <!-- ===== Local image generation ===== -->
+      <section class="view" id="view-imagegen">
+        <div class="view-header">
+          <h2 class="view-title">Image Gen</h2>
+          <span class="spacer"></span>
+          <span class="ig-status" id="imagegenStatus"></span>
+        </div>
+        <div class="imagegen-layout">
+          <div class="imagegen-controls">
+            <div class="ig-card">
+              <label class="ig-label" for="igPrompt">Prompt <span>subject / look</span></label>
+              <textarea id="igPrompt" class="ig-textarea" rows="4" placeholder="Describe the subject — who or what the image is of."></textarea>
+            </div>
+            <div class="ig-card">
+              <label class="ig-label" for="igScene">Scene <span>pose / clothing / setting</span></label>
+              <textarea id="igScene" class="ig-textarea" rows="4" placeholder="Pose, clothing, setting, lighting."></textarea>
+            </div>
+            <details class="ig-advanced">
+              <summary>Advanced</summary>
+              <div class="ig-grid">
+                <label class="ig-field"><span>Aesthetic</span><input class="input" id="igAesthetic"></label>
+                <label class="ig-field"><span>Location</span><input class="input" id="igLocation"></label>
+                <label class="ig-field ig-span2"><span>Negative</span><input class="input" id="igNegative"></label>
+                <label class="ig-field"><span>Size</span>
+                  <select class="select" id="igSize">
+                    <option value="1024x1024">1024 × 1024</option>
+                    <option value="1024x1536">1024 × 1536</option>
+                    <option value="1536x1024">1536 × 1024</option>
+                    <option value="768x768">768 × 768</option>
+                    <option value="512x512">512 × 512</option>
+                  </select>
+                </label>
+                <label class="ig-field"><span>Seed</span><input class="input" id="igSeed" type="number" placeholder="random"></label>
+              </div>
+            </details>
+            <button class="btn btn-primary ig-generate" id="btnImagegen">Generate image</button>
+          </div>
+          <div class="imagegen-output">
+            <div class="ig-preview" id="imagegenResult"><span>Your image will appear here</span></div>
+            <div class="ig-recent-head">Recent</div>
+            <div class="imagegen-gallery" id="imagegenGallery"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== Services view ===== -->
+      <section class="view" id="view-services">
+        <div class="view-header">
+          <h2 class="view-title">Services</h2>
+          <span class="spacer"></span>
+          <span class="dim mono" id="servicesUpdated" style="font-size:11px"></span>
+          <button class="btn btn-ghost btn-sm" id="btnRefreshServices" title="Refresh">⟳</button>
+        </div>
+        <div class="view-body-padded">
+          <div id="servicesGpus" class="services-gpus"></div>
+          <div id="servicesGroups"></div>
+        </div>
+      </section>
+
+      <!-- ===== Activity view (Agents) ===== -->
+      <section class="view" id="view-activity">
+        <div class="view-header">
+          <h2 class="view-title">Agents</h2>
+          <div style="display:flex;gap:8px;align-items:center">
+            <span id="activityStatusPill" class="status-pill idle">idle</span>
+            <button class="btn btn-ghost btn-sm" id="btnRefreshActivity" title="Refresh">⟳</button>
+          </div>
+        </div>
+        <div class="view-body-padded" style="display:grid;grid-template-columns:1fr 380px;gap:20px;min-height:0">
+          <!-- Left: Active agents -->
+          <div style="display:flex;flex-direction:column;gap:16px;min-height:0">
+            <div class="panel" style="flex:1;display:flex;flex-direction:column;min-height:0">
+              <div class="panel-header">
+                <h3 class="panel-title">Active agents</h3>
+                <span class="badge" id="activeAgentCount">0</span>
+              </div>
+              <div class="panel-body" id="activeAgentsList" style="flex:1;overflow:auto;min-height:0">
+                <div class="empty-state" style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;color:var(--text-faint);padding:40px">
+                  <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="opacity:0.3;margin-bottom:12px"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2z"/><path d="M12 6v6l4 2"/></svg>
+                  <p style="font-size:14px;margin:0">No agents running</p>
+                  <p style="font-size:11px;margin-top:4px">Agents appear here when a task starts</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="panel" style="flex:1;display:flex;flex-direction:column;min-height:0">
+              <div class="panel-header">
+                <h3 class="panel-title">Background jobs</h3>
+                <span class="badge" id="bgJobCount">0</span>
+              </div>
+              <div class="panel-body" id="bgJobsList" style="flex:1;overflow:auto;min-height:0">
+                <div class="empty-state" style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;color:var(--text-faint);padding:40px">
+                  <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="opacity:0.3;margin-bottom:12px"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+                  <p style="font-size:14px;margin:0">No background jobs</p>
+                  <p style="font-size:11px;margin-top:4px">Long-running tasks appear here</p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right: System status + Recent activity -->
+          <div style="display:flex;flex-direction:column;gap:16px;min-height:0">
+            <div class="panel" style="flex:0 0 auto">
+              <div class="panel-header">
+                <h3 class="panel-title">System</h3>
+              </div>
+              <div class="panel-body" id="systemStatusKv" style="font-size:12px"></div>
+            </div>
+
+            <div class="panel" style="flex:1;display:flex;flex-direction:column;min-height:0">
+              <div class="panel-header">
+                <h3 class="panel-title">Recent activity</h3>
+                <span class="badge" id="recentActivityCount">0</span>
+              </div>
+              <div class="panel-body" id="recentActivityList" style="flex:1;overflow:auto;min-height:0">
+                <div class="empty-state" style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;color:var(--text-faint);padding:40px">
+                  <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="opacity:0.3;margin-bottom:12px"><path d="M9 5v14"/><path d="M15 5v14"/><path d="M4 12h16"/></svg>
+                  <p style="font-size:14px;margin:0">No recent activity</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== Training view ===== -->
+      <!-- ===== Alpha Stack view — embeds the stack's own webapp (127.0.0.1:8765) ===== -->
+      <section class="view" id="view-alphastack">
+        <div class="chat-meta-row">
+          <span class="chip">alpha stack</span>
+          <span class="chip" id="alphaStackStatus">…</span>
+          <span class="spacer"></span>
+          <button class="btn btn-ghost btn-sm" id="btnAlphaStackRefresh">Refresh</button>
+        </div>
+        <div style="flex:1;min-height:0;display:flex;flex-direction:column">
+          <iframe id="alphaStackFrame" title="Alpha Stack webapp" style="flex:1;width:100%;border:0;display:none;background:var(--bg,#111)"></iframe>
+          <div id="alphaStackFallback" class="dim mono" style="font-size:12px;padding:14px;overflow-y:auto"></div>
+        </div>
+      </section>
+
+      <!-- ===== MARM view — embeds MARM's own Console webapp (127.0.0.1:8002) ===== -->
+      <section class="view" id="view-marm">
+        <div class="chat-meta-row">
+          <span class="chip">marm memory</span>
+          <span class="chip" id="marmHealth">…</span>
+          <span class="spacer"></span>
+          <button class="btn btn-ghost btn-sm" id="btnMarmRefresh">Refresh</button>
+        </div>
+        <div style="flex:1;min-height:0;display:flex;flex-direction:column">
+          <iframe id="marmConsoleFrame" title="MARM Console" style="flex:1;width:100%;border:0;display:none;background:var(--bg,#111)"></iframe>
+          <div id="marmConsoleFallback" class="dim mono" style="font-size:12px;padding:14px;overflow-y:auto"></div>
+        </div>
+      </section>
+
+      <!-- ===== Phone view — the Twilio voice line (warden-phone.service) ===== -->
+      <section class="view" id="view-phone">
+        <div class="view-header">
+          <h2 class="view-title">Phone</h2>
+          <div style="display:flex;gap:8px;align-items:center">
+            <span id="phone-status-pill" style="padding:3px 10px;border-radius:999px;background:#222;font-size:12px">…</span>
+            <button class="btn btn-sm" id="btn-phone-start">Start</button>
+            <button class="btn btn-sm" id="btn-phone-stop">Stop</button>
+            <button class="btn btn-sm" id="btn-phone-restart">Restart</button>
+          </div>
+        </div>
+        <div class="view-body-padded" style="display:grid;grid-template-columns:320px 1fr;gap:20px;align-items:start">
+          <div>
+            <h3 class="alarm-cal-heading">Line</h3>
+            <div class="info-banner info-banner-subtle" id="phone-line">Loading…</div>
+            <h3 class="alarm-cal-heading" style="margin-top:14px">Voice</h3>
+            <div class="info-banner info-banner-subtle" id="phone-voice" style="white-space:pre-wrap">—</div>
+            <h3 class="alarm-cal-heading" style="margin-top:14px">Call</h3>
+            <div class="info-banner info-banner-subtle" id="phone-call" style="white-space:pre-wrap">—</div>
+          </div>
+          <div>
+            <h3 class="alarm-cal-heading">Recent calls</h3>
+            <div id="phone-calls" style="display:flex;flex-direction:column;gap:6px;max-height:480px;overflow:auto"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== Bug Loop view — embeds the MentaraIQ local-bug-pipeline webapp ===== -->
+      <section class="view" id="view-bugloop">
+        <div class="chat-meta-row">
+          <span class="chip">bug loop</span>
+          <span class="chip" id="bugloopStatus">…</span>
+          <span class="spacer"></span>
+          <button class="btn btn-ghost btn-sm" id="btnBugloopStart">Start</button>
+          <button class="btn btn-ghost btn-sm" id="btnBugloopStop">Stop</button>
+          <button class="btn btn-ghost btn-sm" id="btnBugloopRefresh">Refresh</button>
+        </div>
+        <div class="chat-meta-row" style="gap:10px;align-items:center;border-bottom:1px solid #16191f;padding-bottom:8px">
+          <span style="font-size:11px;color:#8b95a5;letter-spacing:.4px">Diagnosis</span>
+          <select id="bugloopDiagnosisModel" title="Diagnosis model (local)" style="background:#0b0d10;border:1px solid #222;color:#ddd;padding:5px 8px;border-radius:6px;font-size:12px;min-width:180px"></select>
+          <span style="font-size:11px;color:#8b95a5;letter-spacing:.4px">Coding</span>
+          <select id="bugloopCodingModel" title="Coding model (local)" style="background:#0b0d10;border:1px solid #222;color:#ddd;padding:5px 8px;border-radius:6px;font-size:12px;min-width:180px"></select>
+          <span class="spacer"></span>
+          <span style="font-size:11px;color:#5f6b7a" id="bugloopModelHint"></span>
+        </div>
+        <div style="flex:1;min-height:0;display:flex;flex-direction:column">
+          <iframe id="bugloopFrame" title="MentaraIQ Bug Loop" style="flex:1;width:100%;border:0;display:none;background:var(--bg,#111)"></iframe>
+          <div id="bugloopFallback" class="dim mono" style="font-size:12px;padding:14px;overflow-y:auto"></div>
+        </div>
+      </section>
+
+      <section class="view" id="view-training">
+        <div class="view-header tr-header">
+          <div class="tr-title">
+            <span class="view-title">Training</span>
+            <span class="tr-sub" id="trainingSub">Audit logs → modify SFT data → train one epoch</span>
+          </div>
+          <span class="spacer"></span>
+          <span class="tr-status" id="trainingStatus" data-state="idle">idle</span>
+          <button class="btn btn-danger btn-sm" id="btnTrainingStop" disabled>Stop</button>
+        </div>
+        <div class="tr-tabs" role="tablist">
+          <button class="tr-tab active" data-trtab="loop" role="tab">Training loop</button>
+          <button class="tr-tab" data-trtab="bot" role="tab">Custom chatbot</button>
+        </div>
+        <div class="tr-body" data-trpanel="loop">
+          <!-- pipeline: one card per step, the step's button lives in its card -->
+          <div class="tr-pipe">
+            <div class="tr-step" id="trainingStepAudit" data-step="audit">
+              <div class="tr-step-head"><span class="tr-step-n">1</span><span class="tr-step-name">Audit</span><span class="tr-step-state" data-role="state"></span></div>
+              <div class="tr-step-desc">Scan Warden logs and classify failures into a catalog.</div>
+              <div class="tr-step-actions">
+                <select class="select" id="trainingDays" title="Audit window">
+                  <option value="1">1 day</option>
+                  <option value="3" selected>3 days</option>
+                  <option value="7">7 days</option>
+                </select>
+                <button class="btn btn-primary btn-sm" id="btnTrainingAudit">Audit logs</button>
+              </div>
+            </div>
+            <div class="tr-step" id="trainingStepModify" data-step="modify">
+              <div class="tr-step-head"><span class="tr-step-n">2</span><span class="tr-step-name">Modify</span><span class="tr-step-state" data-role="state"></span></div>
+              <div class="tr-step-desc">Turn the newest catalog into corrected SFT part rows.</div>
+              <div class="tr-step-actions"><button class="btn btn-ghost btn-sm" id="btnTrainingModify">Modify training data</button></div>
+            </div>
+            <div class="tr-step" id="trainingStepTrain" data-step="train">
+              <div class="tr-step-head"><span class="tr-step-n">3</span><span class="tr-step-name">Train</span><span class="tr-step-state" data-role="state"></span></div>
+              <div class="tr-step-desc">Run one LoRA epoch over the updated dataset.</div>
+              <div class="tr-step-actions"><button class="btn btn-ghost btn-sm" id="btnTrainingTrain">Train (1 epoch)</button></div>
+            </div>
+          </div>
+
+          <div class="section-divider">Newest catalog</div>
+          <div class="tr-stats" id="trainingStats"><div class="dim">No catalogs yet — run the audit.</div></div>
+
+          <!-- Hook for Artemis-flagged trainable errors (populated when the
+               backend exposes them; hidden until then). -->
+          <div id="trainingFlaggedErrors" class="tr-flagged hidden"></div>
+
+          <div class="tr-section-head">
+            <div class="section-divider">Failures</div>
+            <span class="spacer"></span>
+            <input class="input tr-search" id="trainingFailSearch" type="search" placeholder="Filter failures…">
+          </div>
+          <div class="tr-classes" id="trainingClassFilter"></div>
+          <div class="tr-fails" id="trainingCatalogs"><div class="dim">No catalogs yet.</div></div>
+
+          <div class="tr-cols">
+            <div class="tr-col">
+              <div class="section-divider">Step log <span class="tr-logstep" id="trainingLogStep"></span></div>
+              <pre class="audit-log tr-log" id="trainingTail"></pre>
+            </div>
+            <div class="tr-col tr-col-narrow">
+              <div class="section-divider">Catalog history</div>
+              <div class="tr-history" id="trainingHistory"><div class="dim">—</div></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Custom chatbot: intake form → granite writes persona pairs → LoRA on a granite base -->
+        <div class="tr-body hidden" data-trpanel="bot">
+          <div class="bot-pick">
+            <select class="select" id="botSelect" title="Saved chatbots"><option value="">+ New chatbot</option></select>
+            <span class="bot-model dim mono" id="botTrained"></span>
+          </div>
+
+          <div class="section-divider bot-step"><span class="tr-step-n">1</span>Intake<span class="bot-ready" id="botReady"></span></div>
+          <div class="bot-progress" id="botProgress"></div>
+          <div class="bot-form">
+            <label class="bot-field"><span>Name</span>
+              <input class="input" id="botName" maxlength="60" placeholder="What the chatbot is called"></label>
+            <label class="bot-field"><span>Base model</span>
+              <select class="select" id="botBase"><option value="">Checking…</option></select>
+              <span class="bot-base-note dim mono" id="botBaseNote"></span></label>
+            <label class="bot-field bot-wide"><span>Works for</span>
+              <input class="input" id="botOwner" placeholder="The business, team, or person it represents"></label>
+            <label class="bot-field bot-wide"><span>What it is</span>
+              <textarea id="botWhatItIs" rows="2" placeholder="One line on what kind of assistant it is"></textarea></label>
+            <label class="bot-field bot-wide"><span>What it does</span>
+              <textarea id="botWhatItDoes" rows="3" placeholder="The jobs it handles and the questions it answers"></textarea></label>
+            <label class="bot-field bot-wide"><span>Who it does it for</span>
+              <textarea id="botWhoFor" rows="2" placeholder="The people who talk to it and what they need"></textarea></label>
+            <label class="bot-field bot-wide"><span>Personality &amp; tone</span>
+              <textarea id="botPersonality" rows="2" placeholder="How it sounds: voice, warmth, formality, humor"></textarea></label>
+            <label class="bot-field bot-wide"><span>Outside its scope</span>
+              <textarea id="botHandoff" rows="2" placeholder="What it does when asked for something it doesn't handle"></textarea></label>
+          </div>
+
+          <div class="section-divider bot-step"><span class="tr-step-n">2</span>Pairs</div>
+          <div class="bot-actions">
+            <select class="select" id="botCount" title="How many pairs granite writes">
+              <option value="50">50 pairs</option>
+              <option value="100" selected>100 pairs</option>
+              <option value="200">200 pairs</option>
+            </select>
+            <button class="btn btn-primary btn-sm" id="btnBotGenerate">Save &amp; generate pairs</button>
+            <button class="btn btn-ghost btn-sm" id="btnBotSave">Save intake</button>
+            <span class="spacer"></span>
+            <button class="btn btn-primary btn-sm" id="btnBotTrain" disabled>Train chatbot →</button>
+          </div>
+          <div class="bot-pairs" id="botPairs"><div class="bot-empty">No pairs yet — fill in the intake and generate.</div></div>
+
+          <div class="section-divider">Step log <span class="tr-logstep" id="botLogStep"></span></div>
+          <pre class="audit-log tr-log" id="botTail"></pre>
+        </div>
+      </section>
+
+      <!-- ===== Process Logs view ===== -->
+      <section class="view" id="view-logs">
+        <div class="chat-meta-row">
+          <span class="chip">process logs</span>
+          <span class="spacer"></span>
+          <button class="btn btn-ghost btn-sm" id="btnRefreshLogs">Refresh</button>
+          <span class="dim mono" style="font-size:10px">tail -n 200 warden.log</span>
+        </div>
+        <pre class="audit-log" id="processLogsContent" style="flex:1;min-height:0;max-height:none;border-radius:6px;margin:14px;">Loading...</pre>
+      </section>
+
+
+      <!-- Chat -->
+
+
+      <!-- Projects -->
+
+<!-- ==== ported view: projects ==== -->
+      <section class="view" id="view-projects">
+        <!-- Project List -->
+        <div id="projectListView" style="display:flex;flex-direction:column;height:100%;overflow:hidden">
+          <div class="view-header">
+            <h2 class="view-title">Projects</h2>
+            <div style="display:flex;gap:8px;align-items:center">
+              <select id="projectGroupFilter" class="input" style="min-width:140px;height:32px;font-size:.8rem;padding:0 8px"></select>
+              <button class="btn btn-ghost btn-sm" id="btnProjectArchive">Archive</button>
+              <button class="btn btn-accent btn-sm" id="btnNewProject">+ New Project</button>
+            </div>
+          </div>
+          <div class="view-body-padded" style="overflow-y:auto">
+            <div class="project-list" id="projectList">
+              <div class="empty-state"><p class="empty-title">No projects yet</p></div>
+            </div>
+            <div class="project-archive-list hidden" id="projectArchiveList"></div>
+          </div>
+        </div>
+
+        <!-- Project Detail -->
+        <div id="projectDetailView" class="hidden" style="display:flex;flex-direction:column;height:100%;min-height:0;overflow-y:auto;padding:0 24px 24px">
+          <div class="project-detail-header">
+            <button class="btn btn-ghost btn-sm" id="btnBackToProjects">&larr; Back</button>
+            <h2 class="project-detail-name" id="projectDetailName"></h2>
+            <span class="project-status-badge" id="projectDetailStatus"></span>
+            <span class="project-code-badge" id="projectDetailCode"></span>
+          </div>
+          <div class="project-progress-wrap">
+            <div class="project-progress-bar">
+              <div class="project-progress-fill" id="projectProgressFill"></div>
+            </div>
+            <span class="project-progress-text" id="projectProgressText">0%</span>
+          </div>
+          <div class="project-detail-actions">
+            <button class="btn btn-ghost btn-sm" id="btnEditProject">Edit</button>
+            <button class="btn btn-ghost btn-sm" style="color:var(--success)" id="btnCompleteProject">Complete</button>
+            <button class="btn btn-ghost btn-sm" style="color:var(--warning)" id="btnArchiveProject">Archive</button>
+            <button class="btn btn-danger btn-sm" id="btnDeleteProject">Delete</button>
+          </div>
+          <div class="project-tabs">
+            <button class="project-tab active" data-ptab="overview">Overview</button>
+            <button class="project-tab" data-ptab="work-tasks">Tasks</button>
+            <button class="project-tab" data-ptab="deliverables">Deliverables</button>
+            <button class="project-tab" data-ptab="priorities">Priorities</button>
+            <button class="project-tab" data-ptab="financials">Financials</button>
+            <button class="project-tab" data-ptab="blockers">Blockers</button>
+            <button class="project-tab" data-ptab="timesheet">Timesheet</button>
+          </div>
+
+          <!-- Overview Tab -->
+          <div class="project-tab-content active" id="ptab-overview">
+            <div class="project-overview-grid" id="projectOverview"></div>
+          </div>
+
+          <!-- Work Tasks Tab -->
+          <div class="project-tab-content" id="ptab-work-tasks">
+            <div class="project-section-header">
+              <h3>Tasks</h3>
+              <button class="btn btn-accent btn-sm" id="btnAddWorkTask">+ Add Task</button>
+            </div>
+            <div id="projectWorkTasksList"></div>
+          </div>
+
+          <!-- Deliverables Tab -->
+          <div class="project-tab-content" id="ptab-deliverables">
+            <div class="project-section-header">
+              <h3>Deliverables</h3>
+              <button class="btn btn-accent btn-sm" id="btnAddDeliverable">+ Add</button>
+            </div>
+            <div id="deliverablesList"></div>
+          </div>
+
+          <!-- Priorities Tab -->
+          <div class="project-tab-content" id="ptab-priorities">
+            <div class="project-section-header">
+              <h3>Priorities</h3>
+              <button class="btn btn-accent btn-sm" id="btnAddPriority">+ Add</button>
+            </div>
+            <div id="prioritiesList"></div>
+          </div>
+
+          <!-- Financials Tab -->
+          <div class="project-tab-content" id="ptab-financials">
+            <div id="financialsContent"></div>
+          </div>
+
+          <!-- Blockers Tab -->
+          <div class="project-tab-content" id="ptab-blockers">
+            <div class="project-section-header">
+              <h3>Blockers</h3>
+              <button class="btn btn-accent btn-sm" id="btnAddBlocker">+ Add</button>
+            </div>
+            <div id="blockersList"></div>
+          </div>
+
+          <!-- Timesheet Tab -->
+          <div class="project-tab-content" id="ptab-timesheet">
+            <div class="project-section-header">
+              <h3>Timesheet</h3>
+              <button class="btn btn-accent btn-sm" id="btnAddTimeEntry">+ Log Time</button>
+            </div>
+            <div id="timesheetSummary"></div>
+            <div id="timesheetEntries"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Calendar -->
+
+
+    <!-- Alarms -->
+
+<!-- ==== ported view: alarms ==== -->
+    <section class="view" id="view-alarms">
+      <div class="view-header">
+        <h2 class="view-title">Alarms</h2>
+        <button class="btn btn-accent btn-sm" id="btn-new-alarm">+ New Alarm</button>
+      </div>
+      <div class="view-body-padded">
+        <div class="info-banner info-banner-subtle">
+          <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg>
+          <span>Set reminders and deadlines. Alarms play a sound and show a notification when they fire.</span>
+        </div>
+        <div class="alarm-cal-section">
+          <h3 class="alarm-cal-heading">Upcoming from your calendar</h3>
+          <div id="alarm-calendar-list" class="alarm-cal-list"></div>
+        </div>
+        <div class="alarm-cal-section">
+          <h3 class="alarm-cal-heading">Scheduled reminders</h3>
+          <div id="alarm-reminders-list" class="alarm-cal-list"></div>
+        </div>
+        <h3 class="alarm-cal-heading" style="margin-top:22px">Manual alarms</h3>
+        <div id="alarm-list"></div>
+      </div>
+    </section>
+
+
+      <!-- Quick Actions -->
+      <!-- API Keys -->
+
+<!-- ==== ported view: apikeys ==== -->
+      <section class="view" id="view-apikeys">
+        <div class="view-header">
+          <h2 class="view-title">Keys</h2>
+        </div>
+        <div class="view-body-padded">
+          <div class="usage-keys-section">
+            <h3 style="margin:0 0 12px;font-size:1rem">API Keys</h3>
+            <div class="apikey-form" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:16px">
+              <div>
+                <label style="font-size:12px;color:var(--text-tertiary);display:block;margin-bottom:4px">Provider</label>
+                <select id="apiKeyType" class="input" style="width:100%">
+                  <optgroup label="Communication">
+                    <option value="twilio">Twilio</option>
+                    <option value="slack">Slack</option>
+                    <option value="sendgrid">SendGrid</option>
+                    <option value="mailgun">Mailgun</option>
+                    <option value="vonage">Vonage</option>
+                  </optgroup>
+                  <optgroup label="Meetings &amp; Calendar">
+                    <option value="zoom">Zoom</option>
+                    <option value="calendly">Calendly</option>
+                    <option value="google-calendar">Google Calendar</option>
+                    <option value="microsoft-graph">Microsoft 365 / Teams</option>
+                  </optgroup>
+                  <optgroup label="Project Management">
+                    <option value="jira">Jira</option>
+                    <option value="linear">Linear</option>
+                    <option value="asana">Asana</option>
+                    <option value="monday">Monday.com</option>
+                    <option value="clickup">ClickUp</option>
+                  </optgroup>
+                  <optgroup label="CRM &amp; Marketing">
+                    <option value="hubspot">HubSpot</option>
+                    <option value="salesforce">Salesforce</option>
+                    <option value="mailchimp">Mailchimp</option>
+                    <option value="activecampaign">ActiveCampaign</option>
+                  </optgroup>
+                  <optgroup label="Finance &amp; Commerce">
+                    <option value="quickbooks">QuickBooks</option>
+                    <option value="stripe">Stripe</option>
+                    <option value="square">Square</option>
+                    <option value="xero">Xero</option>
+                    <option value="freshbooks">FreshBooks</option>
+                    <option value="wave">Wave</option>
+                    <option value="shopify">Shopify</option>
+                  </optgroup>
+                  <optgroup label="Productivity">
+                    <option value="notion">Notion</option>
+                    <option value="airtable">Airtable</option>
+                    <option value="google-drive">Google Drive</option>
+                    <option value="google-sheets">Google Sheets</option>
+                    <option value="dropbox">Dropbox</option>
+                    <option value="zapier">Zapier</option>
+                  </optgroup>
+                  <optgroup label="Developer">
+                    <option value="github">GitHub</option>
+                    <option value="gitlab">GitLab</option>
+                    <option value="vercel">Vercel</option>
+                    <option value="cloudflare">Cloudflare</option>
+                  </optgroup>
+                  <optgroup label="Social Media">
+                    <option value="ayrshare">Ayrshare (Multi-Platform)</option>
+                    <option value="zernio">Zernio (Multi-Platform)</option>
+                    <option value="buffer">Buffer</option>
+                    <option value="twitter">X / Twitter</option>
+                    <option value="facebook">Facebook / Meta</option>
+                    <option value="instagram">Instagram Graph</option>
+                  </optgroup>
+                  <optgroup label="AI &amp; Media">
+                    <option value="augureai">Augure AI (Canadian LLM)</option>
+                    <option value="together">Together AI</option>
+                    <option value="replicate">Replicate</option>
+                    <option value="stability">Stability AI</option>
+                    <option value="openai-image">OpenAI / DALL-E</option>
+                    <option value="fal">fal.ai</option>
+                  </optgroup>
+                  <optgroup label="Website Logins">
+                    <option value="website-login">Website Login (URL + Username + Password)</option>
+                  </optgroup>
+                  <optgroup label="Other">
+                    <option value="custom">Custom / Other</option>
+                  </optgroup>
+                </select>
+              </div>
+              <div>
+                <label style="font-size:12px;color:var(--text-tertiary);display:block;margin-bottom:4px">Label</label>
+                <input type="text" id="apiKeyLabel" class="input" placeholder="e.g. My Kimi Key" style="width:100%">
+              </div>
+              <div style="grid-column:1/-1" id="apiKeyRow">
+                <label style="font-size:12px;color:var(--text-tertiary);display:block;margin-bottom:4px">API Key</label>
+                <input type="password" id="apiKeyInput" class="input" placeholder="Paste your API key..." style="width:100%">
+                <p id="apiKeyHint" style="font-size:11px;color:var(--text3,#94a3b8);margin-top:4px;display:none"></p>
+              </div>
+              <div id="websiteLoginFields" style="display:none;grid-column:1/-1">
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px">
+                  <div>
+                    <label style="font-size:12px;color:var(--text-tertiary);display:block;margin-bottom:4px">Website URL</label>
+                    <input type="text" id="websiteLoginUrl" class="input" placeholder="https://example.com/login" style="width:100%">
+                  </div>
+                  <div>
+                    <label style="font-size:12px;color:var(--text-tertiary);display:block;margin-bottom:4px">Username / Email</label>
+                    <input type="text" id="websiteLoginUser" class="input" placeholder="user@example.com" style="width:100%">
+                  </div>
+                </div>
+                <div>
+                  <label style="font-size:12px;color:var(--text-tertiary);display:block;margin-bottom:4px">Password</label>
+                  <input type="password" id="websiteLoginPass" class="input" placeholder="Password" style="width:100%">
+                </div>
+                <p style="font-size:11px;color:var(--text3,#94a3b8);margin-top:4px">Credentials are encrypted and stored securely. Warden can use these to log into websites on your behalf.</p>
+              </div>
+              <div id="apiKeyBaseUrlRow">
+                <label style="font-size:12px;color:var(--text-tertiary);display:block;margin-bottom:4px">Base URL</label>
+                <input type="text" id="apiKeyBaseUrl" class="input" placeholder="https://api.example.com/v1" style="width:100%">
+              </div>
+              <div id="apiKeyDefaultModelRow" style="display:none">
+                <input type="hidden" id="apiKeyDefaultModel" value="">
+              </div>
+              <div id="apiKeyAuthFormatRow" style="display:none">
+                <input type="hidden" id="apiKeyAuthFormat" value="Bearer {key}">
+              </div>
+              <div style="grid-column:1/-1;display:flex;justify-content:flex-end">
+                <button class="btn btn-accent btn-sm" id="gwBtnAddApiKey">Add Key</button>
+              </div>
+            </div>
+            <div id="apiKeysList"></div>
+          </div>
+        </div>
+      </section>
+
+
+<!-- ==== ported view: actions ==== -->
+      <section class="view" id="view-actions">
+        <div class="view-header">
+          <h2 class="view-title">Quick Actions</h2>
+        </div>
+        <div class="view-body-padded">
+          <div class="info-banner info-banner-subtle">
+            <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+            <span>One-touch prompts. Click to customize and send to your assistant.</span>
+          </div>
+          <div class="actions-search">
+            <input type="text" id="actionsSearch" placeholder="Search actions..." class="actions-search-input">
+          </div>
+          <div id="actionsGrid"></div>
+        </div>
+      </section>
+
+      <!-- Connected Accounts -->
+
+<!-- ==== ported view: heartbeat ==== -->
+      <section class="view" id="view-heartbeat">
+        <div class="view-header">
+          <h2 class="view-title">Heartbeat</h2>
+          <div style="display:flex;gap:8px;align-items:center">
+            <select class="model-select" id="heartbeatModelSelect" title="Model">
+              <option value="">Auto</option>
+            </select>
+            <label class="view-toggle-label">
+              <label class="toggle-switch"><input type="checkbox" id="heartbeatToggle"><span class="toggle-slider"></span></label> Enable
+            </label>
+            <button class="btn btn-accent btn-sm" id="btnSaveHeartbeat">Save</button>
+          </div>
+        </div>
+        <div class="view-body-padded">
+          <div class="info-banner">
+            <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+            <div>
+              <strong>Runs every hour</strong> — the AI reads these instructions and executes them automatically.
+              <span id="heartbeatStatus" style="margin-left:4px"></span>
+            </div>
+          </div>
+          <div class="editor-card">
+            <div class="editor-card-header">
+              <span class="editor-card-label">Instructions</span>
+              <span class="editor-card-hint">Markdown supported</span>
+            </div>
+            <textarea id="heartbeatEditor" class="editor-textarea" placeholder="# Heartbeat Instructions
+
+Write what you want the AI to do periodically. For example:
+
+- Check my email and summarize anything new
+- Review TODO.md and remind me of overdue items
+- Update JOURNAL.md with a status entry"></textarea>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==== ported view: blog ==== -->
+      <section class="view" id="view-blog">
+        <div class="view-header">
+          <h2 class="view-title">Blog Autoposter</h2>
+          <div style="display:flex;gap:8px;align-items:center">
+            <label class="view-toggle-label"><label class="toggle-switch"><input type="checkbox" id="blogEnabled"><span class="toggle-slider"></span></label> Enable</label>
+            <button class="btn btn-accent btn-sm" onclick="UserDash.runBlogNow()">Run now</button>
+            <button class="btn btn-sm" onclick="UserDash.saveBlogConfig()">Save</button>
+          </div>
+        </div>
+        <div class="view-body-padded">
+          <div class="info-banner">
+            <div>
+              <strong>Nightly research &rarr; draft &rarr; post.</strong> Researches current AI/business news, writes one post in the aionsystems.ca template, then either queues it for review or publishes to the live site.
+              <div id="blogStatus" style="margin-top:4px;font-size:12px;opacity:.8"></div>
+            </div>
+          </div>
+          <div class="editor-card" style="margin-bottom:16px">
+            <div class="editor-card-header"><span class="editor-card-label">Settings</span><span class="editor-card-hint">Saved to the Blog tab</span></div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:12px">
+              <label style="font-size:12px;opacity:.8">Schedule (cron)
+                <input id="blogCron" class="input" style="width:100%" placeholder="0 2 * * *">
+              </label>
+              <label style="font-size:12px;opacity:.8">Posts per run (1-3)
+                <input id="blogCount" type="number" min="1" max="3" class="input" style="width:100%" value="1">
+              </label>
+              <label style="font-size:12px;opacity:.8;grid-column:1/-1">Topic direction (optional)
+                <input id="blogTopics" class="input" style="width:100%" placeholder="e.g. AI cost hike, local AI, Canadian SMB adoption">
+              </label>
+              <label class="view-toggle-label" style="grid-column:1/-1"><label class="toggle-switch"><input type="checkbox" id="blogAutoPublish"><span class="toggle-slider"></span></label> Auto-publish to live site (off = review queue)</label>
+            </div>
+          </div>
+          <h3 style="font-size:1rem;margin:8px 0">Review queue</h3>
+          <div id="blogQueue"></div>
+          <h3 style="font-size:1rem;margin:20px 0 8px">Recent runs</h3>
+          <div id="blogHistory"></div>
+        </div>
+      </section>
+
+      <!-- Vault view removed 2026-09-22 — local agent, no PII vault. -->
+
+      <!-- Talk -->
+
+<!-- ==== ported view: talk ==== -->
+      <section class="view" id="view-talk">
+        <div class="talk-container">
+          <div class="talk-header">
+            <h2 class="talk-title">Talk</h2>
+            <div class="talk-controls">
+              <select id="talkModelSelect" class="talk-model-select" title="Model">
+              </select>
+              <select id="talkSessionSelect" class="talk-session-select" title="Chat session">
+                <option value="">Select session…</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="talk-stage">
+            <div class="talk-orb-wrap" id="talkOrbWrap">
+              <button class="talk-orb" id="talkOrb" aria-label="Push to talk">
+                <svg class="talk-orb-icon" id="talkOrbIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z"/>
+                  <path d="M19 10v2a7 7 0 01-14 0v-2"/>
+                  <line x1="12" y1="19" x2="12" y2="23"/>
+                  <line x1="8" y1="23" x2="16" y2="23"/>
+                </svg>
+              </button>
+            </div>
+            <div class="talk-state-label" id="talkStateLabel">Tap to speak</div>
+          </div>
+
+          <div class="talk-transcript" id="talkTranscript">
+            <div class="talk-transcript-empty" id="talkTranscriptEmpty">
+              <svg width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24" opacity="0.3"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>
+              <span>Conversation will appear here</span>
+            </div>
+          </div>
+
+          <div class="talk-footer">
+            <button class="talk-footer-btn" id="talkClearBtn" title="Clear conversation">
+              <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></svg>
+              Clear
+            </button>
+            <button class="talk-footer-btn talk-footer-btn--conversation" id="talkConvBtn" title="Toggle continuous conversation mode">
+              <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>
+              Conversation
+            </button>
+            <label class="talk-tts-toggle" title="Read responses aloud">
+              <label class="toggle-switch"><input type="checkbox" id="talkTtsToggle" checked><span class="toggle-slider"></span></label>
+              <span class="talk-tts-label">
+                <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 010 14.14"/><path d="M15.54 8.46a5 5 0 010 7.07"/></svg>
+                Read aloud
+              </span>
+            </label>
+          </div>
+        </div>
+      </section>
+
+      <section class="view" id="view-android">
+        <div class="pair-card" data-pair-card style="margin:16px 16px 0">
+          <div class="pair-qr-wrap">
+            <img class="pair-qr" alt="pair QR">
+            <div class="pair-qr-empty">no pairing key set</div>
+          </div>
+          <div class="pair-info">
+            <div class="pair-title">Pair your phone</div>
+            <div class="pair-host"></div>
+            <div class="pair-setup">
+              <div class="pair-hint">Paste a Tailscale <b>auth key</b> (<code>tskey-auth-…</code>) to use directly, or an <b>API token</b> (<code>tskey-api-…</code>) and Warden mints a fresh one.</div>
+              <a class="pair-apikey-link" href="https://login.tailscale.com/admin/settings/keys" target="_blank" rel="noopener">Open Tailscale → Settings → Keys ↗</a>
+              <div class="pair-apikey-row">
+                <input class="pair-apikey" type="password" placeholder="tskey-auth-… or tskey-api-…" autocomplete="off" spellcheck="false">
+                <button class="btn btn-sm pair-apikey-save">Save key</button>
+              </div>
+            </div>
+            <div class="pair-hint">Open the Warden app on your phone, tap <b>Pair</b>, and scan this code to join this tailnet.</div>
+            <div class="pair-key-text"></div>
+            <div class="pair-status"></div>
+            <div class="pair-actions"><button class="btn btn-sm pair-revoke">Revoke key</button></div>
+          </div>
+        </div>
+        <div class="view-header">
+          <h2 class="view-title">Android</h2>
+          <div style="display:flex;gap:8px;align-items:center">
+            <span id="mobile-status-pill" style="padding:3px 10px;border-radius:999px;background:#222;font-size:12px">off</span>
+            <button class="btn btn-sm" id="btn-mobile-connect">Connect phone</button>
+            <button class="btn btn-accent btn-sm" id="btn-mobile-start">Start loop</button>
+            <button class="btn btn-sm" id="btn-mobile-stop">Stop loop</button>
+          </div>
+        </div>
+        <div class="view-body-padded" style="display:grid;grid-template-columns:340px 1fr 340px;gap:20px;align-items:start">
+          <div>
+            <div class="info-banner info-banner-subtle" id="mobile-device">Checking device…</div>
+            <div style="margin-top:8px;display:flex;gap:6px;align-items:center">
+              <input id="mobile-address" placeholder="ip:port (blank = find automatically)" autocomplete="off" spellcheck="false"
+                style="flex:1;min-width:0;background:#0b0d10;border:1px solid #222;color:#ddd;padding:6px;border-radius:6px;font-size:12px">
+            </div>
+            <div style="margin-top:12px;border:1px solid #222;border-radius:12px;overflow:hidden;background:#000">
+              <img id="mobile-frame" alt="phone screen" style="display:block;width:100%;height:auto" src="/api/mobile/frame">
+            </div>
+            <div style="margin-top:8px;font-size:12px;color:#888" id="mobile-meta"></div>
+            <h3 class="alarm-cal-heading" style="margin-top:16px">Objective</h3>
+            <div id="mobile-objective" style="font-size:12px;color:#bbb;white-space:pre-wrap;max-height:240px;overflow:auto"></div>
+          </div>
+          <div style="display:flex;flex-direction:column;min-width:0">
+            <h3 class="alarm-cal-heading">Android Chat</h3>
+            <div id="android-chat" style="display:flex;flex-direction:column;gap:8px;height:480px;overflow:auto;border:1px solid #1c2026;border-radius:10px;padding:10px;background:#0d1015"></div>
+            <div style="margin-top:8px;display:flex;gap:6px">
+              <input id="android-chat-input" placeholder="Ask Warden to do something on the phone…" autocomplete="off" spellcheck="false"
+                style="flex:1;min-width:0;background:#0b0d10;border:1px solid #222;color:#ddd;padding:8px;border-radius:6px;font-size:13px">
+              <button class="btn btn-accent btn-sm" id="android-chat-send">Send</button>
+            </div>
+          </div>
+          <div>
+            <h3 class="alarm-cal-heading">Talent</h3>
+            <div style="display:flex;gap:8px;margin-bottom:8px;align-items:center">
+              <select id="talent-select" style="flex:1;background:#0b0d10;border:1px solid #222;color:#ddd;padding:6px;border-radius:6px;font-size:12px"></select>
+              <button class="btn btn-sm" id="btn-talent-new">+ New</button>
+            </div>
+            <div style="display:flex;gap:8px;margin-bottom:8px;align-items:center">
+              <select id="talent-skill-picker" style="flex:1;background:#0b0d10;border:1px solid #222;color:#777;padding:6px;border-radius:6px;font-size:12px"></select>
+            </div>
+            <div id="mobile-loop-editor" style="display:none;flex-direction:column;gap:6px;border:1px solid #1c2026;border-radius:8px;padding:8px;font-size:12px"></div>
+            <h3 class="alarm-cal-heading" style="margin-top:16px">Activity</h3>
+            <div id="mobile-journal" style="display:flex;flex-direction:column;gap:6px;height:340px;overflow:auto;border:1px solid #1c2026;border-radius:10px;padding:10px"></div>
+            <div style="margin-top:14px;display:flex;flex-direction:column;gap:6px;border:1px solid #181c22;border-radius:10px;padding:9px 10px;background:#0d1015">
+              <div style="display:flex;align-items:center;gap:10px;font-size:11px;color:#8b95a5;line-height:1"><span style="width:38px;letter-spacing:.5px">CPU</span><canvas id="sys-cpu" width="260" height="18" style="flex:1;height:18px;background:#0b0d10;border-radius:3px"></canvas><span id="sys-cpu-v" style="width:36px;text-align:right;color:#cbd5e1">0%</span></div>
+              <div style="display:flex;align-items:center;gap:10px;font-size:11px;color:#8b95a5;line-height:1"><span style="width:38px;letter-spacing:.5px">GPU 0</span><canvas id="sys-gpu0" width="260" height="18" style="flex:1;height:18px;background:#0b0d10;border-radius:3px"></canvas><span id="sys-gpu0-v" style="width:36px;text-align:right;color:#cbd5e1">0%</span></div>
+              <div style="display:flex;align-items:center;gap:10px;font-size:11px;color:#8b95a5;line-height:1"><span style="width:38px;letter-spacing:.5px">GPU 1</span><canvas id="sys-gpu1" width="260" height="18" style="flex:1;height:18px;background:#0b0d10;border-radius:3px"></canvas><span id="sys-gpu1-v" style="width:36px;text-align:right;color:#cbd5e1">0%</span></div>
+              <div style="font-size:10px;color:#5f6b7a;margin-top:1px" id="sys-mem"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Logs (chat history browser) -->
+
+    </div>
+
+    <!-- Drawer (settings / activity / etc — currently used for Settings) -->
+    <div class="drawer-backdrop" id="drawerBackdrop"></div>
+    <aside class="drawer" id="drawer" aria-label="Settings drawer">
+      <div class="drawer-header">
+        <span class="drawer-title" id="drawerTitle">Settings</span>
+        <button class="tbtn drawer-close" id="btnDrawerClose" title="Close">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="drawer-body" id="drawerBody"></div>
+    </aside>
+  </div>
+</div>
+
+<!-- ===== Help Modal ===== -->
+<div class="modal-overlay" id="helpModal">
+  <div class="modal help">
+    <div class="modal-header">
+      <span class="modal-title">How to use Warden</span>
+      <button class="modal-close" id="btnHelpClose" title="Close">&times;</button>
+    </div>
+    <div class="modal-body help-modal-body">
+
+      <div class="help-hero">
+        <div class="help-hero-icon" aria-hidden="true">
+          <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2v3"/><path d="M12 19v3"/><path d="M4.2 4.2l2.1 2.1"/><path d="M17.7 17.7l2.1 2.1"/><path d="M2 12h3"/><path d="M19 12h3"/><path d="M4.2 19.8l2.1-2.1"/><path d="M17.7 6.3l2.1-2.1"/>
+            <circle cx="12" cy="12" r="4"/>
+          </svg>
+        </div>
+        <div class="help-hero-copy">
+          <h2>This is not a chatbot.</h2>
+          <p>Warden is an autonomous agent system. It responds best to <strong>actionable requests</strong> — things you want <em>done</em>, not things you want to talk about.</p>
+        </div>
+        <a class="help-hero-cta" href="/help/not-a-chatbot.html" target="_blank">Read the full guide <span aria-hidden="true">→</span></a>
+      </div>
+
+      <div class="help-section-label"><span>01</span> The agents</div>
+      <div class="agent-grid">
+        <a class="agent-tile" href="/help/agents.html" target="_blank">
+          <div class="agent-tile-icon" style="--accent: var(--info);">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+          </div>
+          <div class="agent-tile-body">
+            <h3>Atlas <small>browser + research</small></h3>
+            <p>Opens URLs, takes screenshots, fetches HTML, clicks buttons, reads pages.</p>
+          </div>
+        </a>
+        <a class="agent-tile" href="/help/agents.html" target="_blank">
+          <div class="agent-tile-icon" style="--accent: var(--ok);">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 5L2 7"/></svg>
+          </div>
+          <div class="agent-tile-body">
+            <h3>Iris <small>email + scheduling</small></h3>
+            <p>Inbox, unread counts, search, draft, send, plus reminders and calendar scheduling.</p>
+          </div>
+        </a>
+        <a class="agent-tile" href="/help/agents.html" target="_blank">
+          <div class="agent-tile-icon" style="--accent: var(--accent);">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3v4a1 1 0 0 0 1 1h4"/><path d="M17 21H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2z"/><path d="M9 9h1"/><path d="M9 13h6"/><path d="M9 17h6"/></svg>
+          </div>
+          <div class="agent-tile-body">
+            <h3>Artemis <small>read-only auditor</small></h3>
+            <p>Reads files, greps, reviews code or conversation. Also seats The Council.</p>
+          </div>
+        </a>
+        <a class="agent-tile agent-tile-council" href="/help/council.html" target="_blank">
+          <div class="agent-tile-icon" style="--accent: var(--danger);">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 2 7l10 5 10-5-10-5z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg>
+          </div>
+          <div class="agent-tile-body">
+            <h3>The Council <small>3 seats deliberate</small></h3>
+            <div class="council-chips">
+              <span class="chip chip-skeptic">Skeptic</span>
+              <span class="chip chip-pragmatist">Pragmatist</span>
+              <span class="chip chip-synthesist">Synthesist</span>
+            </div>
+          </div>
+        </a>
+      </div>
+
+      <div class="help-section-label"><span>02</span> How to call The Council</div>
+      <div class="help-callout help-callout-info">
+        <div class="help-callout-icon" aria-hidden="true">⌘</div>
+        <div class="help-callout-body">
+          <p>Use the words <code>Convene The Council on this:</code> followed by a self-contained question. The seats can't see chat history, so include everything they need.</p>
+          <pre>Convene The Council on this: should I learn Rust or Go first given I already know Python and want to build backend services?</pre>
+          <p class="muted">Takes 1–3 min, 3–10× tokens. Runs in the background — Warden replies with an interim note, then pushes the verdict as a follow-up.</p>
+        </div>
+      </div>
+
+      <div class="help-section-label"><span>03</span> Asking Atlas</div>
+      <div class="help-callout help-callout-info">
+        <div class="help-callout-icon" aria-hidden="true">@</div>
+        <div class="help-callout-body">
+          <p>Say <code>Delegate to Atlas:</code> and describe the task. Multiple Atlas calls in the same turn run in <strong>parallel</strong>.</p>
+          <pre>Delegate to Atlas: open example.com and take a screenshot.
+In parallel, delegate to Atlas: (1) screenshot example.com, AND
+(2) fetch the title of example.org.</pre>
+        </div>
+      </div>
+
+      <div class="help-section-label"><span>04</span> Skills system</div>
+      <div class="help-callout help-callout-info">
+        <div class="help-callout-icon" aria-hidden="true">⚡</div>
+        <div class="help-callout-body">
+          <p>Save a workflow with <code>create_skill</code>. Later, just say the example prompt and Warden activates it. Manage with <code>list_skills</code> / <code>activate_skill</code> / <code>deactivate_skill</code>.</p>
+        </div>
+      </div>
+
+      <div class="help-section-label"><span>05</span> What works best</div>
+      <div class="help-tips">
+        <div class="tip"><span class="tip-num">→</span><div><strong>Be specific.</strong> Include the file path, URL, or input data.</div></div>
+        <div class="tip"><span class="tip-num">⇄</span><div><strong>Parallelize.</strong> "X AND Y in parallel" — independent tasks run concurrently.</div></div>
+        <div class="tip"><span class="tip-num">!</span><div><strong>Read BLOCKED messages.</strong> If a tool fails, Warden says <code>BLOCKED</code> — don't retry blindly.</div></div>
+        <div class="tip"><span class="tip-num">●</span><div><strong>Watch the verbose bar.</strong> Below the composer — shows what Warden is doing right now.</div></div>
+      </div>
+
+      <div class="help-section-label"><span>06</span> Settings worth knowing</div>
+      <div class="settings-grid">
+        <div class="settings-tile"><h4>Atlas</h4><p>The model that replies to you — Atlas IS the seat. Pick a strong one; it runs every turn.</p></div>
+        <div class="settings-tile"><h4>Per-agent models</h4><p>Artemis, Iris, Vulkan, Mercury — each has its own model + ctx. No sharing, no fallback.</p></div>
+        <div class="settings-tile"><h4>Council Seats</h4><p>Skeptic / Pragmatist / Synthesist. Different models = different perspectives.</p></div>
+        <div class="settings-tile"><h4>num_ctx overrides</h4><p>Per-agent. Blank = model default (native window).</p></div>
+        <div class="settings-tile"><h4>Thinking</h4><p>On / Max / Off. Global default, no per-chat override.</p></div>
+        <div class="settings-tile"><h4>Ollama URL</h4><p>Local daemon endpoint. Models populate all dropdowns.</p></div>
+        <div class="settings-tile"><h4>Servers</h4><p>Audio / Transcription, Satellite, Whisper API fallback, and multiple named Ollama servers.</p></div>
+      </div>
+
+      <div class="help-section-label"><span>07</span> Audit</div>
+      <div class="help-callout help-callout-info">
+        <div class="help-callout-icon" aria-hidden="true">✓</div>
+        <div class="help-callout-body">
+          <p>The <strong>Run audit</strong> button (left rail, bottom) kicks off 122 scenarios through the chat API. 15–45 min, Warden is busy the whole time. Log at <code>/tmp/audit-100-run.log</code> — paste it into Warden to fix, or use Claude Code if Warden is broken.</p>
+          <button class="btn btn-secondary btn-sm" onclick="openAuditModal();return false;">Open Audit dialog</button>
+        </div>
+      </div>
+
+      <div class="help-section-label"><span>08</span> Safety</div>
+      <div class="help-callout help-callout-danger">
+        <div class="help-callout-icon" aria-hidden="true">⚠</div>
+        <div class="help-callout-body">
+          <ul class="tight">
+            <li>Don't run Warden as admin.</li>
+            <li>Don't give it write access to important things — email, prod repos, keys.</li>
+            <li>Make backups before letting it touch anything you care about.</li>
+            <li>Don't run this on your only or work computer.</li>
+          </ul>
+          <a href="/help/safety.html" target="_blank">Read the full safety guide →</a>
+        </div>
+      </div>
+
+      <div class="help-deepdive">
+        <div class="help-section-label"><span>↗</span> Deep dives</div>
+        <div class="deepdive-grid">
+          <a href="/help/not-a-chatbot.html" target="_blank"><span>Not a chatbot</span><small>what Warden is and isn't</small></a>
+          <a href="/help/agents.html" target="_blank"><span>Agents</span><small>Atlas, Dexter, Iris, Artemis</small></a>
+          <a href="/help/council.html" target="_blank"><span>The Council</span><small>three-seat deliberation</small></a>
+          <a href="/help/atlas.html" target="_blank"><span>Asking Atlas</span><small>delegation patterns</small></a>
+          <a href="/help/skills.html" target="_blank"><span>Skills</span><small>create, activate, manage</small></a>
+          <a href="/help/safety.html" target="_blank"><span>Safety</span><small>guardrails and warnings</small></a>
+          <a href="/help/settings.html" target="_blank"><span>Settings</span><small>every option explained</small></a>
+        </div>
+      </div>
+
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-primary btn-sm" id="btnHelpDone">Got it</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== Audit Modal ===== -->
+<div class="modal-overlay" id="auditModal">
+  <div class="modal">
+    <div class="modal-header">
+      <span class="modal-title">Run Audit</span>
+      <button class="modal-close" id="btnAuditClose" title="Close">&times;</button>
+    </div>
+    <div class="modal-body">
+      <p>Runs <strong>100+ scenarios</strong> against Warden through the chat API — conversation, file ops, bash, skills, The Council, parallel Atlas, sub-agents, monitor, blocked paths, voice output, injection guards.</p>
+      <div class="warn"><strong>This takes 15–45 minutes.</strong> Warden will be busy the whole time; you won't be able to chat normally until the audit finishes.</div>
+      <p>When done, the log is at <code>/tmp/audit-100-run.log</code>. To fix failures:</p>
+      <ol>
+        <li>In Warden chat paste: <code>cat /tmp/audit-100-run.log</code> — then ask Warden to go through it, fix issues, and report back.</li>
+        <li>If Warden itself is broken, run a console agent runner (Claude Code) in the warden directory and paste the audit log there.</li>
+      </ol>
+      <h3>Live log</h3>
+      <pre class="audit-log" id="auditLogTail">(no audit running)</pre>
+      <div class="row" style="gap:10px">
+        <button class="btn btn-primary btn-sm" id="btnAuditStart">Start audit</button>
+        <button class="btn btn-ghost btn-sm" id="btnAuditRefresh">Refresh tail</button>
+        <span class="spacer"></span>
+        <span class="mono" id="auditStatus" style="font-size:11px;color:var(--text-faint)"></span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ===== Switch User Modal ===== -->
+<div class="modal-overlay" id="switchUserModal">
+  <div class="modal" style="max-width:420px">
+    <div class="modal-header">
+      <span class="modal-title">Switch User</span>
+      <button class="modal-close" id="btnSwitchUserClose" title="Close">&times;</button>
+    </div>
+    <div class="modal-body">
+      <p class="dim mono" style="font-size:11px">Single-user Warden. The "user" only affects <code>sender_name</code> on your outgoing messages and the avatar label. Backend state (chats, tasks, files) is shared.</p>
+      <div class="user-switch-list" id="userSwitchList"></div>
+      <h3>Add a new sender</h3>
+      <div class="row">
+        <input class="input" id="newSenderName" placeholder="Display name (e.g. the user)" style="flex:1;min-width:0">
+        <button class="btn btn-primary btn-sm" id="btnAddSender">Add</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ===== Generic Modal ===== -->
+<div class="modal-overlay" id="genericModal">
+  <div class="modal" style="max-width:480px">
+    <div class="modal-header">
+      <span class="modal-title" id="genericModalTitle">Dialog</span>
+      <button class="modal-close" id="btnGenericModalClose" title="Close">&times;</button>
+    </div>
+    <div class="modal-body" id="genericModalBody"></div>
+  </div>
+</div>
+
+<!-- ===== First-run Wizard Modal ===== -->
+<div class="modal-overlay" id="wizardModal">
+  <div class="modal" style="max-width:520px">
+    <div class="modal-header">
+      <span class="modal-title">Welcome to Warden</span>
+      <button class="modal-close" id="btnWizardClose" title="Close">&times;</button>
+    </div>
+    <div class="modal-body" id="wizardBody">
+      <div class="wizard-progress" id="wizardProgress">
+        <div class="step current"></div><div class="step"></div><div class="step"></div><div class="step"></div>
+      </div>
+      <div class="wizard-step" id="wizardStep"></div>
+    </div>
+    <div class="modal-footer">
+      <label class="wizard-dont-show" id="wizardDontShow">
+        <input type="checkbox" id="wizardDontShowInput"> Don't show again
+      </label>
+      <span class="spacer"></span>
+      <button class="btn btn-ghost btn-sm" id="btnWizardBack" style="display:none">Back</button>
+      <button class="btn btn-primary btn-sm" id="btnWizardNext">Next</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast-container" id="toastContainer" aria-live="polite"></div>
+
+
+<!-- ==== ported modal: previewModal ==== -->
+<div class="modal-overlay hidden" id="previewModal">
+  <div class="modal-backdrop"></div>
+  <div class="modal" role="dialog" aria-modal="true">
+    <div class="modal-header">
+      <span class="modal-title" id="previewTitle"></span>
+      <div style="display:flex;gap:8px;align-items:center">
+        <button class="btn btn-accent btn-sm" id="btnPreviewScrub">Scrub</button>
+        <button class="btn btn-ghost btn-sm" id="btnPreviewDownload">Download</button>
+        <button class="btn btn-danger btn-sm" id="btnPreviewDelete">Delete</button>
+        <button class="modal-close" aria-label="Close dialog" id="btnClosePreview">&times;</button>
+      </div>
+    </div>
+    <div class="modal-body" id="previewBody"></div>
+  </div>
+</div>
+
+<!-- ==== ported modal: quickTaskModal ==== -->
+<div class="modal-overlay hidden" id="quickTaskModal">
+  <div class="modal-backdrop" onclick="UserDash.closeModal('quickTaskModal')"></div>
+  <div class="modal" role="dialog" aria-modal="true" style="max-width:440px">
+    <div class="modal-header">
+      <span class="modal-title" id="quickTaskModalTitle">Quick Task</span>
+      <button class="modal-close" aria-label="Close dialog" onclick="UserDash.closeModal('quickTaskModal')">&times;</button>
+    </div>
+    <div class="modal-body">
+      <div class="wt-field">
+        <label class="wt-field-label">Task</label>
+        <input type="text" class="wt-field-input" id="qtTitle" placeholder="What needs doing...">
+      </div>
+      <div class="wt-field">
+        <label class="wt-field-label">Assign To</label>
+        <select class="wt-field-input" id="qtAssignee"></select>
+      </div>
+      <div class="wt-field">
+        <label class="wt-field-label">Priority</label>
+        <select class="wt-field-input" id="qtPriority">
+          <option value="medium">Medium</option>
+          <option value="high">High</option>
+          <option value="urgent">Urgent</option>
+          <option value="low">Low</option>
+        </select>
+      </div>
+      <div class="wt-field">
+        <label class="wt-field-label">Due Date</label>
+        <input type="date" class="wt-field-input" id="qtDueDate">
+      </div>
+      <div class="wt-field">
+        <label class="wt-field-label">Notes</label>
+        <textarea class="wt-field-input wt-textarea" id="qtNotes" placeholder="Optional details..." rows="3"></textarea>
+      </div>
+    </div>
+    <div class="modal-footer wt-modal-footer">
+      <button class="btn btn-ghost" onclick="UserDash.closeModal('quickTaskModal')">Cancel</button>
+      <button class="btn btn-accent" id="btnSaveQuickTask">Assign Task</button>
+    </div>
+  </div>
+</div>
+
+<!-- ==== ported modal: projectItemModal ==== -->
+<!-- Project create/edit modal (restored from index-old-root; the userdash refactor
+     removed this modal, leaving the New/Edit Project buttons pointing at nothing) -->
+<div class="modal-overlay hidden" id="projectModal">
+  <div class="modal-backdrop"></div>
+  <div class="modal" role="dialog" aria-modal="true" style="max-width:520px">
+    <div class="modal-header">
+      <span class="modal-title" id="projectModalTitle">New Project</span>
+      <button class="modal-close" aria-label="Close dialog" onclick="UserDash.closeModal('projectModal')">&times;</button>
+    </div>
+    <div class="modal-body">
+      <input type="hidden" id="projectEditId">
+      <div class="wt-field" id="projectGroupField">
+        <label class="wt-field-label">Group</label>
+        <select class="input" id="projectGroupJid" style="width:100%"></select>
+      </div>
+      <div class="wt-field">
+        <label class="wt-field-label">Name</label>
+        <input type="text" class="input" id="projectName" placeholder="Project name..." style="width:100%">
+      </div>
+      <div class="wt-field">
+        <label class="wt-field-label">Description</label>
+        <textarea class="input" id="projectDescription" placeholder="Project description..." style="width:100%;min-height:70px"></textarea>
+      </div>
+      <div class="wt-field-row" style="display:flex;gap:12px;flex-wrap:wrap">
+        <div class="wt-field" style="flex:1;min-width:120px">
+          <label class="wt-field-label">Project Code</label>
+          <input type="text" class="input" id="projectCode" placeholder="e.g. PRJ-001" style="width:100%">
+        </div>
+        <div class="wt-field" style="flex:1;min-width:120px">
+          <label class="wt-field-label">Status</label>
+          <select class="input" id="projectStatus" style="width:100%">
+            <option value="On Track">On Track</option>
+            <option value="At Risk">At Risk</option>
+            <option value="Blocked">Blocked</option>
+          </select>
+        </div>
+        <div class="wt-field" style="flex:1;min-width:120px">
+          <label class="wt-field-label">Due Date</label>
+          <input type="date" class="input" id="projectDueDate" style="width:100%">
+        </div>
+      </div>
+    </div>
+    <div class="modal-footer wt-modal-footer">
+      <button class="btn btn-ghost" onclick="UserDash.closeModal('projectModal')">Cancel</button>
+      <button class="btn btn-accent" id="btnSaveProject">Save Project</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay hidden" id="projectItemModal">
+  <div class="modal-backdrop"></div>
+  <div class="modal" role="dialog" aria-modal="true" style="max-width:420px">
+    <div class="modal-header">
+      <span class="modal-title" id="projectItemModalTitle">Add Item</span>
+      <button class="modal-close" aria-label="Close dialog" onclick="UserDash.closeModal('projectItemModal')">&times;</button>
+    </div>
+    <div class="modal-body" id="projectItemModalBody"></div>
+    <div class="modal-footer wt-modal-footer">
+      <button class="btn btn-ghost" onclick="UserDash.closeModal('projectItemModal')">Cancel</button>
+      <button class="btn btn-accent" id="btnSaveProjectItem">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- ==== ported modal: promptBuilderModal ==== -->
+<div class="modal-overlay hidden" id="promptBuilderModal">
+  <div class="modal-backdrop"></div>
+  <div class="modal prompt-builder-modal" role="dialog" aria-modal="true">
+    <div class="modal-header">
+      <h3 id="promptBuilderTitle">Action</h3>
+      <button class="modal-close" aria-label="Close dialog" onclick="UserDash.closePromptBuilder()">&times;</button>
+    </div>
+    <div class="modal-body">
+      <div class="prompt-fields" id="promptFields"></div>
+      <div class="prompt-files-section">
+        <div class="prompt-files-header">
+          <span>Attach Files</span>
+        </div>
+        <input type="text" class="prompt-file-search" id="promptFileSearch" placeholder="Search your files..." oninput="UserDash.filterPromptFiles()">
+        <div class="prompt-file-list" id="promptFileList"></div>
+      </div>
+      <div class="prompt-preview-section">
+        <label class="prompt-preview-label">Preview</label>
+        <div class="prompt-preview" id="promptPreview"></div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="UserDash.closePromptBuilder()">Cancel</button>
+      <button class="btn btn-primary" onclick="UserDash.sendPrompt()">Send to Chat</button>
+    </div>
+  </div>
+</div>
+
+<!-- ==== ported modal: setupWizardModal ==== -->
+<div class="modal-overlay hidden" id="setupWizardModal">
+  <div class="modal-backdrop"></div>
+  <div class="modal prompt-builder-modal" role="dialog" aria-modal="true" style="max-width:520px">
+    <div class="modal-header">
+      <h3 id="setupWizardTitle">Welcome</h3>
+      <button class="modal-close" aria-label="Close dialog" onclick="UserDash.closeSetupWizard()">&times;</button>
+    </div>
+    <div class="modal-body" id="setupWizardBody"></div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" id="setupWizardBack" onclick="UserDash.setupWizardBack()" style="display:none">Back</button>
+      <button class="btn btn-primary" id="setupWizardNext" onclick="UserDash.setupWizardNext()">Next</button>
+    </div>
+  </div>
+</div>
+
+<!-- ==== ported modal: alarmModal ==== -->
+    <div class="modal-overlay hidden" id="alarmModal">
+      <div class="modal-backdrop"></div>
+      <div class="modal" role="dialog" aria-modal="true" style="max-height:none;height:auto;max-width:420px">
+        <div class="modal-header">
+          <h3 id="alarm-modal-title">New Alarm</h3>
+          <button class="modal-close" aria-label="Close dialog" id="alarm-modal-close">&times;</button>
+        </div>
+        <div class="modal-body" style="flex:none;font-family:var(--font);font-size:0.9rem;white-space:normal;line-height:1.4">
+          <input type="hidden" id="alarm-edit-id">
+          <div class="form-group">
+            <label>Label</label>
+            <input type="text" id="alarm-label" class="form-input" placeholder="Alarm label" value="Alarm">
+          </div>
+          <div class="form-group">
+            <label>Time</label>
+            <input type="time" id="alarm-time" class="form-input" required>
+          </div>
+          <div class="form-group">
+            <label>Sound</label>
+            <select id="alarm-sound" class="form-input">
+              <option value="default">Default</option>
+              <option value="gentle">Gentle</option>
+              <option value="urgent">Urgent</option>
+              <option value="none">None</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Repeat</label>
+            <select id="alarm-repeat" class="form-input">
+              <option value="once">Once</option>
+              <option value="daily">Daily</option>
+              <option value="weekdays">Weekdays</option>
+              <option value="weekends">Weekends</option>
+              <option value="custom">Custom</option>
+            </select>
+          </div>
+          <div class="form-group" id="alarm-date-row">
+            <label>Date</label>
+            <input type="date" id="alarm-date" class="form-input">
+          </div>
+          <div id="repeat-days-row" style="display:none">
+            <label>Days</label>
+            <div class="alarm-day-picker">
+              <label class="alarm-day-chip"><input type="checkbox" value="mon">Mon</label>
+              <label class="alarm-day-chip"><input type="checkbox" value="tue">Tue</label>
+              <label class="alarm-day-chip"><input type="checkbox" value="wed">Wed</label>
+              <label class="alarm-day-chip"><input type="checkbox" value="thu">Thu</label>
+              <label class="alarm-day-chip"><input type="checkbox" value="fri">Fri</label>
+              <label class="alarm-day-chip"><input type="checkbox" value="sat">Sat</label>
+              <label class="alarm-day-chip"><input type="checkbox" value="sun">Sun</label>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn" id="alarm-modal-cancel">Cancel</button>
+          <button class="btn btn-primary" id="alarm-modal-save">Save</button>
+        </div>
+      </div>
+    </div>
+
+<!-- Mobile "More" navigation sheet (≤720px) — rows are built from the rail
+     buttons at init by app.js, so it always matches the rail's contents. -->
+<div id="navSheet" aria-hidden="true">
+  <div class="navsheet-backdrop"></div>
+  <div class="navsheet" role="dialog" aria-modal="true" aria-label="All views">
+    <div class="navsheet-handle"></div>
+    <div class="navsheet-body"></div>
+  </div>
+</div>
+
+<script src="/js/pim.js"></script>
+<script src="/js/app.js?v=20261213a"></script>
+<script src="/js/warden-work-tab.js?v=1"></script>
+<script src="/js/userdash-utils.js"></script>
+<script src="/js/userdash-extras.js?v=20261129a"></script>
+<script src="/js/mobile.js"></script>
+<script src="/js/pair.js?v=20261130e"></script>
+</body>
+</html>

@@ -1,0 +1,3792 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Warden — The Team Collaboration Suite With an AI Crew Built In</title>
+<meta property="og:title" content="Warden — The Team Collaboration Suite With an AI Crew Built In">
+<meta property="og:description" content="One workspace, six apps — Chat, Projects, Files, Automations, Calendar, and Vault — with one AI crew threaded through all of them. Your team works in the channels it already uses: WhatsApp, Telegram, Slack, email, and web.">
+<meta property="og:image" content="https://warden.dev/og-image.png">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Warden — The Team Collaboration Suite With an AI Crew Built In">
+<meta name="twitter:description" content="One workspace, six apps — Chat, Projects, Files, Automations, Calendar, and Vault — with one AI crew threaded through all of them. Your team works in the channels it already uses: WhatsApp, Telegram, Slack, email, and web.">
+<meta name="twitter:image" content="https://warden.dev/og-image.png">
+<meta name="description" content="The team collaboration suite with an AI crew built in. Chat, Projects, Files, Automations, Calendar, and Vault — one workspace where your people and a crew of specialist AI agents work together in WhatsApp, Telegram, Slack, email, and web. Self-hosted or fully managed.">
+<link rel="icon" type="image/png" href="/warden-logo.png">
+<link rel="canonical" href="https://warden.dev/">
+<link rel="stylesheet" href="/v2/fonts/fonts.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "Warden",
+  "applicationCategory": "BusinessApplication",
+  "operatingSystem": "Linux, macOS",
+  "description": "Team collaboration software where teams and a crew of specialist AI agents work together in shared channels — WhatsApp, Telegram, Slack, email, and web — with shared files, projects, automations, calendar, personal data scrubbing, and isolated container sessions.",
+  "url": "https://warden.dev",
+  "offers": [
+    {
+      "@type": "Offer",
+      "name": "Self-Hosted",
+      "price": "0",
+      "priceCurrency": "USD",
+      "description": "Self-hosted, no per-user fees. You only pay for AI API usage."
+    },
+    {
+      "@type": "Offer",
+      "name": "Fully Managed",
+      "description": "Dedicated server with setup, updates, and backups handled for you."
+    }
+  ],
+  "publisher": {
+    "@type": "Organization",
+    "name": "Warden Labs",
+    "url": "https://warden.dev"
+  }
+}
+</script>
+<style>
+/* ══ Reset & Variables ══ */
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+:root {
+  --bg: #e8edf5;
+  --bg-alt: #dce3ef;
+  --surface: #f5f7fb;
+  --white: #FFFFFF;
+  --cream: #edf1f8;
+  --stone-50: #edf1f8;
+  --stone-100: #dce3ef;
+  --stone-200: #c7d0e0;
+  --stone-400: #8994a8;
+  --stone-500: #64748b;
+  --stone-600: #475569;
+  --stone-900: #0f172a;
+  --accent: #2563eb;
+  --accent-dark: #1d4ed8;
+  --accent-hover: #1e40af;
+  --accent-light: rgba(37,99,235,0.08);
+  --teal-50: rgba(37,99,235,0.06);
+  --teal-100: rgba(37,99,235,0.12);
+  --teal-500: #2563eb;
+  --teal-600: #2563eb;
+  --teal-700: #1e40af;
+  --teal-800: #1d4ed8;
+  --coral: #2563eb;
+  --red-50: #FEF2F2;
+  --red-500: #EF4444;
+  --green-500: #2563eb;
+  --green-600: #1e40af;
+  --shadow-sm: 0 1px 3px rgba(15,23,42,0.06);
+  --shadow-md: 0 4px 20px rgba(15,23,42,0.08);
+  --shadow-lg: 0 16px 48px rgba(15,23,42,0.1), 0 2px 8px rgba(15,23,42,0.04);
+  --radius: 12px;
+  --radius-lg: 16px;
+}
+
+html { scroll-behavior: smooth; }
+
+/* ══ Typography ══ */
+body {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  background: var(--bg);
+  color: var(--stone-600);
+  line-height: 1.8;
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+body::before {
+  content: '';
+  position: fixed;
+  top: 0; left: 0; right: 0; bottom: 0;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.03'/%3E%3C/svg%3E");
+  pointer-events: none;
+  z-index: 0;
+}
+
+h1, h2, h3, h4 {
+  font-family: 'GFS Didot', 'Playfair Display', Georgia, serif;
+  color: var(--stone-900);
+  line-height: 1.2;
+}
+
+h2 {
+  font-family: 'GFS Didot', 'Cormorant Garamond', Georgia, serif;
+  font-weight: 700;
+}
+
+code, .mono {
+  font-family: 'JetBrains Mono', monospace;
+}
+
+/* ══ Layout ══ */
+.container {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0 24px;
+}
+
+section, footer { position: relative; z-index: 1; }
+
+.section-label {
+  display: inline-block;
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.15em;
+  color: var(--teal-600);
+  margin-bottom: 12px;
+}
+
+/* ══ Navigation ══ */
+nav {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 100;
+  background: rgba(232,237,245,0.9);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border-bottom: 1px solid rgba(0,0,0,0.06);
+}
+
+nav .container {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 72px;
+}
+
+.logo {
+  text-decoration: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.logo-icon {
+  height: 42px;
+  width: 42px;
+  object-fit: contain;
+}
+.logo-text {
+  font-family: 'GFS Didot', Georgia, serif;
+  font-size: 1.6rem;
+  color: var(--stone-900);
+}
+
+.nav-links {
+  display: flex;
+  gap: 28px;
+  align-items: center;
+}
+
+.nav-links a {
+  color: var(--stone-900);
+  text-decoration: none;
+  font-size: 0.875rem;
+  font-weight: 500;
+  transition: color 0.2s;
+}
+
+.nav-links a:hover { color: var(--stone-700); }
+.nav-links a.btn-solid { color: #fff; }
+.nav-links a.btn-solid:hover { color: #fff; }
+
+.btn-ghost {
+  color: var(--teal-600);
+  border: 1px solid var(--teal-600);
+  padding: 7px 18px;
+  border-radius: 10px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: none;
+  transition: all 0.2s;
+  background: transparent;
+}
+
+.btn-ghost:hover {
+  background: var(--teal-50);
+  color: var(--teal-700);
+}
+
+.btn-solid {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--teal-600);
+  color: #fff;
+  padding: 8px 20px;
+  border-radius: 10px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: none;
+  transition: all 0.2s;
+  box-shadow: 0 2px 8px rgba(37,99,235,0.25), 0 1px 2px rgba(0,0,0,0.06);
+  border: none;
+  cursor: pointer;
+}
+
+.btn-solid:hover {
+  background: var(--teal-700);
+  box-shadow: 0 4px 16px rgba(37,99,235,0.35), 0 1px 3px rgba(0,0,0,0.08), inset 0 1px 0 rgba(255,255,255,0.15);
+  transform: translateY(-1px);
+}
+
+.btn-solid svg { width: 16px; height: 16px; }
+
+.hamburger {
+  display: none;
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 8px;
+  color: var(--stone-600);
+  font-size: 1.5rem;
+  z-index: 1001;
+}
+
+/* ══ Mobile Menu ══ */
+.mobile-menu {
+  display: none;
+  position: fixed;
+  top: 72px;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(232,237,245,0.97);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  z-index: 999;
+  padding: 32px 24px;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+}
+
+.mobile-menu.open { display: flex; }
+
+.mobile-menu a {
+  display: block;
+  padding: 14px 16px;
+  color: var(--stone-700);
+  text-decoration: none;
+  font-size: 1.05rem;
+  font-weight: 500;
+  border-radius: 10px;
+  transition: background 0.15s;
+}
+
+.mobile-menu a:hover { background: rgba(0,0,0,0.04); }
+
+.mobile-menu .btn-ghost {
+  color: var(--teal-600);
+  border: 1px solid var(--teal-600);
+  text-align: center;
+  margin-top: 12px;
+}
+
+.mobile-menu .btn-solid {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: var(--teal-600);
+  color: #fff;
+  text-align: center;
+  margin-top: 8px;
+  padding: 12px 20px;
+  border-radius: 10px;
+  font-weight: 600;
+  box-shadow: 0 2px 8px rgba(37,99,235,0.25);
+}
+
+.mobile-menu .btn-solid:hover { background: var(--teal-700); }
+
+/* ══ Hero ══ */
+.hero {
+  padding: 160px 0 120px;
+  position: relative;
+}
+
+.hero-grid {
+  display: grid;
+  grid-template-columns: 55% 45%;
+  gap: 48px;
+  align-items: center;
+}
+
+.hero-text h1 {
+  font-size: clamp(2.5rem, 5vw, 3.75rem);
+  font-weight: 800;
+  letter-spacing: -0.035em;
+  line-height: 1.1;
+  margin-bottom: 20px;
+}
+
+.hero-text h1 span { color: var(--teal-600); }
+
+.hero-text p {
+  font-size: 1.1rem;
+  color: var(--stone-600);
+  max-width: 480px;
+  margin-bottom: 32px;
+  line-height: 1.75;
+}
+
+.hero-ctas {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  margin-bottom: 24px;
+  flex-wrap: wrap;
+}
+
+.hero-ctas .btn-solid {
+  padding: 12px 28px;
+  font-size: 1rem;
+}
+
+.hero-ctas .btn-ghost {
+  padding: 11px 24px;
+  font-size: 0.95rem;
+  color: var(--teal-700);
+  border-color: var(--teal-700);
+}
+
+.hero-trust {
+  font-size: 0.85rem;
+  color: var(--stone-600);
+  line-height: 1.6;
+}
+
+/* Chat mockup */
+.chat-mock {
+  background: var(--white);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  border: 1px solid var(--stone-100);
+  overflow: hidden;
+  max-width: 420px;
+  margin-left: auto;
+}
+
+.chat-mock-header {
+  background: var(--cream);
+  padding: 12px 16px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-bottom: 1px solid var(--stone-100);
+}
+
+.chat-mock-avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--teal-600);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.chat-mock-name {
+  font-weight: 600;
+  font-size: 0.875rem;
+  color: var(--stone-900);
+}
+
+.chat-mock-status {
+  font-size: 0.75rem;
+  color: var(--green-600);
+}
+
+.chat-mock-body {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 260px;
+}
+
+.bubble {
+  padding: 10px 14px;
+  border-radius: 14px;
+  font-size: 0.85rem;
+  line-height: 1.55;
+  max-width: 85%;
+  animation: bubbleFade 0.4s ease both;
+}
+
+.bubble-user {
+  background: var(--teal-600);
+  color: #fff;
+  align-self: flex-end;
+  border-bottom-right-radius: 4px;
+}
+
+.bubble-ai {
+  background: var(--stone-50);
+  color: var(--stone-900);
+  align-self: flex-start;
+  border-bottom-left-radius: 4px;
+}
+
+.bubble:nth-child(1) { animation-delay: 0.3s; }
+.bubble:nth-child(2) { animation-delay: 0.7s; }
+.bubble:nth-child(3) { animation-delay: 1.2s; }
+.bubble:nth-child(4) { animation-delay: 1.7s; }
+
+@keyframes bubbleFade {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* ══ Problem Section ══ */
+.problem {
+  padding: 120px 0;
+  background: var(--bg-alt);
+}
+
+.problem-header {
+  text-align: center;
+  margin-bottom: 56px;
+}
+
+.problem-header h2 {
+  font-size: clamp(1.75rem, 3.5vw, 2.5rem);
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  margin-bottom: 16px;
+}
+
+.problem-header p {
+  max-width: 620px;
+  margin: 0 auto;
+  font-size: 1.05rem;
+  line-height: 1.75;
+}
+
+.compare-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px;
+  max-width: 900px;
+  margin: 0 auto;
+}
+
+.compare-card {
+  background: var(--white);
+  border-radius: var(--radius-lg);
+  padding: 32px 28px;
+  border: 1px solid var(--stone-100);
+  box-shadow: var(--shadow-sm);
+  transition: transform 0.3s ease, box-shadow 0.3s ease;
+}
+
+.compare-card:hover {
+  transform: translateY(-4px);
+  box-shadow: var(--shadow-lg);
+}
+
+.compare-card.them {
+  border-top: 3px solid var(--red-500);
+}
+
+.compare-card.us {
+  border-top: 3px solid var(--teal-600);
+}
+
+.compare-card h3 {
+  font-size: 1.1rem;
+  font-weight: 700;
+  margin-bottom: 20px;
+}
+
+.compare-card ul {
+  list-style: none;
+  padding: 0;
+}
+
+.compare-card li {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  font-size: 0.925rem;
+  margin-bottom: 14px;
+  line-height: 1.5;
+}
+
+.compare-card.them li::before {
+  content: "\2715";
+  color: var(--red-500);
+  font-weight: 700;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.compare-card.us li::before {
+  content: "\2713";
+  color: var(--green-500);
+  font-weight: 700;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+/* ══ Product Showcase ══ */
+.showcase {
+  padding: 120px 0;
+}
+
+.showcase-header {
+  text-align: center;
+  margin-bottom: 64px;
+}
+
+.showcase-header h2 {
+  font-size: clamp(1.75rem, 3.5vw, 2.5rem);
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  margin-bottom: 16px;
+}
+
+.showcase-header p {
+  max-width: 560px;
+  margin: 0 auto;
+  font-size: 1.05rem;
+}
+
+.showcase-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 64px;
+}
+
+.showcase-item {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 48px;
+  align-items: center;
+  transition: transform 0.3s ease;
+}
+
+.showcase-item.reverse { direction: rtl; }
+.showcase-item.reverse > * { direction: ltr; }
+
+.showcase-text h3 {
+  font-size: 1.35rem;
+  font-weight: 700;
+  margin-bottom: 12px;
+  letter-spacing: -0.015em;
+}
+
+.showcase-text p {
+  font-size: 0.95rem;
+  line-height: 1.7;
+}
+
+/* Browser frame mockup */
+.browser-frame {
+  background: var(--white);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 0 0 1px rgba(37,99,235,0.1), var(--shadow-lg);
+  border: 1px solid rgba(0,0,0,0.08);
+  overflow: hidden;
+}
+
+.browser-bar {
+  background: var(--stone-50);
+  padding: 10px 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid var(--stone-100);
+}
+
+.browser-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+.browser-dot.red { background: #EF4444; }
+.browser-dot.yellow { background: #F59E0B; }
+.browser-dot.green { background: #4ADE80; }
+
+.browser-url {
+  flex: 1;
+  background: var(--white);
+  border-radius: 6px;
+  padding: 4px 12px;
+  font-size: 0.7rem;
+  color: var(--stone-400);
+  border: 1px solid var(--stone-100);
+  margin-left: 8px;
+}
+
+.browser-content {
+  padding: 20px;
+  min-height: 220px;
+}
+
+/* Mini chat inside browser frame */
+.mini-chat {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mini-bubble {
+  padding: 8px 12px;
+  border-radius: 10px;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  max-width: 80%;
+}
+
+.mini-bubble.user {
+  background: var(--teal-600);
+  color: #fff;
+  align-self: flex-end;
+  border-bottom-right-radius: 2px;
+}
+
+.mini-bubble.ai {
+  background: var(--stone-50);
+  color: var(--stone-900);
+  border: 1px solid var(--stone-100);
+  align-self: flex-start;
+  border-bottom-left-radius: 2px;
+}
+
+/* Mini kanban board */
+.mini-kanban {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 12px;
+}
+
+.kanban-col h4 {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--stone-400);
+  margin-bottom: 8px;
+  font-weight: 600;
+}
+
+.kanban-card {
+  background: var(--cream);
+  border: 1px solid var(--stone-100);
+  border-radius: 8px;
+  padding: 8px 10px;
+  margin-bottom: 6px;
+  font-size: 0.72rem;
+  color: var(--stone-900);
+  line-height: 1.4;
+}
+
+.kanban-card .assignee {
+  font-size: 0.65rem;
+  color: var(--stone-400);
+  margin-top: 4px;
+}
+
+.kanban-card .priority {
+  display: inline-block;
+  font-size: 0.6rem;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 4px;
+  margin-top: 4px;
+}
+
+.priority.high { background: #FEF2F2; color: var(--red-500); }
+.priority.medium { background: rgba(37,99,235,0.04); color: var(--coral); }
+.priority.low { background: var(--teal-50); color: var(--teal-700); }
+
+/* Mini file viewer */
+.mini-file-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mini-file-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  background: var(--cream);
+  border-radius: 8px;
+  border: 1px solid var(--stone-100);
+  font-size: 0.78rem;
+}
+
+.mini-file-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.85rem;
+  flex-shrink: 0;
+}
+
+.mini-file-icon.pdf { background: #FEF2F2; }
+.mini-file-icon.doc { background: #EFF6FF; }
+
+.mini-file-name { flex: 1; font-weight: 500; color: var(--stone-900); }
+
+.scrub-badge {
+  font-size: 0.65rem;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: var(--coral);
+  color: #fff;
+}
+
+.scrub-badge.clean {
+  background: var(--green-500);
+}
+
+/* Mini model selector */
+.mini-model-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mini-model-mode-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--teal-50);
+  border: 1px solid var(--teal-200);
+  border-radius: 8px;
+  margin-bottom: 4px;
+}
+
+.mini-model-mode-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--teal-600);
+  flex-shrink: 0;
+}
+
+.mini-model-mode-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--teal-700);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.mini-model-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  background: var(--cream);
+  border: 1px solid var(--stone-100);
+  border-radius: 8px;
+  font-size: 0.78rem;
+  cursor: pointer;
+  transition: border-color 0.15s;
+}
+
+.mini-model-row.active {
+  border-color: var(--teal-400);
+  background: var(--teal-50);
+}
+
+.mini-model-icon {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.8rem;
+  flex-shrink: 0;
+}
+
+.mini-model-icon.cloud { background: #EFF6FF; }
+.mini-model-icon.local { background: #F0FDF4; }
+.mini-model-icon.hybrid { background: rgba(37,99,235,0.04); }
+
+.mini-model-name { font-weight: 600; color: var(--stone-900); flex: 1; }
+.mini-model-tag {
+  font-size: 0.62rem;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: var(--stone-100);
+  color: var(--stone-500);
+}
+.mini-model-tag.local { background: #DCFCE7; color: #166534; }
+.mini-model-tag.cloud { background: #DBEAFE; color: #1D4ED8; }
+.mini-model-tag.hybrid { background: #bfdbfe; color: #1e40af; }
+.mini-model-tag.active-tag { background: var(--teal-600); color: #fff; }
+
+/* ══ Security Section ══ */
+.security {
+  padding: 120px 0;
+  background: var(--teal-50);
+}
+
+.security-header {
+  text-align: center;
+  margin-bottom: 80px;
+}
+
+.security-header h2 {
+  font-size: clamp(1.75rem, 3.5vw, 2.75rem);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  margin-bottom: 16px;
+}
+
+.security-header p {
+  max-width: 640px;
+  margin: 0 auto;
+  font-size: 1.05rem;
+  line-height: 1.75;
+}
+
+.security-stories {
+  display: flex;
+  flex-direction: column;
+  gap: 80px;
+}
+
+.security-story {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 56px;
+  align-items: center;
+}
+
+.security-story.reverse { direction: rtl; }
+.security-story.reverse > * { direction: ltr; }
+
+.security-text h3 {
+  font-size: 1.5rem;
+  font-weight: 700;
+  margin-bottom: 16px;
+  letter-spacing: -0.015em;
+}
+
+.security-text p {
+  font-size: 0.95rem;
+  line-height: 1.75;
+  margin-bottom: 12px;
+}
+
+.security-text .tech-detail {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.78rem;
+  color: var(--stone-400);
+  margin-top: 16px;
+  line-height: 1.6;
+}
+
+/* Security diagrams */
+.sec-diagram {
+  background: var(--white);
+  border-radius: var(--radius-lg);
+  padding: 32px;
+  box-shadow: var(--shadow-md);
+  border: 1px solid rgba(37,99,235,0.1);
+}
+
+.server-compare {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px;
+}
+
+.server-box {
+  text-align: center;
+  padding: 20px 16px;
+  border-radius: var(--radius);
+  border: 2px dashed var(--stone-200);
+}
+
+.server-box.bad {
+  border-color: rgba(239,68,68,0.3);
+  background: var(--red-50);
+}
+
+.server-box.good {
+  border-color: rgba(37,99,235,0.3);
+  background: var(--teal-50);
+}
+
+.server-box .label-sm {
+  font-size: 0.7rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  margin-bottom: 12px;
+  display: block;
+}
+
+.server-box.bad .label-sm { color: var(--red-500); }
+.server-box.good .label-sm { color: var(--teal-600); }
+
+.server-box .icon-lg {
+  font-size: 2rem;
+  display: block;
+  margin-bottom: 8px;
+}
+
+.server-box .companies {
+  display: flex;
+  gap: 4px;
+  justify-content: center;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+.company-tag {
+  font-size: 0.6rem;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(0,0,0,0.06);
+  color: var(--stone-500);
+}
+
+/* PII flow diagram */
+.pii-flow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.pii-stage {
+  text-align: center;
+  padding: 16px 14px;
+  border-radius: var(--radius);
+  background: var(--cream);
+  border: 1px solid var(--stone-100);
+  min-width: 90px;
+}
+
+.pii-stage .stage-icon { font-size: 1.5rem; display: block; margin-bottom: 6px; }
+.pii-stage .stage-name { font-size: 0.7rem; font-weight: 600; color: var(--stone-900); }
+.pii-stage .stage-desc { font-size: 0.6rem; color: var(--stone-400); margin-top: 2px; }
+
+.pii-arrow {
+  color: var(--teal-500);
+  font-size: 1.2rem;
+  flex-shrink: 0;
+}
+
+.pii-stage.vault {
+  background: var(--teal-50);
+  border-color: rgba(37,99,235,0.2);
+}
+
+/* Sandbox diagram */
+.sandbox-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.sandbox-box {
+  border: 2px solid var(--stone-200);
+  border-radius: var(--radius);
+  padding: 14px;
+  text-align: center;
+  position: relative;
+  background: var(--cream);
+}
+
+.sandbox-box .sb-icon { font-size: 1.2rem; display: block; margin-bottom: 4px; }
+.sandbox-box .sb-label { font-size: 0.7rem; font-weight: 600; color: var(--stone-900); }
+.sandbox-box .sb-desc { font-size: 0.6rem; color: var(--stone-400); margin-top: 2px; }
+
+.sandbox-wall {
+  grid-column: 1 / -1;
+  text-align: center;
+  font-size: 0.65rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--teal-600);
+  padding: 6px;
+  background: rgba(37,99,235,0.06);
+  border-radius: 6px;
+  border: 1px dashed rgba(37,99,235,0.3);
+}
+
+/* ══ How It Works ══ */
+.how-it-works {
+  padding: 120px 0;
+}
+
+.hiw-header {
+  text-align: center;
+  margin-bottom: 64px;
+}
+
+.hiw-header h2 {
+  font-size: clamp(1.75rem, 3.5vw, 2.5rem);
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  margin-bottom: 16px;
+}
+
+.hiw-header p {
+  max-width: 520px;
+  margin: 0 auto;
+  font-size: 1.05rem;
+}
+
+.steps-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 40px;
+  position: relative;
+}
+
+.steps-row::before {
+  content: '';
+  position: absolute;
+  top: 28px;
+  left: calc(16.66% + 28px);
+  right: calc(16.66% + 28px);
+  height: 2px;
+  border-top: 2px dashed var(--stone-200);
+}
+
+.step {
+  text-align: center;
+  position: relative;
+}
+
+.step-num {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 auto 20px;
+  font-family: 'DM Sans', sans-serif;
+  font-size: 1.25rem;
+  font-weight: 800;
+  background: var(--teal-600);
+  color: #fff;
+  position: relative;
+  z-index: 1;
+}
+
+.step h3 {
+  font-size: 1.1rem;
+  font-weight: 700;
+  margin-bottom: 12px;
+}
+
+.step p {
+  font-size: 0.9rem;
+  line-height: 1.65;
+  max-width: 280px;
+  margin: 0 auto;
+}
+
+/* Terminal mockup */
+.terminal {
+  background: var(--stone-900);
+  border-radius: 10px;
+  padding: 16px;
+  margin-top: 16px;
+  text-align: left;
+  max-width: 320px;
+  margin-left: auto;
+  margin-right: auto;
+  box-shadow: var(--shadow-md);
+}
+
+.terminal code {
+  font-size: 0.72rem;
+  color: #A8A29E;
+  line-height: 1.8;
+  display: block;
+}
+
+.terminal .prompt { color: var(--teal-500); }
+.terminal .success { color: var(--green-500); }
+
+/* App icons */
+.app-icons {
+  display: flex;
+  gap: 16px;
+  justify-content: center;
+  margin-top: 16px;
+}
+
+.app-icon {
+  width: 52px;
+  height: 52px;
+  border-radius: var(--radius);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.5rem;
+  border: 1px solid var(--stone-100);
+  background: var(--white);
+  box-shadow: var(--shadow-sm);
+}
+
+/* ══ Deployment Options ══ */
+.deployment {
+  padding: 60px 0;
+  background: var(--bg-alt);
+}
+
+.deploy-header {
+  text-align: center;
+  margin-bottom: 32px;
+}
+
+.deploy-header h2 {
+  font-size: clamp(1.75rem, 3.5vw, 2.5rem);
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  margin-bottom: 16px;
+}
+
+.deploy-header p {
+  max-width: 600px;
+  margin: 0 auto;
+  font-size: 1.05rem;
+}
+
+/* Solutions */
+.solutions { padding: 80px 0; }
+.solutions-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 20px;
+  max-width: 1000px;
+  margin: 0 auto;
+}
+.solution-card {
+  background: var(--white);
+  border-radius: var(--radius-lg);
+  padding: 28px 24px;
+  border: 1px solid var(--stone-100);
+  box-shadow: var(--shadow-sm);
+  transition: transform 0.3s ease, box-shadow 0.3s ease;
+}
+.solution-card:hover {
+  transform: translateY(-4px);
+  box-shadow: var(--shadow-md);
+}
+.solution-icon {
+  font-size: 2rem;
+  display: block;
+  margin-bottom: 12px;
+}
+.solution-card h3 {
+  font-size: 1.1rem;
+  margin-bottom: 8px;
+}
+.solution-card p {
+  font-size: 0.88rem;
+  line-height: 1.6;
+  color: var(--stone-500);
+}
+.suite-crew {
+  display: block;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--stone-100);
+  font-size: 0.8rem;
+  line-height: 1.55;
+  color: var(--accent);
+}
+.suite-crew strong { font-weight: 700; }
+
+.deploy-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px;
+  max-width: 920px;
+  margin: 0 auto 24px;
+}
+.deploy-card > a:last-child {
+  margin-top: auto;
+}
+.deploy-grid.four-col {
+  grid-template-columns: repeat(3, 1fr);
+  max-width: 960px;
+}
+
+.deploy-card {
+  background: var(--white);
+  border-radius: var(--radius-lg);
+  padding: 36px 28px;
+  border: 1px solid var(--stone-100);
+  box-shadow: var(--shadow-sm);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  transition: transform 0.3s ease, box-shadow 0.3s ease;
+}
+
+.deploy-card:hover {
+  transform: translateY(-4px);
+  box-shadow: var(--shadow-lg);
+}
+
+.deploy-card.recommended {
+  border-color: var(--teal-600);
+  border-width: 2px;
+}
+
+.deploy-badge {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: 20px;
+  letter-spacing: 0.05em;
+}
+
+.deploy-badge.rec {
+  background: var(--teal-600);
+  color: #fff;
+}
+
+.deploy-badge.self {
+  background: var(--stone-50);
+  color: var(--stone-500);
+  border: 1px solid var(--stone-200);
+}
+
+.deploy-card .card-icon {
+  font-size: 2rem;
+  margin-bottom: 16px;
+  display: block;
+}
+
+.deploy-card h3 {
+  font-size: 1.2rem;
+  font-weight: 700;
+  margin-bottom: 8px;
+}
+
+.deploy-card .card-sub {
+  font-size: 0.85rem;
+  color: var(--stone-400);
+  margin-bottom: 20px;
+}
+
+.deploy-card .price-hint {
+  font-size: 0.9rem;
+  font-weight: 600;
+  margin-bottom: 20px;
+}
+
+.deploy-card.recommended .price-hint { color: var(--teal-600); }
+.deploy-card:not(.recommended) .price-hint { color: var(--green-600); }
+
+.deploy-card ul {
+  list-style: none;
+  padding: 0;
+  margin-bottom: 24px;
+}
+
+.deploy-card li {
+  font-size: 0.88rem;
+  margin-bottom: 10px;
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+.deploy-card li::before {
+  content: "\2713";
+  color: var(--teal-600);
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+/* White label teaser */
+.wl-card {
+  background: var(--white);
+  border-radius: var(--radius-lg);
+  padding: 24px 28px;
+  border: 1px solid var(--stone-100);
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  gap: 20px;
+  align-items: center;
+  max-width: 920px;
+  margin: 0 auto;
+  flex-wrap: wrap;
+}
+
+.wl-card .wl-icon { font-size: 1.75rem; flex-shrink: 0; }
+
+.wl-card .wl-body { flex: 1; min-width: 200px; }
+
+.wl-card h3 { font-size: 1rem; margin-bottom: 4px; }
+
+.wl-card .coming-soon {
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--teal-600);
+  border: 1px solid rgba(37,99,235,0.3);
+  padding: 2px 8px;
+  border-radius: 10px;
+  margin-left: 8px;
+  vertical-align: middle;
+}
+
+.wl-card p { font-size: 0.88rem; line-height: 1.6; }
+
+/* ══ Education Section ══ */
+.education {
+  padding: 120px 0;
+  background: var(--bg);
+}
+
+.edu-header {
+  text-align: center;
+  margin-bottom: 56px;
+}
+
+.edu-header h2 {
+  font-size: clamp(1.75rem, 3.5vw, 2.5rem);
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  margin-bottom: 16px;
+}
+
+.edu-header p {
+  max-width: 640px;
+  margin: 0 auto;
+  font-size: 1.05rem;
+}
+
+.edu-layout {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 32px;
+  max-width: 920px;
+  margin: 0 auto 40px;
+  align-items: start;
+}
+
+.edu-card {
+  background: var(--white);
+  border-radius: var(--radius-lg);
+  padding: 36px 28px;
+  border: 2px solid var(--teal-600);
+  box-shadow: var(--shadow-sm);
+  position: relative;
+  transition: transform 0.3s ease, box-shadow 0.3s ease;
+}
+
+.edu-card:hover {
+  transform: translateY(-4px);
+  box-shadow: var(--shadow-lg);
+}
+
+.edu-card .card-icon {
+  font-size: 2rem;
+  margin-bottom: 16px;
+  display: block;
+}
+
+.edu-card h3 {
+  font-size: 1.2rem;
+  font-weight: 700;
+  margin-bottom: 8px;
+}
+
+.edu-card .card-sub {
+  font-size: 0.85rem;
+  color: var(--stone-400);
+  margin-bottom: 20px;
+}
+
+.edu-card ul {
+  list-style: none;
+  padding: 0;
+  margin-bottom: 24px;
+}
+
+.edu-card li {
+  font-size: 0.88rem;
+  margin-bottom: 10px;
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+.edu-card li::before {
+  content: "\2713";
+  color: var(--teal-600);
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.edu-badge {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: 20px;
+  letter-spacing: 0.05em;
+  background: var(--teal-600);
+  color: #fff;
+}
+
+.edu-benefits {
+  background: var(--white);
+  border-radius: var(--radius-lg);
+  padding: 28px;
+  border: 1px solid var(--stone-100);
+  box-shadow: var(--shadow-sm);
+}
+
+.edu-benefits h3 {
+  font-size: 1.1rem;
+  font-weight: 700;
+  margin-bottom: 16px;
+  color: var(--teal-700);
+}
+
+.edu-benefits ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.edu-benefits li {
+  font-size: 0.88rem;
+  margin-bottom: 12px;
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  line-height: 1.5;
+}
+
+.edu-benefits li .edu-emoji {
+  font-size: 1.1rem;
+  flex-shrink: 0;
+  width: 24px;
+  text-align: center;
+}
+
+.edu-quote {
+  background: var(--white);
+  border-radius: var(--radius-lg);
+  padding: 24px 28px;
+  border: 1px solid var(--stone-100);
+  box-shadow: var(--shadow-sm);
+  max-width: 920px;
+  margin: 0 auto;
+  display: flex;
+  gap: 20px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.edu-quote .edu-emoji { font-size: 2rem; flex-shrink: 0; }
+
+.edu-quote blockquote {
+  font-size: 0.95rem;
+  line-height: 1.6;
+  font-style: italic;
+  color: var(--stone-500);
+  flex: 1;
+  min-width: 200px;
+}
+
+.edu-quote cite {
+  display: block;
+  margin-top: 8px;
+  font-style: normal;
+  font-weight: 600;
+  color: var(--text);
+  font-size: 0.85rem;
+}
+
+@media (max-width: 768px) {
+  .edu-layout { grid-template-columns: 1fr; }
+  .solutions-grid { grid-template-columns: repeat(2, 1fr); }
+}
+@media (max-width: 520px) {
+  .solutions-grid { grid-template-columns: 1fr; }
+}
+
+/* ══ Demo Section ══ */
+.demo-section { padding: 80px 0; }
+.demo-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px;
+  max-width: 800px;
+  margin: 0 auto;
+}
+.demo-card {
+  background: var(--white);
+  border-radius: var(--radius-lg);
+  padding: 36px 28px;
+  border: 1px solid var(--stone-100);
+  box-shadow: var(--shadow-sm);
+  text-decoration: none;
+  color: inherit;
+  transition: transform 0.3s ease, box-shadow 0.3s ease;
+  display: block;
+}
+.demo-card:hover {
+  transform: translateY(-4px);
+  box-shadow: var(--shadow-lg);
+}
+.demo-card-icon { font-size: 2.5rem; margin-bottom: 16px; }
+.demo-card h3 { font-size: 1.15rem; margin-bottom: 8px; color: var(--stone-900); }
+.demo-card p { font-size: 0.88rem; color: var(--stone-500); line-height: 1.6; margin-bottom: 16px; }
+.demo-card-cta { font-weight: 600; color: var(--accent); font-size: 0.9rem; }
+@media (max-width: 768px) { .demo-grid { grid-template-columns: 1fr; } }
+
+/* ══ CTA Section ══ */
+.cta-section {
+  padding: 120px 0;
+  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+  text-align: center;
+  position: relative;
+  overflow: hidden;
+}
+
+.cta-section::before {
+  content: '';
+  position: absolute;
+  top: -50%;
+  left: -50%;
+  width: 200%;
+  height: 200%;
+  background: radial-gradient(circle at 30% 50%, rgba(255,255,255,0.08) 0%, transparent 60%);
+  pointer-events: none;
+}
+
+.cta-section .container {
+  position: relative;
+  z-index: 1;
+}
+
+.cta-section h2 {
+  font-size: clamp(1.75rem, 3.5vw, 2.5rem);
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  color: #fff;
+  margin-bottom: 16px;
+}
+
+.cta-section p {
+  color: rgba(255,255,255,0.8);
+  font-size: 1.05rem;
+  margin-bottom: 32px;
+}
+
+.cta-section .btn-white {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: #fff;
+  color: var(--teal-700);
+  padding: 14px 32px;
+  border-radius: 10px;
+  font-size: 1rem;
+  font-weight: 700;
+  text-decoration: none;
+  transition: all 0.2s;
+  box-shadow: 0 2px 12px rgba(0,0,0,0.15);
+}
+
+.cta-section .btn-white:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 20px rgba(0,0,0,0.2);
+}
+
+.cta-section .btn-white svg { width: 18px; height: 18px; }
+
+.cta-section .contact-line {
+  margin-top: 16px;
+  font-size: 0.85rem;
+  color: rgba(255,255,255,0.6);
+}
+
+.cta-section .contact-line a {
+  color: rgba(255,255,255,0.9);
+  text-decoration: none;
+}
+
+.cta-section .contact-line a:hover { text-decoration: underline; }
+
+/* ══ Footer ══ */
+footer {
+  padding: 56px 0;
+  background: var(--bg);
+  border-top: 1px solid rgba(0,0,0,0.06);
+  position: relative;
+  z-index: 1;
+}
+
+.footer-grid {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1fr;
+  gap: 40px;
+  margin-bottom: 32px;
+}
+
+.footer-brand .logo { display: inline-block; margin-bottom: 8px; }
+.footer-brand p { font-size: 0.85rem; color: var(--stone-600); }
+
+.footer-col .footer-heading {
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--stone-900);
+  margin-bottom: 12px;
+}
+
+.footer-col a {
+  display: block;
+  color: var(--stone-600);
+  text-decoration: none;
+  font-size: 0.875rem;
+  margin-bottom: 8px;
+  transition: color 0.2s;
+}
+
+.footer-col a:hover { color: var(--teal-600); }
+
+.footer-bottom {
+  padding-top: 24px;
+  border-top: 1px solid var(--stone-100);
+  text-align: center;
+  font-size: 0.8rem;
+  color: var(--stone-600);
+}
+
+.footer-bottom a {
+  color: var(--teal-700);
+  text-decoration: underline;
+}
+
+.footer-bottom a:hover { text-decoration: underline; }
+
+/* ══ Animations ══ */
+.fade-in {
+  opacity: 0;
+  transform: translateY(24px);
+  transition: opacity 0.6s ease, transform 0.6s ease;
+}
+
+.fade-in.visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fade-in { opacity: 1; transform: none; transition: none; }
+  .bubble { animation: none !important; opacity: 1; transform: none; }
+}
+
+/* ══ Responsive ══ */
+@media (max-width: 768px) {
+  .hero { padding: 120px 0 60px; }
+  .hero-grid { grid-template-columns: 1fr; gap: 40px; }
+  .chat-mock { max-width: 100%; margin: 0; }
+  .compare-grid { grid-template-columns: 1fr; }
+  .showcase-item,
+  .showcase-item.reverse { grid-template-columns: 1fr; direction: ltr; }
+  .security-story,
+  .security-story.reverse { grid-template-columns: 1fr; direction: ltr; }
+  .steps-row { grid-template-columns: 1fr; gap: 32px; }
+  .steps-row::before { display: none; }
+  .deploy-grid, .deploy-grid.four-col { grid-template-columns: 1fr; }
+  .solutions-grid { grid-template-columns: 1fr; }
+  .footer-grid { grid-template-columns: 1fr; gap: 24px; }
+  .nav-links { display: none; }
+  .hamburger { display: flex; }
+  .mini-kanban { grid-template-columns: 1fr; }
+  .pii-flow { flex-direction: column; }
+  .pii-arrow { transform: rotate(90deg); }
+  .problem { padding: 80px 0; }
+  .security { padding: 80px 0; }
+  .security-stories { gap: 48px; }
+}
+
+@media (min-width: 769px) and (max-width: 1024px) {
+  .hero-grid { grid-template-columns: 1fr 1fr; gap: 32px; }
+}
+
+@media (max-width: 480px) {
+  .hero-text h1 { font-size: 2.2rem; }
+  .hero-ctas { flex-direction: column; align-items: stretch; }
+  .hero-ctas .btn-solid, .hero-ctas .btn-ghost { text-align: center; justify-content: center; }
+}
+
+/* ══ Dashboard Section ══ */
+.dashboard-section {
+  padding: 120px 0;
+  background: var(--bg-alt);
+}
+
+.dashboard-header {
+  text-align: center;
+  margin-bottom: 56px;
+}
+
+.dashboard-header h2 {
+  font-size: clamp(1.75rem, 3.5vw, 2.5rem);
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  margin-bottom: 16px;
+}
+
+.dashboard-header p {
+  max-width: 600px;
+  margin: 0 auto;
+  font-size: 1.05rem;
+  line-height: 1.75;
+}
+
+.dash-mockup {
+  display: flex;
+  min-height: 320px;
+  overflow: hidden;
+  border-radius: 16px;
+  border: 1px solid rgba(0,0,0,0.08);
+  box-shadow: 0 0 0 1px rgba(37,99,235,0.1), var(--shadow-lg);
+  background: var(--white);
+}
+
+.dash-sidebar {
+  width: 160px;
+  background: var(--stone-50);
+  border-right: 1px solid var(--stone-100);
+  padding: 14px 0;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.dash-sidebar-item {
+  padding: 7px 16px;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--stone-500);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: default;
+  transition: background 0.15s;
+}
+
+.dash-sidebar-item.active {
+  background: var(--teal-50);
+  color: var(--teal-700);
+  font-weight: 600;
+}
+
+.dash-sidebar-item .nav-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.4;
+}
+
+.dash-sidebar-item.active .nav-dot {
+  background: var(--teal-600);
+  opacity: 1;
+}
+
+.dash-main {
+  flex: 1;
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.dash-main-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.dash-main-header h4 {
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.dash-main-header .dash-user {
+  font-size: 0.7rem;
+  color: var(--stone-400);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dash-main-header .user-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--green-500);
+}
+
+.dash-stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+}
+
+.dash-stat {
+  background: var(--white);
+  border: 1px solid var(--stone-100);
+  border-radius: 8px;
+  padding: 12px;
+  text-align: center;
+}
+
+.dash-stat .stat-value {
+  font-family: 'DM Sans', sans-serif;
+  font-size: 1.3rem;
+  font-weight: 800;
+  color: var(--stone-900);
+  display: block;
+}
+
+.dash-stat .stat-label {
+  font-size: 0.65rem;
+  color: var(--stone-400);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-top: 2px;
+}
+
+.dash-activity {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dash-activity-title {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--stone-400);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.dash-activity-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  background: var(--cream);
+  border-radius: 6px;
+  font-size: 0.72rem;
+  color: var(--stone-600);
+}
+
+.dash-activity-item .act-icon {
+  font-size: 0.85rem;
+  flex-shrink: 0;
+}
+
+.dash-activity-item .act-time {
+  margin-left: auto;
+  color: var(--stone-400);
+  font-size: 0.65rem;
+  flex-shrink: 0;
+}
+
+.dash-pills {
+  display: flex;
+  gap: 12px;
+  justify-content: center;
+  margin-top: 40px;
+  flex-wrap: wrap;
+}
+
+.dash-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 18px;
+  border-radius: 24px;
+  border: 1px solid rgba(37,99,235,0.2);
+  background: var(--white);
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--teal-700);
+}
+
+.dash-pill .pill-icon { font-size: 1rem; }
+
+@media (max-width: 768px) {
+  .dash-sidebar { display: none; }
+  .dash-stats { grid-template-columns: repeat(2, 1fr); }
+}
+
+/* ══ Hero Split-Pane Mockup ══ */
+.split-pane-mock {
+  background: rgba(255,255,255,0.85);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  border: 1px solid var(--stone-100);
+  overflow: hidden;
+  max-width: 480px;
+  margin-left: auto;
+}
+
+.split-pane-chrome {
+  background: var(--cream);
+  padding: 10px 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid var(--stone-100);
+}
+
+.split-pane-chrome .chrome-dots {
+  display: flex;
+  gap: 6px;
+}
+
+.split-pane-chrome .chrome-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+.chrome-dot.r { background: #EF4444; }
+.chrome-dot.y { background: #F59E0B; }
+.chrome-dot.g { background: #4ADE80; }
+
+.split-pane-chrome .chrome-title {
+  flex: 1;
+  text-align: center;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--stone-500);
+}
+
+.split-pane-body {
+  display: flex;
+  min-height: 280px;
+}
+
+.sp-chat {
+  width: 42%;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-right: 3px solid var(--stone-200);
+  overflow: hidden;
+}
+
+.sp-chat .sp-bubble {
+  padding: 7px 10px;
+  border-radius: 10px;
+  font-size: 0.72rem;
+  line-height: 1.45;
+  max-width: 95%;
+  animation: bubbleFade 0.4s ease both;
+}
+
+.sp-bubble.sp-user {
+  background: var(--teal-600);
+  color: #fff;
+  align-self: flex-end;
+  border-bottom-right-radius: 3px;
+}
+
+.sp-bubble.sp-ai {
+  background: var(--stone-50);
+  color: var(--stone-900);
+  align-self: flex-start;
+  border-bottom-left-radius: 3px;
+  font-size: 0.7rem;
+}
+
+.sp-bubble:nth-child(1) { animation-delay: 0.2s; }
+.sp-bubble:nth-child(2) { animation-delay: 0.6s; }
+.sp-bubble:nth-child(3) { animation-delay: 1.1s; }
+
+.sp-right {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.sp-tabs {
+  display: flex;
+  background: var(--cream);
+  border-bottom: 1px solid var(--stone-100);
+}
+
+.sp-tab {
+  flex: 1;
+  text-align: center;
+  padding: 6px 0;
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--stone-400);
+  cursor: default;
+  border-bottom: 2px solid transparent;
+  transition: color 0.3s, border-color 0.3s;
+}
+
+.sp-tab-terminal-content,
+.sp-tab-browser-content {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+}
+
+.sp-tab-panels {
+  flex: 1;
+  position: relative;
+  overflow: hidden;
+}
+
+/* Terminal panel */
+.sp-terminal {
+  background: #1e1e2e;
+  padding: 12px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.65rem;
+  line-height: 1.7;
+  position: absolute;
+  top: 0; left: 0; right: 0; bottom: 0;
+  overflow: hidden;
+  animation: spTabCycleTerminal 10s ease infinite;
+}
+
+/* Browser panel */
+.sp-browser {
+  background: #fff;
+  padding: 14px;
+  position: absolute;
+  top: 0; left: 0; right: 0; bottom: 0;
+  opacity: 0;
+  animation: spTabCycleBrowser 10s ease infinite;
+}
+
+@keyframes spTabCycleTerminal {
+  0%, 55% { opacity: 1; }
+  60%, 95% { opacity: 0; }
+  100% { opacity: 1; }
+}
+
+@keyframes spTabCycleBrowser {
+  0%, 55% { opacity: 0; }
+  60%, 95% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+/* Terminal typing */
+.term-line {
+  overflow: hidden;
+  white-space: nowrap;
+  width: 0;
+  color: #cdd6f4;
+}
+
+.term-line.prompt-line {
+  color: #89b4fa;
+}
+
+.term-line.success-line {
+  color: #a6e3a1;
+}
+
+.term-line.progress-line {
+  color: #f9e2af;
+}
+
+.term-line.output-line {
+  color: #cdd6f4;
+}
+
+@keyframes typeIn {
+  from { width: 0; }
+  to { width: 100%; }
+}
+
+.term-line:nth-child(1) { animation: typeIn 1s steps(35) 0.5s forwards; }
+.term-line:nth-child(2) { animation: typeIn 0.8s steps(28) 1.6s forwards; }
+.term-line:nth-child(3) { animation: typeIn 0.6s steps(24) 2.5s forwards; }
+.term-line:nth-child(4) { animation: typeIn 1.2s steps(40) 3.2s forwards; }
+.term-line:nth-child(5) { animation: typeIn 0.6s steps(20) 4.5s forwards; }
+.term-line:nth-child(6) { animation: typeIn 0s steps(1) 5.2s forwards; }
+.term-line:nth-child(7) { animation: typeIn 0.8s steps(30) 5.3s forwards; }
+
+.term-cursor {
+  display: inline-block;
+  width: 7px;
+  height: 12px;
+  background: #a6e3a1;
+  margin-left: 2px;
+  vertical-align: middle;
+  animation: blinkCaret 0.7s step-end infinite;
+}
+
+@keyframes blinkCaret {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0; }
+}
+
+/* Browser panel chart mockup */
+.sp-chart-header {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--stone-900);
+  margin-bottom: 10px;
+}
+
+.sp-chart-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  height: 100px;
+  padding-top: 8px;
+}
+
+.sp-chart-bar {
+  flex: 1;
+  border-radius: 4px 4px 0 0;
+  animation: barGrow 0.6s ease forwards;
+  transform-origin: bottom;
+  transform: scaleY(0);
+}
+
+@keyframes barGrow {
+  to { transform: scaleY(1); }
+}
+
+.sp-chart-bar:nth-child(1) { height: 45%; background: var(--teal-600); animation-delay: 6.2s; }
+.sp-chart-bar:nth-child(2) { height: 68%; background: #60a5fa; animation-delay: 6.35s; }
+.sp-chart-bar:nth-child(3) { height: 52%; background: var(--teal-600); animation-delay: 6.5s; }
+.sp-chart-bar:nth-child(4) { height: 85%; background: #60a5fa; animation-delay: 6.65s; }
+.sp-chart-bar:nth-child(5) { height: 72%; background: var(--teal-600); animation-delay: 6.8s; }
+.sp-chart-bar:nth-child(6) { height: 95%; background: #60a5fa; animation-delay: 6.95s; }
+
+.sp-chart-labels {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.sp-chart-labels span {
+  flex: 1;
+  text-align: center;
+  font-size: 0.55rem;
+  color: var(--stone-400);
+}
+
+.sp-chart-stats {
+  display: flex;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.sp-chart-stat {
+  flex: 1;
+  background: var(--stone-50);
+  border-radius: 6px;
+  padding: 6px 8px;
+  text-align: center;
+}
+
+.sp-chart-stat .stat-val {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--stone-900);
+  display: block;
+}
+
+.sp-chart-stat .stat-lbl {
+  font-size: 0.55rem;
+  color: var(--stone-400);
+}
+
+/* Tab active state animation */
+.sp-tabs .sp-tab:first-child {
+  animation: spTabActiveFirst 10s ease infinite;
+}
+
+.sp-tabs .sp-tab:last-child {
+  animation: spTabActiveSecond 10s ease infinite;
+}
+
+@keyframes spTabActiveFirst {
+  0%, 55% { color: var(--teal-600); border-bottom-color: var(--teal-600); }
+  60%, 95% { color: var(--stone-400); border-bottom-color: transparent; }
+  100% { color: var(--teal-600); border-bottom-color: var(--teal-600); }
+}
+
+@keyframes spTabActiveSecond {
+  0%, 55% { color: var(--stone-400); border-bottom-color: transparent; }
+  60%, 95% { color: var(--teal-600); border-bottom-color: var(--teal-600); }
+  100% { color: var(--stone-400); border-bottom-color: transparent; }
+}
+
+@media (max-width: 768px) {
+  .split-pane-mock { display: none; }
+}
+
+/* ══ Live Workspace Section ══ */
+.live-workspace {
+  padding: 120px 0;
+  background: #0f172a;
+  position: relative;
+  overflow: hidden;
+}
+
+.live-workspace::before {
+  content: '';
+  position: absolute;
+  top: -50%;
+  left: -25%;
+  width: 150%;
+  height: 200%;
+  background: radial-gradient(circle at 20% 50%, rgba(37,99,235,0.08) 0%, transparent 50%);
+  pointer-events: none;
+}
+
+.lw-header {
+  text-align: center;
+  margin-bottom: 56px;
+  position: relative;
+  z-index: 1;
+}
+
+.lw-header .section-label {
+  color: #60a5fa;
+}
+
+.lw-header h2 {
+  font-size: clamp(1.75rem, 3.5vw, 2.75rem);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  color: #fff;
+  margin-bottom: 16px;
+}
+
+.lw-header p {
+  max-width: 600px;
+  margin: 0 auto;
+  font-size: 1.05rem;
+  color: rgba(255,255,255,0.6);
+  line-height: 1.75;
+}
+
+/* Large mockup */
+.lw-mockup {
+  background: rgba(255,255,255,0.04);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 16px 48px rgba(0,0,0,0.3), 0 0 0 1px rgba(255,255,255,0.06);
+  border: 1px solid rgba(255,255,255,0.08);
+  overflow: hidden;
+  max-width: 960px;
+  margin: 0 auto 56px;
+  position: relative;
+  z-index: 1;
+}
+
+.lw-chrome {
+  background: rgba(255,255,255,0.05);
+  padding: 10px 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid rgba(255,255,255,0.08);
+}
+
+.lw-chrome .chrome-dots {
+  display: flex;
+  gap: 6px;
+}
+
+.lw-chrome .chrome-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+.lw-chrome .chrome-title {
+  flex: 1;
+  text-align: center;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: rgba(255,255,255,0.4);
+}
+
+.lw-body {
+  display: flex;
+  min-height: 340px;
+}
+
+.lw-chat {
+  width: 35%;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border-right: 3px solid rgba(255,255,255,0.08);
+  background: rgba(255,255,255,0.02);
+}
+
+.lw-chat-label {
+  font-size: 0.65rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: rgba(255,255,255,0.3);
+  margin-bottom: 4px;
+}
+
+.lw-bubble {
+  padding: 8px 12px;
+  border-radius: 10px;
+  font-size: 0.75rem;
+  line-height: 1.5;
+  max-width: 95%;
+  animation: bubbleFade 0.4s ease both;
+}
+
+.lw-bubble.lw-user {
+  background: var(--teal-600);
+  color: #fff;
+  align-self: flex-end;
+  border-bottom-right-radius: 3px;
+  animation-delay: 0.3s;
+}
+
+.lw-bubble.lw-ai {
+  background: rgba(255,255,255,0.08);
+  color: rgba(255,255,255,0.85);
+  align-self: flex-start;
+  border-bottom-left-radius: 3px;
+  animation-delay: 0.8s;
+}
+
+.lw-right {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.lw-tabs {
+  display: flex;
+  background: rgba(255,255,255,0.03);
+  border-bottom: 1px solid rgba(255,255,255,0.08);
+}
+
+.lw-tab {
+  flex: 1;
+  text-align: center;
+  padding: 8px 0;
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: rgba(255,255,255,0.3);
+  border-bottom: 2px solid transparent;
+  cursor: default;
+}
+
+.lw-tabs .lw-tab:first-child {
+  animation: lwTabActiveFirst 10s ease infinite;
+}
+
+.lw-tabs .lw-tab:last-child {
+  animation: lwTabActiveSecond 10s ease infinite;
+}
+
+@keyframes lwTabActiveFirst {
+  0%, 55% { color: #60a5fa; border-bottom-color: #60a5fa; }
+  60%, 95% { color: rgba(255,255,255,0.3); border-bottom-color: transparent; }
+  100% { color: #60a5fa; border-bottom-color: #60a5fa; }
+}
+
+@keyframes lwTabActiveSecond {
+  0%, 55% { color: rgba(255,255,255,0.3); border-bottom-color: transparent; }
+  60%, 95% { color: #60a5fa; border-bottom-color: #60a5fa; }
+  100% { color: rgba(255,255,255,0.3); border-bottom-color: transparent; }
+}
+
+.lw-panels {
+  flex: 1;
+  position: relative;
+}
+
+/* LW Terminal */
+.lw-terminal {
+  background: #1e1e2e;
+  padding: 14px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.68rem;
+  line-height: 1.75;
+  position: absolute;
+  top: 0; left: 0; right: 0; bottom: 0;
+  overflow: hidden;
+  animation: spTabCycleTerminal 10s ease infinite;
+}
+
+.lw-term-line {
+  overflow: hidden;
+  white-space: nowrap;
+  width: 0;
+  color: #cdd6f4;
+}
+
+.lw-term-line.lw-prompt { color: #89b4fa; }
+.lw-term-line.lw-success { color: #a6e3a1; }
+.lw-term-line.lw-warn { color: #f9e2af; }
+.lw-term-line.lw-output { color: #cdd6f4; }
+
+.lw-term-line:nth-child(1) { animation: typeIn 1s steps(30) 0.3s forwards; }
+.lw-term-line:nth-child(2) { animation: typeIn 0.6s steps(20) 1.4s forwards; }
+.lw-term-line:nth-child(3) { animation: typeIn 0.8s steps(25) 2.1s forwards; }
+.lw-term-line:nth-child(4) { animation: typeIn 0.5s steps(18) 3s forwards; }
+.lw-term-line:nth-child(5) { animation: typeIn 1s steps(35) 3.6s forwards; }
+.lw-term-line:nth-child(6) { animation: typeIn 0.6s steps(22) 4.7s forwards; }
+
+.lw-term-cursor {
+  display: inline-block;
+  width: 7px;
+  height: 13px;
+  background: #a6e3a1;
+  margin-left: 2px;
+  vertical-align: middle;
+  animation: blinkCaret 0.7s step-end infinite;
+}
+
+/* LW Browser */
+.lw-browser {
+  background: #1a1a2e;
+  padding: 16px;
+  position: absolute;
+  top: 0; left: 0; right: 0; bottom: 0;
+  opacity: 0;
+  animation: spTabCycleBrowser 10s ease infinite;
+}
+
+.lw-dash-title {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #fff;
+  margin-bottom: 14px;
+}
+
+.lw-dash-stats {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.lw-dash-stat {
+  flex: 1;
+  background: rgba(255,255,255,0.06);
+  border-radius: 8px;
+  padding: 10px;
+  text-align: center;
+  border: 1px solid rgba(255,255,255,0.06);
+}
+
+.lw-dash-stat .lw-stat-val {
+  font-size: 1rem;
+  font-weight: 800;
+  color: #fff;
+  display: block;
+}
+
+.lw-dash-stat .lw-stat-lbl {
+  font-size: 0.58rem;
+  color: rgba(255,255,255,0.4);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.lw-chart-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  height: 80px;
+}
+
+.lw-chart-bar {
+  flex: 1;
+  border-radius: 4px 4px 0 0;
+  animation: barGrow 0.5s ease forwards;
+  transform-origin: bottom;
+  transform: scaleY(0);
+}
+
+.lw-chart-bar:nth-child(1) { height: 40%; background: #2563eb; animation-delay: 6.3s; }
+.lw-chart-bar:nth-child(2) { height: 65%; background: #60a5fa; animation-delay: 6.4s; }
+.lw-chart-bar:nth-child(3) { height: 50%; background: #2563eb; animation-delay: 6.5s; }
+.lw-chart-bar:nth-child(4) { height: 78%; background: #60a5fa; animation-delay: 6.6s; }
+.lw-chart-bar:nth-child(5) { height: 60%; background: #2563eb; animation-delay: 6.7s; }
+.lw-chart-bar:nth-child(6) { height: 90%; background: #60a5fa; animation-delay: 6.8s; }
+.lw-chart-bar:nth-child(7) { height: 72%; background: #2563eb; animation-delay: 6.9s; }
+.lw-chart-bar:nth-child(8) { height: 95%; background: #60a5fa; animation-delay: 7.0s; }
+
+.lw-chart-labels {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.lw-chart-labels span {
+  flex: 1;
+  text-align: center;
+  font-size: 0.52rem;
+  color: rgba(255,255,255,0.3);
+}
+
+/* Feature cards */
+.lw-features {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 20px;
+  max-width: 960px;
+  margin: 0 auto;
+  position: relative;
+  z-index: 1;
+}
+
+.lw-feature {
+  background: rgba(255,255,255,0.04);
+  border: 1px solid rgba(255,255,255,0.08);
+  border-radius: var(--radius);
+  padding: 28px 24px;
+  transition: transform 0.3s, background 0.3s;
+}
+
+.lw-feature:hover {
+  transform: translateY(-4px);
+  background: rgba(255,255,255,0.07);
+}
+
+.lw-feature-icon {
+  font-size: 1.75rem;
+  display: block;
+  margin-bottom: 12px;
+}
+
+.lw-feature h3 {
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: #fff;
+  margin-bottom: 8px;
+}
+
+.lw-feature p {
+  font-size: 0.88rem;
+  line-height: 1.6;
+  color: rgba(255,255,255,0.5);
+}
+
+@media (max-width: 768px) {
+  .lw-body { flex-direction: column; }
+  .lw-chat {
+    width: 100%;
+    border-right: none;
+    border-bottom: 3px solid rgba(255,255,255,0.08);
+    min-height: auto;
+  }
+  .lw-panels { min-height: 260px; }
+  .lw-features { grid-template-columns: 1fr; }
+  .lw-dash-stats { flex-wrap: wrap; }
+  .lw-dash-stat { min-width: calc(50% - 5px); }
+}
+</style>
+<link href="https://assets.calendly.com/assets/external/widget.css" rel="stylesheet">
+<script src="https://assets.calendly.com/assets/external/widget.js" type="text/javascript"></script>
+<script>
+// Robust Calendly opener: waits for widget.js, retries gracefully,
+// falls back to opening the scheduling page directly.
+(function() {
+  var CAL_URL = 'https://calendly.com/dom-doss/check-in';
+  var waiting = false;
+  function calendlyReady() {
+    return typeof window.Calendly !== 'undefined' && typeof window.Calendly.initPopupWidget === 'function';
+  }
+  function tryOpen() {
+    try {
+      window.Calendly.initPopupWidget({ url: CAL_URL });
+      return true;
+    } catch (err) {
+      return false;
+    }
+  }
+  window.openCalendly = function() {
+    if (calendlyReady()) {
+      if (!tryOpen()) setTimeout(tryOpen, 600); // one graceful retry
+      return false;
+    }
+    if (waiting) return false; // already polling from a previous click
+    waiting = true;
+    var tries = 0;
+    var timer = setInterval(function() {
+      tries++;
+      if (calendlyReady()) {
+        clearInterval(timer);
+        waiting = false;
+        if (!tryOpen()) setTimeout(tryOpen, 600);
+      } else if (tries >= 100) { // ~10s: widget script never loaded
+        clearInterval(timer);
+        waiting = false;
+        window.open(CAL_URL, '_blank', 'noopener');
+      }
+    }, 100);
+    return false;
+  };
+})();
+</script>
+<link rel="manifest" href="/manifest.json">
+<script>if('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');</script>
+</head>
+<body>
+
+<!-- ══ Navigation ══ -->
+<nav>
+  <div class="container">
+    <a href="/" class="logo"><img src="/warden-logo-sm.png" alt="Warden" width="42" height="42" class="logo-icon"><span class="logo-text">Warden</span></a>
+    <div class="nav-links">
+      <a href="/pages/product.html">Product</a>
+      <a href="/pages/solutions.html">Solutions</a>
+      <a href="/pages/security.html">Security</a>
+      <a href="/pages/pricing.html">Pricing</a>
+      <a href="/pages/dashboard.html">Dashboard</a>
+      <a href="/pages/docs.html">Docs</a>
+      <a href="/pages/blog.html">Blog</a>
+      <a href="/login" class="btn-ghost">Log In</a>
+      <a href="" onclick="return openCalendly();" class="btn-ghost">Book a Demo</a>
+      <a href="/signup" class="btn-solid">Start Free Trial <svg viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M3 10a.75.75 0 01.75-.75h10.638L10.23 5.29a.75.75 0 111.04-1.08l5.5 5.25a.75.75 0 010 1.08l-5.5 5.25a.75.75 0 11-1.04-1.08l4.158-3.96H3.75A.75.75 0 013 10z" clip-rule="evenodd"/></svg></a>
+    </div>
+    <button class="hamburger" onclick="document.getElementById('mobileMenu').classList.toggle('open'); this.textContent = this.textContent.trim() === '☰' ? '✕' : '☰'" aria-label="Menu">☰</button>
+  </div>
+</nav>
+
+<div class="mobile-menu" id="mobileMenu">
+  <a href="/pages/product.html">Product</a>
+  <a href="/pages/voice.html">Voice</a>
+  <a href="/pages/solutions.html">Solutions</a>
+  <a href="/pages/security.html">Security</a>
+  <a href="/pages/pricing.html">Pricing</a>
+  <a href="/pages/dashboard.html">Dashboard</a>
+  <a href="/pages/docs.html">Docs</a>
+  <a href="/pages/blog.html">Blog</a>
+  <a href="/login" class="btn-ghost">Log In</a>
+  <a href="" onclick="return openCalendly();" class="btn-ghost">Book a Demo</a>
+  <a href="/signup" class="btn-solid">Start Free Trial →</a>
+</div>
+
+<main>
+<!-- ══ Hero ══ -->
+<section class="hero">
+  <div class="container">
+    <div class="hero-grid">
+      <div class="hero-text">
+        <h1>Your team + one AI crew.<br>In the <span>channels you already use</span>.</h1>
+        <p>Warden is the collaboration suite with an AI crew built in. Chat, projects, files, automations, calendar, and vault &mdash; one workspace where your whole team and a crew of specialist AI agents, coordinated by one orchestrator, collaborate in WhatsApp, Telegram, Slack, email, and the web dashboard.</p>
+        <div class="hero-ctas">
+          <a href="/signup" class="btn-solid">Start Free Trial <svg viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M3 10a.75.75 0 01.75-.75h10.638L10.23 5.29a.75.75 0 111.04-1.08l5.5 5.25a.75.75 0 010 1.08l-5.5 5.25a.75.75 0 11-1.04-1.08l4.158-3.96H3.75A.75.75 0 013 10z" clip-rule="evenodd"/></svg></a>
+          <a href="#demo" class="btn-ghost">Try the Demo</a>
+        </div>
+        <p class="hero-trust">7-day free trial. No credit card. Deployed in under 10 minutes.</p>
+      </div>
+      <div class="split-pane-mock">
+        <div class="split-pane-chrome">
+          <div class="chrome-dots"><span class="chrome-dot r"></span><span class="chrome-dot y"></span><span class="chrome-dot g"></span></div>
+          <div class="chrome-title">Warden &mdash; Workspace</div>
+        </div>
+        <div class="split-pane-body">
+          <div class="sp-chat">
+            <div class="sp-bubble sp-user">Analyze data.csv and generate a revenue report</div>
+            <div class="sp-bubble sp-ai">On it. Processing 2,847 records from data.csv. Revenue is up 23.4%, churn down 1.2%. Generating the PDF now.</div>
+            <div class="sp-bubble sp-user">Send it to the dashboard</div>
+          </div>
+          <div class="sp-right">
+            <div class="sp-tabs">
+              <div class="sp-tab">Terminal</div>
+              <div class="sp-tab">Browser</div>
+            </div>
+            <div class="sp-tab-panels">
+              <div class="sp-terminal">
+                <div class="term-line prompt-line">$ python3 analyze.py --input data.csv</div>
+                <div class="term-line output-line">Processing 2,847 records...</div>
+                <div class="term-line progress-line">[████████████████████████] 100%</div>
+                <div class="term-line output-line">Summary: Revenue up 23.4%, churn down 1.2%</div>
+                <div class="term-line output-line">Generating report...</div>
+                <div class="term-line">&nbsp;</div>
+                <div class="term-line success-line">$ open report.pdf<br><span class="term-cursor"></span></div>
+              </div>
+              <div class="sp-browser">
+                <div class="sp-chart-header">Revenue Dashboard</div>
+                <div class="sp-chart-bars">
+                  <div class="sp-chart-bar"></div>
+                  <div class="sp-chart-bar"></div>
+                  <div class="sp-chart-bar"></div>
+                  <div class="sp-chart-bar"></div>
+                  <div class="sp-chart-bar"></div>
+                  <div class="sp-chart-bar"></div>
+                </div>
+                <div class="sp-chart-labels"><span>Jan</span><span>Feb</span><span>Mar</span><span>Apr</span><span>May</span><span>Jun</span></div>
+                <div class="sp-chart-stats">
+                  <div class="sp-chart-stat"><span class="stat-val">$2.4M</span><span class="stat-lbl">Revenue</span></div>
+                  <div class="sp-chart-stat"><span class="stat-val">+23.4%</span><span class="stat-lbl">Growth</span></div>
+                  <div class="sp-chart-stat"><span class="stat-val">1.2%</span><span class="stat-lbl">Churn</span></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══ The Problem ══ -->
+<section class="problem" id="problem">
+  <div class="container">
+    <div class="problem-header fade-in">
+      <span class="section-label">The Problem</span>
+      <h2>Your team's work is scattered across apps</h2>
+      <p>The conversation happens in one place, the work happens in five others &mdash; and everyone's AI is a private ChatGPT tab that knows nothing about the team.</p>
+    </div>
+    <div class="compare-grid fade-in">
+      <div class="compare-card them">
+        <h3>How most teams work today</h3>
+        <ul>
+          <li>Decisions buried in WhatsApp threads, tasks lost in another tool</li>
+          <li>Everyone pastes company context into their own personal AI chat</li>
+          <li>The AI has no memory of your team, your files, or your projects</li>
+          <li>Files in one app, calendar in another, automations nowhere</li>
+          <li>Five subscriptions, five vendors, zero shared context</li>
+        </ul>
+      </div>
+      <div class="compare-card us">
+        <h3>How teams work on Warden</h3>
+        <ul>
+          <li>Group chats where your whole team and the AI crew collaborate together</li>
+          <li>Channel linking unifies a team's WhatsApp, Telegram, and web into one shared workspace</li>
+          <li>Per-team agent memory &mdash; the crew remembers your projects, files, and preferences</li>
+          <li>One suite &mdash; files, projects, automations, calendar, and vault &mdash; shared, built in, on your server</li>
+          <li>One orchestrator coordinates specialist agents, so one message gets a whole crew's output</li>
+          <li>One bill. We host it, ship you a box, or set it up on-site.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══ The Suite ══ -->
+<section class="solutions" id="suite" style="background:var(--bg-alt);">
+  <div class="container">
+    <div class="fade-in" style="text-align:center; margin-bottom:3rem;">
+      <span class="section-label">The Suite</span>
+      <h2>One workspace. Six apps. One AI crew.</h2>
+      <p style="max-width:640px; margin:0 auto; color:var(--stone-600);">Warden isn&rsquo;t a chatbot bolted onto a group chat &mdash; it&rsquo;s a full collaboration suite. Every app is shared by your team, lives on your server, and is operated by the same AI crew, so one conversation can touch all six.</p>
+    </div>
+
+    <div class="solutions-grid fade-in">
+      <div class="solution-card">
+        <span class="solution-icon">&#x1F4AC;</span>
+        <h3>Chat</h3>
+        <p>Multi-channel team messaging &mdash; WhatsApp, Telegram, Slack, email, and web, linked into one shared thread per team.</p>
+        <span class="suite-crew"><strong>AI crew:</strong> answers in the thread with full team context, in whichever channel each person uses.</span>
+      </div>
+      <div class="solution-card">
+        <span class="solution-icon">&#x1F4CB;</span>
+        <h3>Projects</h3>
+        <p>Kanban boards for every team &mdash; tasks, assignees, priorities, and due dates the whole group can see.</p>
+        <span class="suite-crew"><strong>AI crew:</strong> creates tasks, moves cards, and assigns work straight from the conversation.</span>
+      </div>
+      <div class="solution-card">
+        <span class="solution-icon">&#x1F5C2;&#xFE0F;</span>
+        <h3>Files</h3>
+        <p>A shared file workspace per team &mdash; upload, search, and ask questions about any document.</p>
+        <span class="suite-crew"><strong>AI crew:</strong> files documents, reads and summarizes them, and scrubs personal information before anything reaches a cloud model.</span>
+      </div>
+      <div class="solution-card">
+        <span class="solution-icon">&#x1F504;</span>
+        <h3>Automations</h3>
+        <p>Scheduled and recurring agent jobs &mdash; reports, digests, and reminders on cron, interval, or one-time schedules.</p>
+        <span class="suite-crew"><strong>AI crew:</strong> sets up, runs, and logs every job &mdash; &ldquo;every Monday at 9, summarize the week&rdquo; just works.</span>
+      </div>
+      <div class="solution-card">
+        <span class="solution-icon">&#x1F4C5;</span>
+        <h3>Calendar</h3>
+        <p>Team scheduling with iCal feeds that sync to Google Calendar, Outlook, and Apple Calendar.</p>
+        <span class="suite-crew"><strong>AI crew:</strong> books meetings, sets alarms, and answers &ldquo;what&rsquo;s on this week?&rdquo; in plain English.</span>
+      </div>
+      <div class="solution-card">
+        <span class="solution-icon">&#x1F510;</span>
+        <h3>Vault</h3>
+        <p>The protected home for sensitive data &mdash; originals of scrubbed documents stay locked on your server, never in the cloud.</p>
+        <span class="suite-crew"><strong>AI crew:</strong> works only with anonymized copies; one click restores the real data when you need it.</span>
+      </div>
+    </div>
+
+    <div class="fade-in" style="text-align:center; margin-top:2.5rem;">
+      <p style="color:var(--stone-500); font-size:0.95rem; max-width:560px; margin:0 auto;">One conversation can move a kanban card, file a document, schedule the kickoff, and reply in the team chat &mdash; without anyone leaving the thread. <a href="/pages/product.html" style="color:var(--accent);font-weight:600">See every app in detail &rarr;</a></p>
+    </div>
+  </div>
+</section>
+
+<!-- ══ Product Showcase ══ -->
+<section class="showcase" id="product">
+  <div class="container">
+    <div class="showcase-header fade-in">
+      <span class="section-label">The Product</span>
+      <h2>Built for how teams actually talk</h2>
+      <p>Real group chats, real shared workspaces, one AI crew. Everything works the moment you connect a channel.</p>
+    </div>
+
+    <div class="showcase-grid">
+      <!-- Screen 1: Chat -->
+      <div class="showcase-item fade-in">
+        <div class="showcase-text">
+          <h3>Every team gets its own AI crew</h3>
+          <p>Your group chat isn't you and a bot &mdash; it's your whole team plus a crew of specialist agents coordinated by one orchestrator. Anyone in the group can ask, and the crew answers with full team context: it remembers your projects, files, and preferences, and gets better the more your team uses it.</p>
+        </div>
+        <div class="browser-frame">
+          <div class="browser-bar">
+            <span class="browser-dot red"></span>
+            <span class="browser-dot yellow"></span>
+            <span class="browser-dot green"></span>
+            <span class="browser-url">warden.dev/chat &middot; #team</span>
+          </div>
+          <div class="browser-content">
+            <div class="mini-chat">
+              <div class="mini-bubble user"><strong>Sarah:</strong> Can someone summarize the Q3 report before the call?</div>
+              <div class="mini-bubble ai">Q3 revenue: $2.4M (+18% QoQ). Margins improved to 34%. Top product: Enterprise tier at 62% of revenue. Full summary posted to the team files.</div>
+              <div class="mini-bubble user"><strong>Marco:</strong> Create a task to review Q4 targets and assign it to me</div>
+              <div class="mini-bubble ai">Done &mdash; "Review Q4 targets" assigned to Marco, due next Monday. The whole team can see it on the board.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Screen 1b: Channel linking -->
+      <div class="showcase-item reverse fade-in">
+        <div class="showcase-text">
+          <h3>Link your channels. One team, one thread.</h3>
+          <p>Half your team lives in WhatsApp, the other half in Telegram or the web dashboard. Channel linking unifies them into one shared workspace &mdash; same conversation, same files, same AI crew, no matter where each person types. Nobody switches apps, and nothing gets lost between them.</p>
+        </div>
+        <div class="browser-frame">
+          <div class="browser-bar">
+            <span class="browser-dot red"></span>
+            <span class="browser-dot yellow"></span>
+            <span class="browser-dot green"></span>
+            <span class="browser-url">warden.dev/channels</span>
+          </div>
+          <div class="browser-content">
+            <div class="mini-chat">
+              <div class="mini-bubble user"><strong>Priya</strong> <span style="font-size:0.65rem;opacity:0.8">via WhatsApp</span><br>Did the signed contract come in?</div>
+              <div class="mini-bubble ai">Yes &mdash; received this morning. It's in the team files as Johnson_Contract_2026.pdf.</div>
+              <div class="mini-bubble user"><strong>James</strong> <span style="font-size:0.65rem;opacity:0.8">via Telegram</span><br>Great, schedule the kickoff for Thursday</div>
+              <div class="mini-bubble ai">Kickoff added to the shared calendar for Thursday 10:00 AM. Everyone in this workspace has been notified &mdash; WhatsApp, Telegram, and web.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Screen 2: Dashboard -->
+      <div class="showcase-item fade-in">
+        <div class="showcase-text">
+          <h3>A dashboard your admin will love</h3>
+          <p>Full visibility into every team workspace &mdash; conversations, tasks, files, and automations in one place. Assign work, watch the crew's activity in real time, and manage your whole organization's collaboration from a single screen.</p>
+        </div>
+        <div class="browser-frame">
+          <div class="browser-bar">
+            <span class="browser-dot red"></span>
+            <span class="browser-dot yellow"></span>
+            <span class="browser-dot green"></span>
+            <span class="browser-url">warden.dev/tasks</span>
+          </div>
+          <div class="browser-content">
+            <div class="mini-kanban">
+              <div class="kanban-col">
+                <h4>To Do</h4>
+                <div class="kanban-card">Review Q4 targets<div class="assignee">You &middot; Mon</div><span class="priority high">High</span></div>
+                <div class="kanban-card">Update client onboarding doc<div class="assignee">Sarah &middot; Wed</div><span class="priority medium">Med</span></div>
+              </div>
+              <div class="kanban-col">
+                <h4>In Progress</h4>
+                <div class="kanban-card">Send Johnson invoice<div class="assignee">Sarah &middot; Fri</div><span class="priority high">High</span></div>
+                <div class="kanban-card">Weekly report automation<div class="assignee">System &middot; Recurring</div><span class="priority low">Low</span></div>
+              </div>
+              <div class="kanban-col">
+                <h4>Done</h4>
+                <div class="kanban-card" style="opacity:0.6">Q3 summary sent to team<div class="assignee">AI &middot; Today</div></div>
+                <div class="kanban-card" style="opacity:0.6">Timesheet reminders set up<div class="assignee">System &middot; Mon</div></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Screen 3: Files + PII -->
+      <div class="showcase-item reverse fade-in">
+        <div class="showcase-text">
+          <h3>Your data never leaves your server. Not even to the AI.</h3>
+          <p>Before any document reaches the cloud AI, a local model running on your server strips personal information &mdash; names, SINs, phone numbers, addresses replaced with placeholders. The cloud AI only sees anonymized data. Originals stay locked in a vault. No personal information ever crosses the wire.</p>
+        </div>
+        <div class="browser-frame">
+          <div class="browser-bar">
+            <span class="browser-dot red"></span>
+            <span class="browser-dot yellow"></span>
+            <span class="browser-dot green"></span>
+            <span class="browser-url">warden.dev/files</span>
+          </div>
+          <div class="browser-content">
+            <div class="mini-file-list">
+              <div class="mini-file-row">
+                <div class="mini-file-icon pdf">&#x1F4C4;</div>
+                <span class="mini-file-name">Johnson_Contract_2026.pdf</span>
+                <span class="scrub-badge">3 items found</span>
+              </div>
+              <div class="mini-file-row">
+                <div class="mini-file-icon doc">&#x1F4C3;</div>
+                <span class="mini-file-name">Employee_Records_Q1.xlsx</span>
+                <span class="scrub-badge clean">Scrubbed</span>
+              </div>
+              <div class="mini-file-row">
+                <div class="mini-file-icon pdf">&#x1F4C4;</div>
+                <span class="mini-file-name">Insurance_Claim_March.pdf</span>
+                <span class="scrub-badge">12 items found</span>
+              </div>
+              <div class="mini-file-row" style="opacity:0.5">
+                <div class="mini-file-icon doc">&#x1F4C3;</div>
+                <span class="mini-file-name">Q3_Revenue_Report.csv</span>
+                <span style="font-size:0.7rem;color:var(--stone-400)">Clean</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <!-- Screen 5: Ping -->
+      <div class="showcase-item fade-in">
+        <div class="showcase-text">
+          <h3>Ping anyone, from anywhere</h3>
+          <p>Need someone's attention? Just say "ping Sarah about the invoice" in any chat. They'll get an instant notification on their dashboard or phone &mdash; wherever they are. No more messages that get buried.</p>
+        </div>
+        <div class="browser-frame">
+          <div class="browser-bar">
+            <span class="browser-dot red"></span>
+            <span class="browser-dot yellow"></span>
+            <span class="browser-dot green"></span>
+            <span class="browser-url">warden.dev/notifications</span>
+          </div>
+          <div class="browser-content">
+            <div class="mini-chat">
+              <div class="mini-bubble user">Ping Sarah about the Johnson invoice</div>
+              <div class="mini-bubble ai">Done &mdash; Sarah has been pinged. She'll see a notification right away.</div>
+              <div style="margin-top:12px;padding:10px 14px;background:var(--stone-100);border-radius:8px;border-left:3px solid var(--violet-500);font-size:0.8rem">
+                <div style="font-weight:600;margin-bottom:4px">🔔 Notification &middot; Sarah's Dashboard</div>
+                <div style="color:var(--stone-500)">Dominic pinged you: "About the Johnson invoice"</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Screen 6: Task Sharing -->
+      <div class="showcase-item reverse fade-in">
+        <div class="showcase-text">
+          <h3>Assign tasks to your team through chat</h3>
+          <p>Create a task, assign it to someone, set a priority and due date &mdash; all from a single message. Tasks show up in their dashboard automatically. No spreadsheets, no project management tool to learn.</p>
+        </div>
+        <div class="browser-frame">
+          <div class="browser-bar">
+            <span class="browser-dot red"></span>
+            <span class="browser-dot yellow"></span>
+            <span class="browser-dot green"></span>
+            <span class="browser-url">warden.dev/tasks</span>
+          </div>
+          <div class="browser-content">
+            <div class="mini-chat">
+              <div class="mini-bubble user">Create a task for Marco: update the client proposal, high priority, due Friday</div>
+              <div class="mini-bubble ai">Task created and assigned to Marco. He'll see it in his dashboard right away.</div>
+              <div style="margin-top:12px;padding:10px 14px;background:var(--stone-100);border-radius:8px;font-size:0.8rem">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+                  <span style="font-weight:600">Update client proposal</span>
+                  <span style="background:var(--red-100);color:var(--red-600);padding:2px 8px;border-radius:4px;font-size:0.7rem;font-weight:600">High</span>
+                </div>
+                <div style="color:var(--stone-500)">Assigned to Marco &middot; Due Friday</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Screen 7: Calendar -->
+      <div class="showcase-item fade-in">
+        <div class="showcase-text">
+          <h3>A calendar that fills itself</h3>
+          <p>Say "schedule a meeting with the team next Tuesday at 2pm" and it appears on your calendar. Subscribe from Google Calendar or Outlook with a single link. Set alarms, get reminders, and never miss what matters.</p>
+        </div>
+        <div class="browser-frame">
+          <div class="browser-bar">
+            <span class="browser-dot red"></span>
+            <span class="browser-dot yellow"></span>
+            <span class="browser-dot green"></span>
+            <span class="browser-url">warden.dev/calendar</span>
+          </div>
+          <div class="browser-content">
+            <div class="mini-chat">
+              <div class="mini-bubble user">Schedule a team meeting next Tuesday at 2pm, and set an alarm 15 minutes before</div>
+              <div class="mini-bubble ai">Done &mdash; "Team Meeting" added to your calendar for Tuesday at 2:00 PM. Alarm set for 1:45 PM.</div>
+            </div>
+            <div style="margin:0 14px 14px;border-top:1px solid var(--stone-200);padding-top:12px">
+              <div style="font-size:0.75rem;font-weight:600;color:var(--stone-400);margin-bottom:8px;text-transform:uppercase;letter-spacing:0.5px">This week</div>
+              <div style="display:flex;flex-direction:column;gap:6px">
+                <div style="display:flex;align-items:center;gap:10px;padding:8px 10px;background:var(--violet-50);border-left:3px solid var(--violet-500);border-radius:0 6px 6px 0">
+                  <div style="min-width:44px;text-align:center"><div style="font-weight:700;font-size:0.85rem;color:var(--violet-600)">Tue</div><div style="font-size:0.65rem;color:var(--stone-400)">2:00 PM</div></div>
+                  <div><div style="font-weight:600;font-size:0.8rem">Team Meeting</div><div style="font-size:0.65rem;color:var(--stone-400)">🔔 Alarm at 1:45 PM</div></div>
+                </div>
+                <div style="display:flex;align-items:center;gap:10px;padding:8px 10px;background:rgba(37,99,235,0.06);border-left:3px solid #2563eb;border-radius:0 6px 6px 0">
+                  <div style="min-width:44px;text-align:center"><div style="font-weight:700;font-size:0.85rem;color:#1d4ed8">Wed</div><div style="font-size:0.65rem;color:var(--stone-400)">10:00 AM</div></div>
+                  <div><div style="font-weight:600;font-size:0.8rem">Client Review</div><div style="font-size:0.65rem;color:var(--stone-400)">With Marco &middot; Conference Room</div></div>
+                </div>
+                <div style="display:flex;align-items:center;gap:10px;padding:8px 10px;background:var(--green-50);border-left:3px solid var(--green-500);border-radius:0 6px 6px 0">
+                  <div style="min-width:44px;text-align:center"><div style="font-weight:700;font-size:0.85rem;color:var(--green-600)">Fri</div><div style="font-size:0.65rem;color:var(--stone-400)">All day</div></div>
+                  <div><div style="font-weight:600;font-size:0.8rem">Proposal Due</div><div style="font-size:0.65rem;color:var(--stone-400)">Johnson & Partners</div></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══ Dashboard ══ -->
+<section class="dashboard-section" id="dashboard">
+  <div class="container">
+    <div class="fade-in" style="text-align:center; margin-bottom:3rem;">
+      <span class="section-label">The Dashboard</span>
+      <h2>Everything your platform does,<br>visible at a glance.</h2>
+      <p style="max-width:580px; margin:0 auto; color:var(--stone-600);">Conversations, files, projects, automations, and team activity &mdash; all in one management layer. Built for the person who needs to see the bigger picture.</p>
+    </div>
+
+    <div class="dash-mockup fade-in">
+      <div class="browser-dots"><span></span><span></span><span></span></div>
+      <div style="display:flex; flex:1; overflow:hidden;">
+        <div class="dash-sidebar">
+          <div class="dash-sidebar-item active">
+            <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+            Overview
+          </div>
+          <div class="dash-sidebar-item">
+            <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>
+            Chat
+          </div>
+          <div class="dash-sidebar-item">
+            <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/></svg>
+            Tasks
+          </div>
+          <div class="dash-sidebar-item">
+            <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M13 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V9z"/><polyline points="13 2 13 9 20 9"/></svg>
+            Files
+          </div>
+          <div class="dash-sidebar-item">
+            <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
+            Settings
+          </div>
+        </div>
+        <div class="dash-main">
+          <div class="dash-stats">
+            <div class="dash-stat">
+              <div class="dash-stat-value">24</div>
+              <div class="dash-stat-label">Tasks This Week</div>
+            </div>
+            <div class="dash-stat">
+              <div class="dash-stat-value">142</div>
+              <div class="dash-stat-label">Files Managed</div>
+            </div>
+            <div class="dash-stat">
+              <div class="dash-stat-value">8</div>
+              <div class="dash-stat-label">Active Automations</div>
+            </div>
+            <div class="dash-stat">
+              <div class="dash-stat-value">3</div>
+              <div class="dash-stat-label">Team Members</div>
+            </div>
+          </div>
+          <div class="dash-activity">
+            <div style="font-weight:600; margin-bottom:0.75rem; color:var(--stone-900);">Recent Activity</div>
+            <div class="dash-activity-item">
+              <span style="color:var(--accent);">●</span>
+              <span><strong>Contract review</strong> completed — 3 personal items scrubbed</span>
+              <span style="color:var(--stone-400); font-size:0.8rem; margin-left:auto; white-space:nowrap;">2m ago</span>
+            </div>
+            <div class="dash-activity-item">
+              <span style="color:var(--coral);">●</span>
+              <span><strong>Weekly report</strong> automation ran successfully</span>
+              <span style="color:var(--stone-400); font-size:0.8rem; margin-left:auto; white-space:nowrap;">1h ago</span>
+            </div>
+            <div class="dash-activity-item">
+              <span style="color:var(--accent);">●</span>
+              <span><strong>Q1 financials.xlsx</strong> uploaded by Sarah</span>
+              <span style="color:var(--stone-400); font-size:0.8rem; margin-left:auto; white-space:nowrap;">3h ago</span>
+            </div>
+            <div class="dash-activity-item">
+              <span style="color:var(--stone-400);">●</span>
+              <span><strong>Daily standup summary</strong> sent to #general</span>
+              <span style="color:var(--stone-400); font-size:0.8rem; margin-left:auto; white-space:nowrap;">6h ago</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="dash-pills fade-in">
+      <div class="dash-pill">
+        <svg width="18" height="18" fill="none" stroke="var(--accent)" stroke-width="2" viewBox="0 0 24 24"><path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 14l2 2 4-4"/></svg>
+        Tasks &amp; Projects
+      </div>
+      <div class="dash-pill">
+        <svg width="18" height="18" fill="none" stroke="var(--accent)" stroke-width="2" viewBox="0 0 24 24"><path d="M13 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V9z"/><polyline points="13 2 13 9 20 9"/></svg>
+        Files &amp; Documents
+      </div>
+      <div class="dash-pill">
+        <svg width="18" height="18" fill="none" stroke="var(--accent)" stroke-width="2" viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+        Automations
+      </div>
+      <div class="dash-pill">
+        <svg width="18" height="18" fill="none" stroke="var(--accent)" stroke-width="2" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>
+        Team Oversight
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══ Security ══ -->
+<section class="security" id="security">
+  <div class="container">
+    <div class="security-header fade-in">
+      <span class="section-label">Security</span>
+      <h2>Zero-trust security.<br>By architecture, not policy.</h2>
+      <p>Every design decision starts with one question: can anyone other than you access this data? If the answer isn't a hard no, we don't ship it. Containers never see credentials. Sessions never share data. Every operation is isolated and auditable.</p>
+    </div>
+
+    <div class="security-stories">
+      <!-- Story 1: Dedicated server -->
+      <div class="security-story fade-in">
+        <div class="security-text">
+          <h3>Your server. Nobody else's.</h3>
+          <p>Every Warden deployment runs on a dedicated server. Not a shared cluster, not a multi-tenant database &mdash; a machine that belongs to you. Your conversations, files, and team data never share infrastructure with any other organization.</p>
+          <p>There are no shared databases. No other companies on your server. No possibility of your data mixing with anyone else's.</p>
+          <div class="tech-detail">Single-tenant architecture. Isolated compute, storage, and network. Your choice of region and provider.</div>
+        </div>
+        <div class="sec-diagram">
+          <div class="server-compare">
+            <div class="server-box bad">
+              <span class="label-sm">Other AI tools</span>
+              <span class="icon-lg">&#x1F5A5;</span>
+              <div class="companies">
+                <span class="company-tag">Acme Co</span>
+                <span class="company-tag">Beta Inc</span>
+                <span class="company-tag">You</span>
+                <span class="company-tag">Delta Ltd</span>
+                <span class="company-tag">Echo Corp</span>
+                <span class="company-tag">+2,400</span>
+              </div>
+            </div>
+            <div class="server-box good">
+              <span class="label-sm">Warden</span>
+              <span class="icon-lg">&#x1F512;</span>
+              <div class="companies">
+                <span class="company-tag" style="background:rgba(37,99,235,0.1);color:var(--teal-700);font-weight:600">Only You</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Story 2: PII scrubbing -->
+      <div class="security-story reverse fade-in">
+        <div class="security-text">
+          <h3>No personal information ever leaves your network.</h3>
+          <p>Before any document reaches the AI model, two independent systems strip personal information. Pattern matching catches structured data &mdash; phone numbers, credit cards, government IDs. A local AI model running on your server catches everything else. Nothing leaves your network. The cloud model only sees anonymized placeholders.</p>
+          <p>Originals are locked in a vault on your server. Only authorized users can restore them. You get full AI capability without ever sending personal data over the wire.</p>
+          <div class="tech-detail">Regex + local AI pipeline. Vault with role-based access. Full audit trail. Cloud model never sees real personal data.</div>
+        </div>
+        <div class="sec-diagram">
+          <div class="pii-flow">
+            <div class="pii-stage">
+              <span class="stage-icon">&#x1F4C4;</span>
+              <span class="stage-name">Document</span>
+              <span class="stage-desc">Uploaded</span>
+            </div>
+            <span class="pii-arrow">&rarr;</span>
+            <div class="pii-stage">
+              <span class="stage-icon">&#x1F50D;</span>
+              <span class="stage-name">Pass 1</span>
+              <span class="stage-desc">Pattern match</span>
+            </div>
+            <span class="pii-arrow">&rarr;</span>
+            <div class="pii-stage">
+              <span class="stage-icon">&#x1F9E0;</span>
+              <span class="stage-name">Pass 2</span>
+              <span class="stage-desc">AI review</span>
+            </div>
+            <span class="pii-arrow">&rarr;</span>
+            <div class="pii-stage vault">
+              <span class="stage-icon">&#x1F512;</span>
+              <span class="stage-name">Vault</span>
+              <span class="stage-desc">Originals safe</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Story 3: Sealed conversations -->
+      <div class="security-story fade-in">
+        <div class="security-text">
+          <h3>Every conversation is a sealed room.</h3>
+          <p>When someone sends a message, the platform processes it inside an isolated workspace created just for that session. It cannot see other users' data, access credentials, or read system configuration.</p>
+          <p>When the conversation ends, that workspace is destroyed. A prompt injection in one session cannot affect any other session. Ever.</p>
+          <div class="tech-detail">Per-session sandboxing. No credential exposure. Workspace destruction on session end.</div>
+        </div>
+        <div class="sec-diagram">
+          <div class="sandbox-grid">
+            <div class="sandbox-box">
+              <span class="sb-icon">&#x1F464;</span>
+              <span class="sb-label">Sarah's session</span>
+              <span class="sb-desc">Files, tasks, chat</span>
+            </div>
+            <div class="sandbox-box">
+              <span class="sb-icon">&#x1F464;</span>
+              <span class="sb-label">John's session</span>
+              <span class="sb-desc">Files, tasks, chat</span>
+            </div>
+            <div class="sandbox-wall">&#x1F6E1; Completely isolated &mdash; no data crosses between sessions</div>
+            <div class="sandbox-box">
+              <span class="sb-icon">&#x1F464;</span>
+              <span class="sb-label">Admin session</span>
+              <span class="sb-desc">Dashboard, oversight</span>
+            </div>
+            <div class="sandbox-box">
+              <span class="sb-icon">&#x23F0;</span>
+              <span class="sb-label">Scheduled task</span>
+              <span class="sb-desc">Isolated workspace</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══ Solutions / Industries ══ -->
+<section class="solutions" id="solutions">
+  <div class="container">
+    <div class="fade-in" style="text-align:center; margin-bottom:3rem;">
+      <span class="section-label">Solutions</span>
+      <h2>One suite. Tailored to your industry.</h2>
+      <p style="max-width:620px; margin:0 auto; color:var(--stone-600);">Warden moulds to how your organization works. Mount your company directories, configure agent templates for your workflows, and connect the channels your team already uses. Same infrastructure, unlimited configurations.</p>
+    </div>
+
+    <div class="solutions-grid fade-in">
+      <div class="solution-card">
+        <span class="solution-icon">&#x2696;&#xFE0F;</span>
+        <h3>Legal</h3>
+        <p>Contract review, clause extraction, compliance checking, redlining. Personal data scrubbing for client documents. Every conversation isolated and auditable.</p>
+      </div>
+      <div class="solution-card">
+        <span class="solution-icon">&#x1F3E6;</span>
+        <h3>Finance</h3>
+        <p>Report generation, spend analysis, invoice management, audit preparation. Budget tracking and time logging built into every project.</p>
+      </div>
+      <div class="solution-card">
+        <span class="solution-icon">&#x1F3D7;&#xFE0F;</span>
+        <h3>Construction &amp; Engineering</h3>
+        <p>Project tracking with deliverables, blockers, and timesheets. Assign tasks to crews via chat. Upload plans and get instant answers.</p>
+      </div>
+      <div class="solution-card">
+        <span class="solution-icon">&#x1F3EB;</span>
+        <h3>Education</h3>
+        <p>FERPA-friendly. Per-school isolation. Classroom channels for teachers, departments, and admin staff. <a href="#education" style="color:var(--accent)">See education pricing &rarr;</a></p>
+      </div>
+      <div class="solution-card">
+        <span class="solution-icon">&#x1F3E5;</span>
+        <h3>Healthcare</h3>
+        <p>Patient data stays on your server. Personal data vault protects sensitive records. Automate administrative tasks while maintaining full compliance.</p>
+      </div>
+      <div class="solution-card">
+        <span class="solution-icon">&#x1F4BC;</span>
+        <h3>Professional Services</h3>
+        <p>Client project management, time tracking, task delegation. Each client gets their own isolated workspace. White-label available for agencies.</p>
+      </div>
+    </div>
+
+    <div class="fade-in" style="text-align:center; margin-top:2.5rem;">
+      <p style="color:var(--stone-500); font-size:0.95rem; max-width:520px; margin:0 auto;">Don&rsquo;t see your industry? Warden is infrastructure &mdash; we configure it to your workflows. <a href="/signup" style="color:var(--accent);font-weight:600">Talk to us</a>.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ══ Project Management ══ -->
+<section class="showcase" id="projects" style="background:var(--bg-alt);">
+  <div class="container">
+    <div class="showcase-header fade-in">
+      <span class="section-label">Project Management</span>
+      <h2>Not just chat. A full operations platform.</h2>
+      <p>Every group gets its own project workspace &mdash; with deliverables, blockers, priorities, financials, time tracking, and kanban tasks. Managed through chat or the dashboard.</p>
+    </div>
+
+    <div class="showcase-grid">
+      <div class="showcase-item fade-in">
+        <div class="showcase-text">
+          <h3>Group-scoped projects</h3>
+          <p>Projects belong to groups, not individuals. Everyone in the group sees the same deliverables, blockers, and progress. Create a project from chat or the dashboard &mdash; your whole team is aligned instantly.</p>
+        </div>
+        <div class="browser-frame">
+          <div class="browser-bar">
+            <span class="browser-dot red"></span>
+            <span class="browser-dot yellow"></span>
+            <span class="browser-dot green"></span>
+            <span class="browser-url">warden.dev/projects</span>
+          </div>
+          <div class="browser-content">
+            <div class="mini-chat">
+              <div class="mini-bubble user">Create a project for the Johnson onboarding with deliverables for contract, setup, and training</div>
+              <div class="mini-bubble ai">Project &ldquo;Johnson Onboarding&rdquo; created with 3 deliverables. Your team can see it now.</div>
+            </div>
+            <div style="margin:12px 0 0;display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px">
+              <div style="padding:8px;background:var(--stone-100);border-radius:6px;font-size:0.72rem;text-align:center">
+                <div style="font-weight:700;font-size:1rem;color:var(--stone-900)">3</div>
+                <div style="color:var(--stone-400)">Deliverables</div>
+              </div>
+              <div style="padding:8px;background:var(--stone-100);border-radius:6px;font-size:0.72rem;text-align:center">
+                <div style="font-weight:700;font-size:1rem;color:var(--accent)">33%</div>
+                <div style="color:var(--stone-400)">Progress</div>
+              </div>
+              <div style="padding:8px;background:var(--stone-100);border-radius:6px;font-size:0.72rem;text-align:center">
+                <div style="font-weight:700;font-size:1rem;color:var(--stone-900)">$0</div>
+                <div style="color:var(--stone-400)">Logged</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="showcase-item reverse fade-in">
+        <div class="showcase-text">
+          <h3>Time tracking &amp; financials</h3>
+          <p>Log time against any project from chat. Track budgets, spending, and revenue. Start a timer with one message, stop it when you&rsquo;re done &mdash; it rounds to 15-minute increments automatically.</p>
+        </div>
+        <div class="browser-frame">
+          <div class="browser-bar">
+            <span class="browser-dot red"></span>
+            <span class="browser-dot yellow"></span>
+            <span class="browser-dot green"></span>
+            <span class="browser-url">warden.dev/projects/timesheet</span>
+          </div>
+          <div class="browser-content">
+            <div class="mini-chat">
+              <div class="mini-bubble user">Start a timer for the Johnson project</div>
+              <div class="mini-bubble ai">Timer started for Johnson Onboarding. I'll log it when you say stop.</div>
+              <div class="mini-bubble user" style="margin-top:8px">Stop timer</div>
+              <div class="mini-bubble ai">Logged 1.5 hours to Johnson Onboarding. Total project time: 12.25h of 20h budget.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══ How It Works ══ -->
+<section class="how-it-works" id="how-it-works">
+  <div class="container">
+    <div class="hiw-header fade-in">
+      <span class="section-label">How It Works</span>
+      <h2>Up and running in under 10 minutes</h2>
+      <p>We host it, ship you a pre-configured box, or set it up on-site. Your choice.</p>
+    </div>
+    <div class="steps-row fade-in">
+      <div class="step">
+        <div class="step-num">1</div>
+        <h3>Deploy</h3>
+        <p>We host it for you, ship you a pre-configured box, or set it up on-site.</p>
+        <div class="terminal">
+          <code><span class="success">&#x2713;</span> Download</code>
+          <code><span class="success">&#x2713;</span> Install</code>
+          <code><span class="success">&#x2713;</span> Configure</code>
+        </div>
+      </div>
+      <div class="step">
+        <div class="step-num">2</div>
+        <h3>Connect</h3>
+        <p>Link your team's WhatsApp group, Telegram, Slack, or email. The same shared workspace shows up in every channel your team already uses.</p>
+        <div class="app-icons">
+          <div class="app-icon">&#x2708;</div>
+          <div class="app-icon">&#x23;&#xFE0F;&#x20E3;</div>
+          <div class="app-icon">&#x1F4F1;</div>
+        </div>
+      </div>
+      <div class="step">
+        <div class="step-num">3</div>
+        <h3>Go</h3>
+        <p>Your team keeps chatting like they always have &mdash; now with an AI crew in the room. No training, no onboarding, no new app to install.</p>
+        <div style="margin-top:16px;max-width:240px;margin-left:auto;margin-right:auto">
+          <div class="mini-bubble user" style="font-size:0.78rem;padding:8px 12px;border-radius:10px;max-width:100%">What meetings do I have tomorrow?</div>
+          <div class="mini-bubble ai" style="font-size:0.78rem;padding:8px 12px;border-radius:10px;max-width:100%;margin-top:6px;border:1px solid var(--stone-100)">You have 2 meetings: Product review at 10am and a client call with Johnson Corp at 2pm.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══ Deployment Options ══ -->
+<section class="deployment" id="deployment">
+  <div class="container">
+    <div class="deploy-header fade-in">
+      <span class="section-label">Pricing</span>
+      <h2>Simple pricing. No surprises.</h2>
+      <p>Solo from $150/mo, Rent a Room from $75/seat/mo, or Dedicated/Whitelabel — contact us. Save 20% with annual billing.</p>
+      <p style="margin-top:8px; color:var(--accent); font-weight:600;">Every plan includes a 7-day free trial. No credit card required.</p>
+    </div>
+
+    <div class="deploy-grid four-col fade-in">
+      <div class="deploy-card">
+        <span class="deploy-badge self">PERSONAL</span>
+        <span class="card-icon">&#x1F464;</span>
+        <h3>Solo</h3>
+        <div class="card-sub">Your own AI assistant.</div>
+        <div class="price-hint">$150/mo</div>
+        <ul>
+          <li>1 seat, full platform access</li>
+          <li>Slack, WhatsApp &amp; web</li>
+          <li>API integrations &amp; custom tool building</li>
+          <li>Virtually unlimited tokens</li>
+          <li>Automatic backups &amp; file versioning</li>
+          <li>Cloud AI models</li>
+          <li>Cloudflare + SSL + monitoring</li>
+        </ul>
+        <a href="/signup" class="btn-ghost" style="width:100%;text-align:center;display:block">Start Free Trial</a>
+      </div>
+
+      <div class="deploy-card recommended">
+        <span class="deploy-badge rec">RECOMMENDED</span>
+        <span class="card-icon">&#x1F465;</span>
+        <h3>Rent a Room</h3>
+        <div class="card-sub">For teams that need shared AI.</div>
+        <div class="price-hint">$75/seat/mo</div>
+        <ul>
+          <li>Starting from $75 &mdash; 2 seats cost the same as Solo</li>
+          <li>Full platform access per seat</li>
+          <li>API integrations &amp; custom tool building</li>
+          <li>Virtually unlimited tokens</li>
+          <li>Setup, updates, automatic backups handled</li>
+          <li>Cloudflare + SSL + monitoring</li>
+        </ul>
+        <a href="/signup" class="btn-solid" style="width:100%;justify-content:center">Start Free Trial</a>
+      </div>
+
+      <div class="deploy-card">
+        <span class="deploy-badge self">ENTERPRISE</span>
+        <span class="card-icon">&#x1F3E2;</span>
+        <h3>Dedicated / Whitelabel</h3>
+        <div class="card-sub">Your own infrastructure, your brand.</div>
+        <div class="price-hint">Contact Us</div>
+        <ul>
+          <li>Unlimited users</li>
+          <li>Whitelabel with your branding</li>
+          <li>Full source code &mdash; modify anything</li>
+          <li>Run local Ollama models at zero API cost</li>
+          <li>Custom API integrations &amp; tool building</li>
+          <li>Your server, your network, your rules</li>
+          <li>Cloudflare + SSL + monitoring</li>
+        </ul>
+        <a href="mailto:sales@warden.dev" class="btn-solid" style="width:100%;justify-content:center">Get in Touch</a>
+      </div>
+    </div>
+    <div style="text-align:center; margin:24px 0 8px;">
+      <p style="color:var(--stone-600); font-size:0.9rem;">Not sure which plan is right? <a href="" onclick="return openCalendly();" style="color:var(--accent); font-weight:600;">Book a free demo</a> and we'll walk you through it.</p>
+    </div>
+    <div class="wl-card fade-in">
+      <span class="wl-icon">&#x1F91D;</span>
+      <div class="wl-body">
+        <h3>White Label</h3>
+        <p>Offer Warden to your clients under your brand. Your logo, your domain, your pricing. <a href="/signup" style="color:var(--accent); font-weight:600;">Contact us</a> for details.</p>
+      </div>
+    </div>
+
+    <div class="wl-card fade-in" style="margin-top:16px; border: 1px solid rgba(37,99,235,0.15);">
+      <span class="wl-icon">&#x1F9E0;</span>
+      <div class="wl-body">
+        <h3>Custom Model Training &amp; Hosting</h3>
+        <p>Need a model that speaks your industry's language? We train and host custom models tailored to your data, terminology, and workflows &mdash; fine-tuned for your use case and served from your own dedicated infrastructure. No data leaves your environment.</p>
+        <a href="/signup" class="btn-solid" style="margin-top:12px; font-size:0.82rem; padding:8px 18px;">Talk to Us About Custom Models</a>
+      </div>
+    </div>
+
+    <div class="wl-card fade-in" style="margin-top:16px; border: 1px solid rgba(220,38,38,0.15);">
+      <span class="wl-icon">&#x1F1E8;&#x1F1E6;</span>
+      <div class="wl-body">
+        <h3>Canadian Data Sovereignty</h3>
+        <p>Run your Warden on Canadian-only servers with Canadian-made AI models like <a href="https://augureai.ca/" target="_blank" rel="noopener" style="color:var(--accent);font-weight:600;">Augure AI</a>. Your data never leaves the country. Ideal for organizations with residency requirements, government contracts, or privacy-first mandates. Available as an add-on &mdash; not included in the standard token package.</p>
+        <a href="/signup" class="btn-solid" style="margin-top:12px; font-size:0.82rem; padding:8px 18px;">Start Free Trial</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══ Education ══ -->
+<section class="education" id="education">
+  <div class="container">
+    <div class="edu-header fade-in">
+      <span class="section-label">For Educators</span>
+      <h2>Special pricing for schools &amp; districts</h2>
+      <p>Give students and staff a private, secure AI assistant &mdash; with none of the data privacy risks of consumer tools. Training and onboarding included.</p>
+    </div>
+
+    <div class="edu-layout fade-in">
+      <div class="edu-card">
+        <span class="edu-badge">EDUCATION</span>
+        <span class="card-icon">&#x1F3EB;</span>
+        <h3>School &amp; District Plans</h3>
+        <div class="card-sub">Discounted pricing for K&ndash;12, colleges, and universities.</div>
+        <ul>
+          <li>Dedicated instance per school &mdash; fully isolated</li>
+          <li>FERPA-friendly &mdash; data stays on your server</li>
+          <li>No student data sent to third-party AI providers</li>
+          <li>Classroom channels for teachers &amp; departments</li>
+          <li>Custom skills for curriculum, grading, admin tasks</li>
+          <li>Bulk seat pricing &mdash; scales with your institution</li>
+        </ul>
+        <a href="/signup" class="btn-solid" style="width:100%;justify-content:center">Get Education Pricing</a>
+      </div>
+
+      <div class="edu-benefits">
+        <h3>What's included</h3>
+        <ul>
+          <li><span class="edu-emoji">&#x1F393;</span> Onboarding workshop for staff &amp; administrators</li>
+          <li><span class="edu-emoji">&#x1F4DA;</span> Training materials &amp; video walkthroughs</li>
+          <li><span class="edu-emoji">&#x1F6E1;&#xFE0F;</span> Personal data scrubbing built in &mdash; auto-redact student data from uploads</li>
+          <li><span class="edu-emoji">&#x1F527;</span> Help building custom skills for your curriculum</li>
+          <li><span class="edu-emoji">&#x1F4AC;</span> Dedicated support channel with our team</li>
+          <li><span class="edu-emoji">&#x1F4B0;</span> Non-profit &amp; public school discounts available</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="edu-quote fade-in">
+      <span class="edu-emoji">&#x1F4A1;</span>
+      <blockquote>
+        Schools are already using AI tools with zero oversight. Warden gives educators a private, controllable alternative &mdash; where the school owns the data and sets the rules.
+        <cite>&mdash; Built for the educators who care about privacy</cite>
+      </blockquote>
+    </div>
+  </div>
+</section>
+
+<!-- ══ Demo ══ -->
+<section class="demo-section" id="demo">
+  <div class="container">
+    <div class="fade-in" style="text-align:center; margin-bottom:2.5rem;">
+      <span class="section-label">Try It</span>
+      <h2>See the platform for yourself</h2>
+      <p style="max-width:560px; margin:0 auto; color:var(--stone-600);">Click through a fully populated demo &mdash; no signup, no sales call. See what your team and admin would experience on day one.</p>
+    </div>
+
+    <div class="demo-grid fade-in">
+      <a href="/demo-user/" class="demo-card">
+        <div class="demo-card-icon">&#x1F464;</div>
+        <h3>Team Member Dashboard</h3>
+        <p>Chat, projects, kanban tasks, calendar, files, automations, and heartbeat &mdash; the view your team sees every day.</p>
+        <span class="demo-card-cta">Open Demo &rarr;</span>
+      </a>
+      <a href="/demo-admin/" class="demo-card">
+        <div class="demo-card-icon">&#x1F6E1;&#xFE0F;</div>
+        <h3>Admin Dashboard</h3>
+        <p>System overview, all conversations, user management, automation control, file management, and settings.</p>
+        <span class="demo-card-cta">Open Demo &rarr;</span>
+      </a>
+    </div>
+  </div>
+</section>
+
+<!-- ══ Live Workspace ══ -->
+<section class="live-workspace" id="workspace">
+  <div class="container">
+    <div class="lw-header fade-in">
+      <span class="section-label">Live Workspace</span>
+      <h2>Watch your AI think. In real time.</h2>
+      <p>Every Warden session gives your AI a shared terminal and a real browser. You see every command it runs, every page it opens, every line it writes. Nothing happens in a black box.</p>
+    </div>
+
+    <div class="lw-mockup fade-in">
+      <div class="lw-chrome">
+        <div class="chrome-dots"><span class="chrome-dot r"></span><span class="chrome-dot y"></span><span class="chrome-dot g"></span></div>
+        <div class="chrome-title">Warden &mdash; Live Session</div>
+      </div>
+      <div class="lw-body">
+        <div class="lw-chat">
+          <div class="lw-chat-label">Chat</div>
+          <div class="lw-bubble lw-user">Build me a React dashboard with revenue charts</div>
+          <div class="lw-bubble lw-ai">Starting the project. I'll scaffold with Vite, install recharts, and build the dashboard. You can watch in the terminal.</div>
+        </div>
+        <div class="lw-right">
+          <div class="lw-tabs">
+            <div class="lw-tab">Terminal</div>
+            <div class="lw-tab">Browser</div>
+          </div>
+          <div class="lw-panels">
+            <div class="lw-terminal">
+              <div class="lw-term-line lw-prompt">$ npm create vite@latest dashboard</div>
+              <div class="lw-term-line lw-success">Scaffolding project in ./dashboard...</div>
+              <div class="lw-term-line lw-prompt">$ npm install recharts axios</div>
+              <div class="lw-term-line lw-output">added 147 packages in 4.2s</div>
+              <div class="lw-term-line lw-prompt">$ npm run dev</div>
+              <div class="lw-term-line lw-success">VITE v5.2 ready in 320ms<span class="lw-term-cursor"></span></div>
+            </div>
+            <div class="lw-browser">
+              <div class="lw-dash-title">Revenue Dashboard</div>
+              <div class="lw-dash-stats">
+                <div class="lw-dash-stat"><span class="lw-stat-val">$3.1M</span><span class="lw-stat-lbl">Revenue</span></div>
+                <div class="lw-dash-stat"><span class="lw-stat-val">+28%</span><span class="lw-stat-lbl">Growth</span></div>
+                <div class="lw-dash-stat"><span class="lw-stat-val">842</span><span class="lw-stat-lbl">Users</span></div>
+              </div>
+              <div class="lw-chart-bars">
+                <div class="lw-chart-bar"></div>
+                <div class="lw-chart-bar"></div>
+                <div class="lw-chart-bar"></div>
+                <div class="lw-chart-bar"></div>
+                <div class="lw-chart-bar"></div>
+                <div class="lw-chart-bar"></div>
+                <div class="lw-chart-bar"></div>
+                <div class="lw-chart-bar"></div>
+              </div>
+              <div class="lw-chart-labels"><span>Jan</span><span>Feb</span><span>Mar</span><span>Apr</span><span>May</span><span>Jun</span><span>Jul</span><span>Aug</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="lw-features fade-in">
+      <div class="lw-feature">
+        <span class="lw-feature-icon">&#x1F4BB;</span>
+        <h3>Shared Shell</h3>
+        <p>One terminal, both you and AI type. See every command, every output, every change as it happens.</p>
+      </div>
+      <div class="lw-feature">
+        <span class="lw-feature-icon">&#x1F310;</span>
+        <h3>Live Browser</h3>
+        <p>Login once, AI takes over with your session. Watch it navigate, fill forms, and extract data in real time.</p>
+      </div>
+      <div class="lw-feature">
+        <span class="lw-feature-icon">&#x1F680;</span>
+        <h3>Code to Deploy</h3>
+        <p>Watch it build, test, and ship. From first line of code to production deployment, all visible.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══ CTA ══ -->
+<section class="cta-section">
+  <div class="container">
+    <h2>One suite. Your whole team.<br>One AI crew.</h2>
+    <p>Bring your team's chat, projects, files, automations, calendar, and vault together &mdash; with one AI crew across all of them, in the channels you already use, on a server you control.</p>
+    <a href="/signup" class="btn-white">Start Free Trial <svg viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M3 10a.75.75 0 01.75-.75h10.638L10.23 5.29a.75.75 0 111.04-1.08l5.5 5.25a.75.75 0 010 1.08l-5.5 5.25a.75.75 0 11-1.04-1.08l4.158-3.96H3.75A.75.75 0 013 10z" clip-rule="evenodd"/></svg></a>
+    <div class="contact-line">Or talk to us &mdash; <a href="/signup">sales@warden.dev</a></div>
+  </div>
+</section>
+
+</main>
+<!-- ══ Footer ══ -->
+<footer>
+  <div class="container">
+    <div class="footer-grid">
+      <div class="footer-brand">
+        <span class="logo"><img src="/warden-logo-sm.png" alt="Warden" width="42" height="42" class="logo-icon"><span class="logo-text">Warden</span></span>
+        <p>The team collaboration suite with an AI crew built in. Secure, on your own server.</p>
+      </div>
+      <div class="footer-col">
+        <h3 class="footer-heading">Product</h3>
+        <a href="/pages/product.html">Features</a>
+        <a href="/pages/solutions.html">Solutions</a>
+        <a href="/pages/security.html">Security</a>
+        <a href="/pages/pricing.html">Pricing</a>
+        <a href="/pages/dashboard.html">Dashboard</a>
+      </div>
+      <div class="footer-col">
+        <h3 class="footer-heading">Resources</h3>
+        <a href="/pages/docs.html">Documentation</a>
+        <a href="/pages/blog.html">Blog</a>
+        <a href="/signup">Contact</a>
+        <a href="/login">Dashboard</a>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      &copy; 2026 Warden Labs.
+    </div>
+  </div>
+</footer>
+
+<script>
+// Intersection Observer for scroll-triggered fade-ins
+const observer = new IntersectionObserver((entries) => {
+  entries.forEach((entry) => {
+    if (entry.isIntersecting) {
+      entry.target.classList.add('visible');
+    }
+  });
+}, { threshold: 0.1, rootMargin: '0px 0px -40px 0px' });
+
+document.querySelectorAll('.fade-in').forEach((el) => observer.observe(el));
+</script>
+
+<script src="/v2/preregister.js"></script>
+</body>
+</html>

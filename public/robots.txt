@@ -1,0 +1,21 @@
+User-agent: facebookexternalhit
+Allow: /
+
+User-agent: Twitterbot
+Allow: /
+
+User-agent: LinkedInBot
+Allow: /
+
+User-agent: Googlebot
+Allow: /
+
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /v2/admin/
+Disallow: /v2/user/
+Disallow: /v2/webdev/
+Disallow: /login
+
+Sitemap: https://warden.dev/sitemap.xml

@@ -1,0 +1,1456 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#2563eb">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" type="image/png" href="/warden-logo.png">
+<link rel="apple-touch-icon" href="/warden-logo.png">
+<title>Warden User Demo</title>
+<meta name="description" content="Warden User Dashboard - Chat, files, tasks, and automations.">
+<meta name="robots" content="noindex, nofollow">
+<link rel="stylesheet" href="/user/css/style.css?v=38">
+</head>
+<body>
+<div style="background:linear-gradient(90deg,#6366f1,#3b82f6);color:#fff;text-align:center;padding:8px 16px;font-size:.85rem;font-weight:500;z-index:9999;position:relative">Interactive demo with sample data <a href="/pages/dashboard.html" style="color:#fff;text-decoration:underline;margin-left:8px">Back to product page</a></div>
+
+<!-- User Selection Screen (legacy - login now at /) -->
+<div id="userSelectScreen" style="display:none;"></div>
+
+<!-- Password Modal -->
+<div id="passwordModal" class="password-modal-overlay">
+  <div class="password-modal-backdrop" onclick="UserDash.closePasswordModal()"></div>
+  <div class="password-modal-card">
+    <h2 id="passwordModalTitle">Enter Password</h2>
+    <p id="passwordModalDesc" class="password-desc"></p>
+    <div id="passwordUserBadge" class="password-badge"></div>
+    <form id="passwordForm" onsubmit="event.preventDefault();UserDash.submitPassword();">
+      <input type="password" id="passwordInput" placeholder="Password" autocomplete="current-password">
+      <input type="password" id="passwordConfirm" placeholder="Confirm password" autocomplete="new-password" style="display:none;">
+      <p id="passwordRequirements" class="password-requirements">
+        At least 6 characters, one uppercase letter, one number, and one special character
+      </p>
+      <p id="passwordError" class="password-error"></p>
+      <button type="submit" id="passwordSubmitBtn" class="password-submit-btn">
+        Login
+      </button>
+    </form>
+    <button id="passwordBackBtn" onclick="UserDash.closePasswordModal()" class="password-back-btn">
+      Back
+    </button>
+  </div>
+</div>
+
+<!-- Dashboard (hidden until user selected) -->
+<div class="app hidden" id="app">
+  <!-- Sidebar -->
+  <aside class="sidebar" id="sidebar">
+    <div class="sidebar-logo">
+      <img src="/warden-logo.png" alt="Warden" class="sidebar-logo-img">
+    </div>
+    <nav class="sidebar-nav">
+      <a class="nav-item active" data-view="home" data-tooltip="Home">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+        <span class="nav-label">Home</span>
+      </a>
+      <a class="nav-item" data-view="chat" data-tooltip="Chat">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>
+        <span class="nav-label">Chat</span>
+      </a>
+      <a class="nav-item" data-view="talk" data-tooltip="Talk">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z"/><path d="M19 10v2a7 7 0 01-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+        <span class="nav-label">Talk</span>
+      </a>
+      <a class="nav-item" data-view="files" data-tooltip="Files">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/></svg>
+        <span class="nav-label">Files</span>
+      </a>
+      <a class="nav-item" data-view="email" data-tooltip="Email">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+        <span class="nav-label">Email</span>
+      </a>
+      <a class="nav-item" data-view="projects" data-tooltip="Projects">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+        <span class="nav-label">Projects</span>
+      </a>
+      <a class="nav-item" data-view="alarms" data-tooltip="Alarms">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg>
+        <span class="nav-label">Alarms</span>
+      </a>
+      <a class="nav-item" data-view="calendar" data-tooltip="Calendar">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+        <span class="nav-label">Calendar</span>
+      </a>
+      <a class="nav-item" data-view="automater" data-tooltip="Schedules">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+        <span class="nav-label">Schedules</span>
+      </a>
+      <a class="nav-item" data-view="heartbeat" data-tooltip="Heartbeat">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+        <span class="nav-label">Heartbeat</span>
+      </a>
+      <a class="nav-item" data-view="vault" data-tooltip="Vault">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg>
+        <span class="nav-label">Vault</span>
+      </a>
+      <a class="nav-item" data-view="apikeys" data-tooltip="Usage">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 11-7.778 7.778 5.5 5.5 0 017.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>
+        <span class="nav-label">API Keys</span>
+      </a>
+      <a class="nav-item" data-view="actions" data-tooltip="Quick Actions">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+        <span class="nav-label">Actions</span>
+      </a>
+      <a class="nav-item" id="btnFullscreen" onclick="event.stopPropagation();UserDash.toggleFullscreen&&UserDash.toggleFullscreen()" style="margin-top:auto;cursor:pointer;" data-tooltip="Fullscreen">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 00-2 2v3"/><path d="M21 8V5a2 2 0 00-2-2h-3"/><path d="M3 16v3a2 2 0 002 2h3"/><path d="M16 21h3a2 2 0 002-2v-3"/></svg>
+        <span class="nav-label">Fullscreen</span>
+      </a>
+    </nav>
+    <div class="sidebar-footer">
+      <button class="sidebar-logout-btn" id="btnLogout" data-tooltip="Log out">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+        <span class="nav-label">Log out</span>
+      </button>
+    </div>
+  </aside>
+
+  <!-- Main -->
+  <div class="main">
+    <!-- Topbar -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="topbar-user" id="topbarUser"></div>
+      </div>
+      <div class="topbar-right">
+        <div class="notif-wrap">
+          <button class="topbar-btn notif-btn" id="btnNotifications" title="Notifications">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg>
+            <span class="notif-badge hidden" id="notifBadge">0</span>
+          </button>
+          <div class="notif-dropdown hidden" id="notifDropdown">
+            <div class="notif-dropdown-header">
+              <span>Notifications</span>
+              <button class="notif-clear-btn" id="notifClearAll">Clear all</button>
+            </div>
+            <div class="notif-dropdown-list" id="notifDropdownList">
+              <div class="notif-empty">No notifications</div>
+            </div>
+          </div>
+        </div>
+        <button class="topbar-btn" id="btnThemeToggle" title="Toggle dark mode">
+          <svg id="themeIconSun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+          <svg id="themeIconMoon" class="hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg>
+        </button>
+
+        <button class="topbar-btn" id="btnHelp" title="Help & Tour">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 015.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+        </button>
+        <button class="btn btn-ghost btn-sm" id="btnSwitchUser">Switch User</button>
+        <button class="btn btn-ghost btn-sm fs-topbar" id="fsToggle" title="Fullscreen">
+          <svg id="fsExpand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="16" height="16"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+          <svg id="fsCompress" style="display:none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="16" height="16"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Content + Right Sidebar -->
+    <div class="content-wrap">
+    <div class="content">
+      <!-- Home -->
+      <section class="view active" id="view-home">
+        <div class="home-container">
+          <div class="home-greeting" id="homeGreeting">
+            <h1 class="home-title">Welcome back</h1>
+            <p class="home-subtitle">Here's what's happening across your workspace.</p>
+          </div>
+
+          <div class="home-stats" id="homeStats">
+            <div class="home-stat-card" onclick="UserDash.navigateTo('projects')" style="cursor:pointer">
+              <div class="home-stat-icon" style="background:rgba(59,130,246,0.1);color:#3b82f6;">
+                <svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+              </div>
+              <div class="home-stat-value" id="statProjects">–</div>
+              <div class="home-stat-label">Active Projects</div>
+            </div>
+            <div class="home-stat-card" onclick="UserDash.navigateTo('files')" style="cursor:pointer">
+              <div class="home-stat-icon" style="background:rgba(16,185,129,0.1);color:#10b981;">
+                <svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/></svg>
+              </div>
+              <div class="home-stat-value" id="statFiles">–</div>
+              <div class="home-stat-label">Files</div>
+            </div>
+            <div class="home-stat-card" onclick="UserDash.navigateTo('automater')" style="cursor:pointer">
+              <div class="home-stat-icon" style="background:rgba(245,158,11,0.1);color:#f59e0b;">
+                <svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+              </div>
+              <div class="home-stat-value" id="statAutomations">–</div>
+              <div class="home-stat-label">Automations</div>
+            </div>
+            <div class="home-stat-card" onclick="UserDash.navigateTo('chat')" style="cursor:pointer">
+              <div class="home-stat-icon" style="background:rgba(139,92,246,0.1);color:#8b5cf6;">
+                <svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>
+              </div>
+              <div class="home-stat-value" id="statMessages">–</div>
+              <div class="home-stat-label">Active Chats</div>
+            </div>
+          </div>
+
+          <!-- My Tasks (full width above grid) -->
+          <div class="home-card" style="margin-bottom:20px">
+            <div class="home-card-header">
+              <h3>My Tasks</h3>
+              <button class="btn btn-accent btn-sm" onclick="UserDash.openQuickTask()">+ Quick Task</button>
+            </div>
+            <div id="homeTasksList" class="home-tasks-list">
+              <div class="home-empty-state"><p>Loading...</p></div>
+            </div>
+          </div>
+
+          <div class="home-grid home-grid-dashboard">
+            <!-- Project Progress -->
+            <div class="home-card home-projects-card">
+              <div class="home-card-header">
+                <h3>Project Progress</h3>
+                <button class="btn btn-ghost btn-sm" onclick="UserDash.navigateTo('projects')">View All</button>
+              </div>
+              <div id="homeProjectsList" class="home-projects-list">
+                <div class="home-empty-state"><p>Loading...</p></div>
+              </div>
+            </div>
+
+            <!-- Upcoming Deliverables -->
+            <div class="home-card home-deliverables-card">
+              <div class="home-card-header">
+                <h3>Upcoming Deliverables</h3>
+              </div>
+              <div id="homeDeliverablesList" class="home-deliverables-list">
+                <div class="home-empty-state"><p>Loading...</p></div>
+              </div>
+            </div>
+
+            <!-- Blockers -->
+            <div class="home-card home-blockers-card">
+              <div class="home-card-header">
+                <h3>Active Blockers</h3>
+              </div>
+              <div id="homeBlockersList" class="home-blockers-list">
+                <div class="home-empty-state"><p>Loading...</p></div>
+              </div>
+            </div>
+
+            <!-- Sessions -->
+            <div class="home-card home-sessions-card">
+              <div class="home-card-header">
+                <h3>Sessions</h3>
+              </div>
+              <div class="home-sessions-list" id="homeSessionsList">
+                <div class="home-empty-state"><p>Loading...</p></div>
+              </div>
+            </div>
+
+            <!-- Recent Activity -->
+            <div class="home-card home-activity-card">
+              <div class="home-card-header">
+                <h3>Recent Activity</h3>
+              </div>
+              <div class="home-activity-list" id="homeActivityList">
+                <div class="home-empty-state"><p>Loading...</p></div>
+              </div>
+            </div>
+
+            <!-- Time Logged -->
+            <div class="home-card home-time-card">
+              <div class="home-card-header">
+                <h3>Time Logged</h3>
+              </div>
+              <div id="homeTimeSummary" class="home-time-summary">
+                <div class="home-empty-state"><p>Loading...</p></div>
+              </div>
+            </div>
+
+          </div>
+        </div>
+      </section>
+
+      <!-- Chat -->
+      <section class="view" id="view-chat">
+        <div class="chat-header">
+          <select class="session-select" id="chatSessionSelect"></select>
+          <div class="session-badges" id="sessionBadges"></div>
+        </div>
+        <div class="chat-messages" id="chatMessages">
+          <div class="chat-empty-state" id="chatEmptyState">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="width:48px;height:48px;opacity:0.4"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>
+            <p class="empty-title">No messages yet</p>
+            <p class="empty-desc">Start a conversation with your assistant.</p>
+          </div>
+        </div>
+        <div class="voice-status hidden" id="voiceStatus">
+          <span class="voice-status-dot"></span>
+          <span class="voice-status-text" id="voiceStatusText">Listening...</span>
+        </div>
+        <div class="drop-overlay hidden" id="chatDropOverlay">
+          <div class="drop-overlay-content">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:48px;height:48px"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <p>Drop to attach file</p>
+          </div>
+        </div>
+        <div class="chat-input-area">
+          <input type="file" id="chatFileInput" hidden>
+          <div class="chat-input-tools">
+            <select id="modelSelect" class="model-select" title="Model">
+              <option value="">Auto</option>
+              <option value="opus">Opus</option>
+              <option value="sonnet">Sonnet</option>
+            </select>
+            <button class="attach-btn" id="chatAttachBtn" title="Attach file">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48"/></svg>
+            </button>
+            <button class="voice-btn" id="voiceBtn" title="Tap to talk">
+              <svg class="voice-mic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z"/><path d="M19 10v2a7 7 0 01-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+            </button>
+            <div style="flex:1"></div>
+          </div>
+          <div class="chat-input-row">
+            <textarea id="chatInput" placeholder="Message your assistant..." rows="1"></textarea>
+            <button class="chat-send-btn" id="chatSend" title="Send message">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Files -->
+      <section class="view" id="view-files">
+        <div class="view-header">
+          <h2 class="view-title">Files</h2>
+          <div class="file-toolbar" id="fileToolbar">
+            <button class="btn btn-primary btn-sm" id="btnUpload">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:14px;height:14px"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              Upload
+            </button>
+            <input type="file" id="fileUploadInput" multiple hidden>
+            <button class="btn btn-ghost btn-sm" id="btnNewFolder" title="New Folder">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/></svg>
+              New Folder
+            </button>
+            <button class="btn btn-ghost btn-sm" id="btnSelectAll" title="Select All">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 12l2 2 4-4"/></svg>
+              Select All
+            </button>
+            <button class="btn btn-ghost btn-sm" id="btnFileRename" title="Rename" disabled>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+              Rename
+            </button>
+            <span class="toolbar-spacer"></span>
+            <button class="btn btn-ghost btn-sm" id="btnFileDownload" title="Download" disabled>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              Download
+            </button>
+            <button class="btn btn-danger btn-sm" id="btnFileDelete" title="Delete" disabled>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"/></svg>
+              Delete
+            </button>
+          </div>
+        </div>
+        <div class="breadcrumbs" id="breadcrumbs"></div>
+        <div class="file-toolbar file-toolbar-secondary" id="fileToolbarSecondary">
+          <button class="btn btn-ghost btn-sm hidden" id="btnFileCut" title="Cut" disabled>Cut</button>
+          <button class="btn btn-ghost btn-sm hidden" id="btnFileCopy" title="Copy" disabled>Copy</button>
+          <button class="btn btn-ghost btn-sm hidden" id="btnFilePaste" title="Paste" disabled>Paste</button>
+          <button class="btn btn-ghost btn-sm hidden" id="btnScrubSelected">Remove Personal Info</button>
+          <button class="btn btn-ghost btn-sm" id="btnScrubAll">Remove All Personal Info</button>
+          <label class="scrub-toggle" title="Automatically remove personal information from uploaded files">
+            <input type="checkbox" id="scrubOnUpload"> Scrub on upload
+          </label>
+        </div>
+        <div class="file-list" id="fileList" data-drop-zone>
+          <div class="empty-state"><p class="empty-title">Loading sessions...</p></div>
+        </div>
+        <div class="drop-overlay hidden" id="dropOverlay">
+          <div class="drop-overlay-content">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="48" height="48"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <p>Drop files here to upload</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Projects -->
+      <section class="view" id="view-projects">
+        <!-- Project List -->
+        <div id="projectListView" style="display:flex;flex-direction:column;height:100%;overflow:hidden">
+          <div class="view-header">
+            <h2 class="view-title">Projects</h2>
+            <div style="display:flex;gap:8px;align-items:center">
+              <select id="projectGroupFilter" class="input" style="min-width:140px;height:32px;font-size:.8rem;padding:0 8px"></select>
+              <button class="btn btn-ghost btn-sm" id="btnProjectArchive">Archive</button>
+              <button class="btn btn-accent btn-sm" id="btnNewProject">+ New Project</button>
+            </div>
+          </div>
+          <div class="view-body-padded" style="overflow-y:auto">
+            <div class="project-list" id="projectList">
+              <div class="empty-state"><p class="empty-title">No projects yet</p></div>
+            </div>
+            <div class="project-archive-list hidden" id="projectArchiveList"></div>
+          </div>
+        </div>
+
+        <!-- Project Detail -->
+        <div id="projectDetailView" class="hidden" style="display:flex;flex-direction:column;height:100%;overflow-y:auto;padding:0 24px 24px">
+          <div class="project-detail-header">
+            <button class="btn btn-ghost btn-sm" id="btnBackToProjects">&larr; Back</button>
+            <h2 class="project-detail-name" id="projectDetailName"></h2>
+            <span class="project-status-badge" id="projectDetailStatus"></span>
+            <span class="project-code-badge" id="projectDetailCode"></span>
+          </div>
+          <div class="project-progress-wrap">
+            <div class="project-progress-bar">
+              <div class="project-progress-fill" id="projectProgressFill"></div>
+            </div>
+            <span class="project-progress-text" id="projectProgressText">0%</span>
+          </div>
+          <div class="project-detail-actions">
+            <button class="btn btn-ghost btn-sm" id="btnEditProject">Edit</button>
+            <button class="btn btn-ghost btn-sm" style="color:var(--success)" id="btnCompleteProject">Complete</button>
+            <button class="btn btn-ghost btn-sm" style="color:var(--warning)" id="btnArchiveProject">Archive</button>
+            <button class="btn btn-danger btn-sm" id="btnDeleteProject">Delete</button>
+          </div>
+          <div class="project-tabs">
+            <button class="project-tab active" data-ptab="overview">Overview</button>
+            <button class="project-tab" data-ptab="work-tasks">Tasks</button>
+            <button class="project-tab" data-ptab="deliverables">Deliverables</button>
+            <button class="project-tab" data-ptab="priorities">Priorities</button>
+            <button class="project-tab" data-ptab="financials">Financials</button>
+            <button class="project-tab" data-ptab="blockers">Blockers</button>
+            <button class="project-tab" data-ptab="timesheet">Timesheet</button>
+          </div>
+
+          <!-- Overview Tab -->
+          <div class="project-tab-content active" id="ptab-overview">
+            <div class="project-overview-grid" id="projectOverview"></div>
+          </div>
+
+          <!-- Work Tasks Tab -->
+          <div class="project-tab-content" id="ptab-work-tasks">
+            <div class="project-section-header">
+              <h3>Tasks</h3>
+              <button class="btn btn-accent btn-sm" id="btnAddWorkTask">+ Add Task</button>
+            </div>
+            <div id="projectWorkTasksList"></div>
+          </div>
+
+          <!-- Deliverables Tab -->
+          <div class="project-tab-content" id="ptab-deliverables">
+            <div class="project-section-header">
+              <h3>Deliverables</h3>
+              <button class="btn btn-accent btn-sm" id="btnAddDeliverable">+ Add</button>
+            </div>
+            <div id="deliverablesList"></div>
+          </div>
+
+          <!-- Priorities Tab -->
+          <div class="project-tab-content" id="ptab-priorities">
+            <div class="project-section-header">
+              <h3>Priorities</h3>
+              <button class="btn btn-accent btn-sm" id="btnAddPriority">+ Add</button>
+            </div>
+            <div id="prioritiesList"></div>
+          </div>
+
+          <!-- Financials Tab -->
+          <div class="project-tab-content" id="ptab-financials">
+            <div id="financialsContent"></div>
+          </div>
+
+          <!-- Blockers Tab -->
+          <div class="project-tab-content" id="ptab-blockers">
+            <div class="project-section-header">
+              <h3>Blockers</h3>
+              <button class="btn btn-accent btn-sm" id="btnAddBlocker">+ Add</button>
+            </div>
+            <div id="blockersList"></div>
+          </div>
+
+          <!-- Timesheet Tab -->
+          <div class="project-tab-content" id="ptab-timesheet">
+            <div class="project-section-header">
+              <h3>Timesheet</h3>
+              <button class="btn btn-accent btn-sm" id="btnAddTimeEntry">+ Log Time</button>
+            </div>
+            <div id="timesheetSummary"></div>
+            <div id="timesheetEntries"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Calendar -->
+      <section class="view" id="view-calendar">
+        <div class="view-header">
+          <h2 class="view-title" id="calendarTitle">Calendar</h2>
+          <div style="display:flex;gap:8px;align-items:center">
+            <button class="btn btn-ghost btn-sm" id="btnCalPrev">&larr;</button>
+            <button class="btn btn-ghost btn-sm" id="btnCalToday">Today</button>
+            <button class="btn btn-ghost btn-sm" id="btnCalNext">&rarr;</button>
+            <select class="filter-select" id="calViewMode">
+              <option value="month">Month</option>
+              <option value="week">Week</option>
+            </select>
+            <button class="btn btn-ghost btn-sm" id="btnCalImport">Import</button>
+            <button class="btn btn-ghost btn-sm" id="btnCalExport">Export</button>
+            <button class="btn btn-accent btn-sm" id="btnCalNewEvent">+ Event</button>
+          </div>
+        </div>
+        <div class="cal-grid-wrap" id="calendarGrid"></div>
+        <div class="cal-day-events hidden" id="calDayEvents">
+          <h3 class="cal-day-title" id="calDayTitle"></h3>
+          <div id="calDayEventList"></div>
+        </div>
+      </section>
+
+      <!-- Calendar Event Modal -->
+      <div class="modal-overlay hidden" id="calEventModal">
+        <div class="modal-backdrop"></div>
+        <div class="modal">
+          <div class="modal-header">
+            <span class="modal-title" id="calEventModalTitle">New Event</span>
+            <button class="modal-close" id="btnCalEventClose">&times;</button>
+          </div>
+          <div class="modal-body">
+            <div class="form-group">
+              <label>Title</label>
+              <input type="text" class="form-input" id="calEventTitle" placeholder="Event title">
+            </div>
+            <div class="form-row">
+              <div class="form-group" style="flex:1">
+                <label>Start</label>
+                <input type="datetime-local" class="form-input" id="calEventStart">
+              </div>
+              <div class="form-group" style="flex:1">
+                <label>End</label>
+                <input type="datetime-local" class="form-input" id="calEventEnd">
+              </div>
+            </div>
+            <div class="form-group">
+              <label><input type="checkbox" id="calEventAllDay"> All day</label>
+            </div>
+            <div class="form-group">
+              <label>Description</label>
+              <textarea class="form-input" id="calEventDesc" rows="3" placeholder="Optional description"></textarea>
+            </div>
+            <div class="form-group">
+              <label>Location</label>
+              <input type="text" class="form-input" id="calEventLocation" placeholder="Optional location">
+            </div>
+            <div class="form-row">
+              <div class="form-group" style="flex:1">
+                <label>Color</label>
+                <select class="form-input" id="calEventColor">
+                  <option value="">Default</option>
+                  <option value="#6366f1">Purple</option>
+                  <option value="#10b981">Green</option>
+                  <option value="#f59e0b">Amber</option>
+                  <option value="#ef4444">Red</option>
+                  <option value="#3b82f6">Blue</option>
+                  <option value="#ec4899">Pink</option>
+                </select>
+              </div>
+              <div class="form-group" style="flex:1">
+                <label>Link to Task</label>
+                <select class="form-input" id="calEventTask">
+                  <option value="">None</option>
+                </select>
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px">
+              <button class="btn btn-danger btn-sm hidden" id="btnCalEventDelete">Delete</button>
+              <button class="btn btn-accent btn-sm" id="btnCalEventSave">Save</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Calendar Import Modal -->
+      <div class="modal-overlay hidden" id="calImportModal">
+        <div class="modal-backdrop"></div>
+        <div class="modal">
+          <div class="modal-header">
+            <span class="modal-title">Import Calendar</span>
+            <button class="modal-close" onclick="UserDash.closeModal('calImportModal')">&times;</button>
+          </div>
+          <div class="modal-body">
+            <p style="margin-bottom:12px">Upload an .ics file to import events.</p>
+            <input type="file" accept=".ics" id="calImportFile">
+            <div id="calImportStatus" style="margin-top:12px"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Schedules -->
+      <section class="view" id="view-automater">
+        <div class="view-header">
+          <h2 class="view-title">Scheduled Tasks</h2>
+          <button class="btn btn-accent btn-sm" id="btnNewAuto">+ New Schedule</button>
+        </div>
+        <div class="view-body-padded">
+          <div class="info-banner info-banner-subtle">
+            <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+            <span>Automations run daily at the time you set. The AI receives your prompt and takes action.</span>
+          </div>
+          <div class="auto-form hidden" id="autoForm">
+            <div class="auto-form-inner">
+              <span class="auto-form-label">Every day at</span>
+              <input type="time" class="auto-time-input" id="autoTimeInput">
+              <span class="auto-form-label">do this:</span>
+              <input type="text" class="auto-action-input" id="autoActionInput" placeholder="What should the assistant do?">
+              <button class="btn btn-accent btn-sm" id="btnSaveAuto">Save</button>
+              <button class="btn btn-ghost btn-sm" id="btnCancelAuto">Cancel</button>
+            </div>
+          </div>
+          <div class="auto-templates" id="autoTemplates">
+            <p class="auto-templates-label">Popular schedules:</p>
+            <div class="auto-templates-grid" id="autoTemplatesGrid"></div>
+          </div>
+          <div class="auto-list" id="autoList">
+            <div class="empty-state"><p class="empty-title">No automations yet</p></div>
+          </div>
+        </div>
+      </section>
+
+    <!-- Alarms -->
+    <section class="view" id="view-alarms">
+      <div class="view-header">
+        <h2 class="view-title">Alarms</h2>
+        <button class="btn btn-accent btn-sm" id="btn-new-alarm">+ New Alarm</button>
+      </div>
+      <div class="view-body-padded">
+        <div class="info-banner info-banner-subtle">
+          <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg>
+          <span>Set reminders and deadlines. Alarms play a sound and show a notification when they fire.</span>
+        </div>
+        <div id="alarm-list"></div>
+      </div>
+    </section>
+
+      <!-- Quick Actions -->
+      <!-- Usage Dashboard -->
+      <section class="view" id="view-apikeys">
+        <div class="view-header">
+          <h2 class="view-title">Usage</h2>
+        </div>
+        <div class="view-body-padded">
+          <!-- Ollama Usage -->
+          <div class="usage-model-grid" id="usageModelGrid"></div>
+          <!-- Daily Chart -->
+          <div class="usage-daily-section" id="usageDailySection"></div>
+          <!-- API Keys -->
+          <div class="usage-keys-section">
+            <h3 style="margin:0 0 12px;font-size:1rem">API Keys</h3>
+            <div class="apikey-form" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:16px">
+              <div>
+                <label style="font-size:12px;color:var(--text-tertiary);display:block;margin-bottom:4px">Provider</label>
+                <select id="apiKeyType" class="input" style="width:100%">
+                  <option value="anthropic-api">Claude (API Key)</option>
+                  <option value="anthropic-oauth">Claude (OAuth)</option>
+                  <option value="openai-api">OpenAI (API Key)</option>
+                  <option value="openai-oauth">OpenAI (OAuth)</option>
+                  <option value="kimi">Kimi (Moonshot)</option>
+                  <option value="deepseek">DeepSeek</option>
+                  <option value="groq">Groq</option>
+                  <option value="custom">Other / Custom</option>
+                </select>
+              </div>
+              <div>
+                <label style="font-size:12px;color:var(--text-tertiary);display:block;margin-bottom:4px">Label</label>
+                <input type="text" id="apiKeyLabel" class="input" placeholder="e.g. My Kimi Key" style="width:100%">
+              </div>
+              <div style="grid-column:1/-1">
+                <label style="font-size:12px;color:var(--text-tertiary);display:block;margin-bottom:4px">API Key</label>
+                <input type="password" id="apiKeyInput" class="input" placeholder="Paste your API key..." style="width:100%">
+              </div>
+              <div id="apiKeyBaseUrlRow">
+                <label style="font-size:12px;color:var(--text-tertiary);display:block;margin-bottom:4px">Base URL</label>
+                <input type="text" id="apiKeyBaseUrl" class="input" placeholder="https://api.example.com/v1" style="width:100%">
+              </div>
+              <div id="apiKeyDefaultModelRow">
+                <label style="font-size:12px;color:var(--text-tertiary);display:block;margin-bottom:4px">Default Model</label>
+                <input type="text" id="apiKeyDefaultModel" class="input" placeholder="e.g. gpt-4o" style="width:100%">
+              </div>
+              <div style="grid-column:1/-1;display:flex;justify-content:flex-end">
+                <button class="btn btn-accent btn-sm" id="btnAddApiKey">Add Key</button>
+              </div>
+            </div>
+            <div id="apiKeysList"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="view" id="view-actions">
+        <div class="view-header">
+          <h2 class="view-title">Quick Actions</h2>
+        </div>
+        <div class="view-body-padded">
+          <div class="info-banner info-banner-subtle">
+            <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+            <span>One-touch prompts. Click to customize and send to your assistant.</span>
+          </div>
+          <div class="actions-search">
+            <input type="text" id="actionsSearch" placeholder="Search actions..." class="actions-search-input">
+          </div>
+          <div id="actionsGrid"></div>
+        </div>
+      </section>
+
+      <!-- Email -->
+      <section class="view" id="view-email">
+        <div class="email-security-banner" id="emailSecurityBanner">
+          <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg>
+          <span id="emailSecurityText">Read-Only Mode — Your emails are protected. Sending is disabled.</span>
+        </div>
+        <div class="email-layout">
+          <div class="email-sidebar-panel">
+            <div class="email-account-section">
+              <label class="email-section-label">Account</label>
+              <select class="email-account-select" id="emailAccountSelect"></select>
+              <div class="email-account-actions">
+                <button class="email-action-btn" id="btnAddEmailAccount" title="Add account">
+                  <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                </button>
+                <button class="email-action-btn" id="btnEditEmailAccount" title="Edit account">
+                  <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+                </button>
+                <button class="email-action-btn danger" id="btnDeleteEmailAccount" title="Delete account">
+                  <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"/></svg>
+                </button>
+              </div>
+            </div>
+            <div class="email-folder-list">
+              <div class="email-folder active" data-folder="INBOX">
+                <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11L2 12v6a2 2 0 002 2h16a2 2 0 002-2v-6l-3.45-6.89A2 2 0 0016.76 4H7.24a2 2 0 00-1.79 1.11z"/></svg>
+                Inbox
+                <span class="email-folder-count" id="emailInboxCount"></span>
+              </div>
+              <div class="email-folder" data-folder="Sent">
+                <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+                Sent
+              </div>
+              <div class="email-folder" data-folder="Drafts">
+                <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+                Drafts
+              </div>
+            </div>
+            <div class="email-sidebar-footer">
+              <button class="btn btn-sm" id="btnRefreshEmail" style="width:100%;">
+                <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 11-2.12-9.36L23 10"/></svg>
+                Refresh
+              </button>
+              <button class="btn btn-sm btn-accent" id="btnCompose" style="width:100%;margin-top:6px;">
+                <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                Compose
+              </button>
+            </div>
+          </div>
+          <div class="email-main-panel">
+            <div class="email-search-bar">
+              <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+              <input type="text" id="emailSearchInput" placeholder="Search emails..." class="email-search-input">
+            </div>
+            <div class="email-inbox" id="emailInbox">
+              <div class="email-empty-state">
+                <svg width="40" height="40" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24" style="opacity:0.3"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+                <p>Select an account to view emails</p>
+              </div>
+            </div>
+          </div>
+          <div class="email-reader-panel hidden" id="emailReaderPanel">
+            <div class="email-reader-header">
+              <button class="email-reader-close" id="btnCloseReader" title="Close">
+                <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+              </button>
+              <h3 class="email-reader-subject" id="emailReaderSubject"></h3>
+            </div>
+            <div class="email-reader-meta" id="emailReaderMeta"></div>
+            <div class="email-reader-body" id="emailReaderBody"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Heartbeat -->
+      <section class="view" id="view-heartbeat">
+        <div class="view-header">
+          <h2 class="view-title">Heartbeat</h2>
+          <div style="display:flex;gap:8px;align-items:center">
+            <select class="model-select" id="heartbeatModelSelect" title="Model">
+              <option value="">Auto</option>
+              <option value="opus">Opus</option>
+              <option value="sonnet">Sonnet</option>
+            </select>
+            <label class="view-toggle-label">
+              <label class="toggle-switch"><input type="checkbox" id="heartbeatToggle"><span class="toggle-slider"></span></label> Enable
+            </label>
+            <button class="btn btn-accent btn-sm" id="btnSaveHeartbeat">Save</button>
+          </div>
+        </div>
+        <div class="view-body-padded">
+          <div class="info-banner">
+            <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+            <div>
+              <strong>Runs every hour</strong> — the AI reads these instructions and executes them automatically.
+              <span id="heartbeatStatus" style="margin-left:4px"></span>
+            </div>
+          </div>
+          <div class="editor-card">
+            <div class="editor-card-header">
+              <span class="editor-card-label">Instructions</span>
+              <span class="editor-card-hint">Markdown supported</span>
+            </div>
+            <textarea id="heartbeatEditor" class="editor-textarea" placeholder="# Heartbeat Instructions
+
+Write what you want the AI to do periodically. For example:
+
+- Check my email and summarize anything new
+- Review TODO.md and remind me of overdue items
+- Update JOURNAL.md with a status entry"></textarea>
+          </div>
+        </div>
+      </section>
+
+      <!-- Vault -->
+      <section class="view" id="view-vault">
+        <div class="view-header">
+          <h2 class="view-title">Vault</h2>
+        </div>
+        <div class="view-body-padded" style="flex:1;display:flex;flex-direction:column;overflow:hidden;padding-bottom:0">
+        <div class="info-banner info-banner-subtle" style="flex-shrink:0">
+          <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg>
+          <span>Files with personal information removed. Restore to put back the original.</span>
+        </div>
+        <div class="vault-layout" style="flex:1;overflow:hidden">
+          <div class="vault-list" id="vaultList">
+            <div class="empty-state"><p class="empty-title">No scrubbed files yet</p></div>
+          </div>
+          <div class="vault-detail hidden" id="vaultDetail">
+            <div class="vault-detail-header">
+              <span class="vault-detail-title" id="vaultDetailTitle"></span>
+              <div class="vault-detail-actions">
+                <button class="btn btn-primary btn-sm" id="btnVaultRestore">Restore</button>
+                <button class="btn btn-danger btn-sm" id="btnVaultDelete">Remove</button>
+                <button class="btn btn-ghost btn-sm" id="btnVaultClose">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:16px;height:16px"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                </button>
+              </div>
+            </div>
+            <div class="vault-tabs">
+              <button class="vault-tab active" data-tab="scrubbed">Scrubbed</button>
+              <button class="vault-tab" data-tab="mapping">Mapping</button>
+            </div>
+            <div class="vault-dict-bar" id="vaultDictBar">
+              <input type="text" class="vault-dict-input" id="vaultDictInput" placeholder="Type word to add to scrub dictionary...">
+              <button class="btn btn-accent btn-sm" id="btnVaultDictAdd">Add</button>
+              <span class="vault-dict-hint">Select text in the preview to quick-add</span>
+            </div>
+            <div class="vault-detail-body">
+              <pre class="vault-content" id="vaultScrubbedContent"></pre>
+              <div class="vault-mapping hidden" id="vaultMappingContent"></div>
+            </div>
+          </div>
+        </div>
+        </div>
+      </section>
+
+      <!-- Talk -->
+      <section class="view" id="view-talk">
+        <div class="talk-container">
+          <div class="talk-header">
+            <h2 class="talk-title">Talk</h2>
+            <div class="talk-controls">
+              <select id="talkModelSelect" class="talk-model-select" title="Model">
+                <option value="">Auto</option>
+                <option value="opus">Opus</option>
+                <option value="sonnet">Sonnet</option>
+                <option value="haiku">Haiku (Quick)</option>
+              </select>
+              <select id="talkSessionSelect" class="talk-session-select" title="Chat session">
+                <option value="">Select session…</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="talk-stage">
+            <div class="talk-orb-wrap" id="talkOrbWrap">
+              <button class="talk-orb" id="talkOrb" aria-label="Push to talk">
+                <svg class="talk-orb-icon" id="talkOrbIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z"/>
+                  <path d="M19 10v2a7 7 0 01-14 0v-2"/>
+                  <line x1="12" y1="19" x2="12" y2="23"/>
+                  <line x1="8" y1="23" x2="16" y2="23"/>
+                </svg>
+              </button>
+            </div>
+            <div class="talk-state-label" id="talkStateLabel">Tap to speak</div>
+          </div>
+
+          <div class="talk-transcript" id="talkTranscript">
+            <div class="talk-transcript-empty" id="talkTranscriptEmpty">
+              <svg width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24" opacity="0.3"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>
+              <span>Conversation will appear here</span>
+            </div>
+          </div>
+
+          <div class="talk-footer">
+            <button class="talk-footer-btn" id="talkClearBtn" title="Clear conversation">
+              <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></svg>
+              Clear
+            </button>
+            <button class="talk-footer-btn talk-footer-btn--conversation" id="talkConvBtn" title="Toggle continuous conversation mode">
+              <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>
+              Conversation
+            </button>
+            <label class="talk-tts-toggle" title="Read responses aloud">
+              <label class="toggle-switch"><input type="checkbox" id="talkTtsToggle" checked><span class="toggle-slider"></span></label>
+              <span class="talk-tts-label">
+                <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 010 14.14"/><path d="M15.54 8.46a5 5 0 010 7.07"/></svg>
+                Read aloud
+              </span>
+            </label>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- Right Sidebar -->
+    <aside class="right-sidebar" id="rightSidebar">
+      <div class="rsb-header">
+        <span class="rsb-title" id="rsbTitle">Info</span>
+        <button class="rsb-close" id="btnRsbClose" title="Close panel">&times;</button>
+      </div>
+      <div class="rsb-body" id="rsbBody">
+        <div class="rsb-section">
+          <p class="rsb-hint">Select a view to see contextual information and actions.</p>
+        </div>
+      </div>
+    </aside>
+    </div><!-- /content-wrap -->
+  </div>
+</div>
+
+<!-- Project Modal -->
+<div class="modal-overlay hidden" id="projectModal">
+  <div class="modal-backdrop"></div>
+  <div class="modal work-task-modal">
+    <div class="modal-header">
+      <span class="modal-title" id="projectModalTitle">New Project</span>
+      <button class="modal-close" onclick="UserDash.closeModal('projectModal')">&times;</button>
+    </div>
+    <div class="modal-body work-task-modal-body">
+      <input type="hidden" id="projectEditId">
+      <div class="wt-field">
+        <label class="wt-field-label">Group</label>
+        <select class="wt-field-input" id="projectGroupJid"></select>
+      </div>
+      <div class="wt-field">
+        <label class="wt-field-label">Name</label>
+        <input type="text" class="wt-field-input" id="projectName" placeholder="Project name...">
+      </div>
+      <div class="wt-field">
+        <label class="wt-field-label">Description</label>
+        <textarea class="wt-field-input wt-textarea" id="projectDescription" placeholder="Project description..."></textarea>
+      </div>
+      <div class="wt-field-row">
+        <div class="wt-field">
+          <label class="wt-field-label">Project Code</label>
+          <input type="text" class="wt-field-input" id="projectCode" placeholder="e.g. PRJ-001">
+        </div>
+        <div class="wt-field">
+          <label class="wt-field-label">Status</label>
+          <select class="wt-field-input" id="projectStatus">
+            <option value="On Track">On Track</option>
+            <option value="At Risk">At Risk</option>
+            <option value="Blocked">Blocked</option>
+          </select>
+        </div>
+        <div class="wt-field">
+          <label class="wt-field-label">Due Date</label>
+          <input type="date" class="wt-field-input" id="projectDueDate">
+        </div>
+      </div>
+    </div>
+    <div class="modal-footer wt-modal-footer">
+      <button class="btn btn-ghost" onclick="UserDash.closeModal('projectModal')">Cancel</button>
+      <button class="btn btn-accent" id="btnSaveProject">Save Project</button>
+    </div>
+  </div>
+</div>
+
+<!-- Project Item Modal (deliverables, blockers, priorities, time entries) -->
+<div class="modal-overlay hidden" id="projectItemModal">
+  <div class="modal-backdrop"></div>
+  <div class="modal" style="max-width:420px">
+    <div class="modal-header">
+      <span class="modal-title" id="projectItemModalTitle">Add Item</span>
+      <button class="modal-close" onclick="UserDash.closeModal('projectItemModal')">&times;</button>
+    </div>
+    <div class="modal-body" id="projectItemModalBody"></div>
+    <div class="modal-footer wt-modal-footer">
+      <button class="btn btn-ghost" onclick="UserDash.closeModal('projectItemModal')">Cancel</button>
+      <button class="btn btn-accent" id="btnSaveProjectItem">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- Quick Task Modal -->
+<div class="modal-overlay hidden" id="quickTaskModal">
+  <div class="modal-backdrop" onclick="UserDash.closeModal('quickTaskModal')"></div>
+  <div class="modal" style="max-width:440px">
+    <div class="modal-header">
+      <span class="modal-title" id="quickTaskModalTitle">Quick Task</span>
+      <button class="modal-close" onclick="UserDash.closeModal('quickTaskModal')">&times;</button>
+    </div>
+    <div class="modal-body">
+      <div class="wt-field">
+        <label class="wt-field-label">Task</label>
+        <input type="text" class="wt-field-input" id="qtTitle" placeholder="What needs doing...">
+      </div>
+      <div class="wt-field">
+        <label class="wt-field-label">Assign To</label>
+        <select class="wt-field-input" id="qtAssignee"></select>
+      </div>
+      <div class="wt-field">
+        <label class="wt-field-label">Priority</label>
+        <select class="wt-field-input" id="qtPriority">
+          <option value="medium">Medium</option>
+          <option value="high">High</option>
+          <option value="urgent">Urgent</option>
+          <option value="low">Low</option>
+        </select>
+      </div>
+      <div class="wt-field">
+        <label class="wt-field-label">Due Date</label>
+        <input type="date" class="wt-field-input" id="qtDueDate">
+      </div>
+      <div class="wt-field">
+        <label class="wt-field-label">Notes</label>
+        <textarea class="wt-field-input wt-textarea" id="qtNotes" placeholder="Optional details..." rows="3"></textarea>
+      </div>
+    </div>
+    <div class="modal-footer wt-modal-footer">
+      <button class="btn btn-ghost" onclick="UserDash.closeModal('quickTaskModal')">Cancel</button>
+      <button class="btn btn-accent" id="btnSaveQuickTask">Assign Task</button>
+    </div>
+  </div>
+</div>
+
+<!-- File Preview Modal -->
+<!-- Scrub Progress Modal -->
+<div class="modal-overlay hidden" id="scrubModal">
+  <div class="modal-backdrop"></div>
+  <div class="modal">
+    <div class="modal-header">
+      <span class="modal-title">Removing Personal Information</span>
+    </div>
+    <div class="modal-body" id="scrubProgress">Initializing...</div>
+  </div>
+</div>
+
+<div class="modal-overlay hidden" id="previewModal">
+  <div class="modal-backdrop"></div>
+  <div class="modal">
+    <div class="modal-header">
+      <span class="modal-title" id="previewTitle"></span>
+      <div style="display:flex;gap:8px;align-items:center">
+        <button class="btn btn-accent btn-sm" id="btnPreviewScrub">Scrub</button>
+        <button class="btn btn-ghost btn-sm" id="btnPreviewDownload">Download</button>
+        <button class="btn btn-danger btn-sm" id="btnPreviewDelete">Delete</button>
+        <button class="modal-close" id="btnClosePreview">&times;</button>
+      </div>
+    </div>
+    <div class="modal-body" id="previewBody"></div>
+  </div>
+</div>
+
+<!-- Prompt Builder Modal -->
+<div class="modal-overlay hidden" id="promptBuilderModal">
+  <div class="modal-backdrop"></div>
+  <div class="modal prompt-builder-modal">
+    <div class="modal-header">
+      <h3 id="promptBuilderTitle">Action</h3>
+      <button class="modal-close" onclick="UserDash.closePromptBuilder()">&times;</button>
+    </div>
+    <div class="modal-body">
+      <div class="prompt-fields" id="promptFields"></div>
+      <div class="prompt-files-section">
+        <div class="prompt-files-header">
+          <span>Attach Files</span>
+        </div>
+        <input type="text" class="prompt-file-search" id="promptFileSearch" placeholder="Search your files..." oninput="UserDash.filterPromptFiles()">
+        <div class="prompt-file-list" id="promptFileList"></div>
+      </div>
+      <div class="prompt-mode-toggles">
+        <label class="mode-toggle" title="Use an agent swarm — each subagent appears as a different bot">
+          <input type="checkbox" id="promptSwarmToggle" onchange="UserDash.updatePromptPreview()">
+          <span class="mode-toggle-pill swarm">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><circle cx="17" cy="7" r="3" opacity=".5"/><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/></svg>
+            Swarm
+          </span>
+        </label>
+        <label class="mode-toggle" title="Use a coordinated team — agents work behind the scenes">
+          <input type="checkbox" id="promptTeamToggle" onchange="UserDash.updatePromptPreview()">
+          <span class="mode-toggle-pill team">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>
+            Team
+          </span>
+        </label>
+      </div>
+      <div class="prompt-preview-section">
+        <label class="prompt-preview-label">Preview</label>
+        <div class="prompt-preview" id="promptPreview"></div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="UserDash.closePromptBuilder()">Cancel</button>
+      <button class="btn btn-primary" onclick="UserDash.sendPrompt()">Send to Chat</button>
+    </div>
+  </div>
+</div>
+
+<!-- Email Account Modal -->
+<div class="modal-overlay hidden" id="emailAccountModal">
+  <div class="modal-backdrop"></div>
+  <div class="modal work-task-modal">
+    <div class="modal-header">
+      <span class="modal-title" id="emailAccountModalTitle">Add Email Account</span>
+      <button class="modal-close" id="btnCloseEmailAccountModal">&times;</button>
+    </div>
+    <div class="modal-body work-task-modal-body">
+      <input type="hidden" id="emailAccountEditId">
+      <div class="wt-field">
+        <label class="wt-field-label">Display Name</label>
+        <input type="text" class="wt-field-input" id="emailAccountName" placeholder="e.g., Work Email">
+      </div>
+      <div class="wt-field">
+        <label class="wt-field-label">Email Address</label>
+        <input type="email" class="wt-field-input" id="emailAccountEmail" placeholder="you@example.com">
+      </div>
+      <div class="wt-field-row">
+        <div class="wt-field">
+          <label class="wt-field-label">IMAP Host</label>
+          <input type="text" class="wt-field-input" id="emailImapHost" placeholder="imap.example.com">
+        </div>
+        <div class="wt-field" style="max-width:100px">
+          <label class="wt-field-label">IMAP Port</label>
+          <input type="number" class="wt-field-input" id="emailImapPort" value="993">
+        </div>
+      </div>
+      <div class="wt-field-row">
+        <div class="wt-field">
+          <label class="wt-field-label">SMTP Host</label>
+          <input type="text" class="wt-field-input" id="emailSmtpHost" placeholder="smtp.example.com">
+        </div>
+        <div class="wt-field" style="max-width:100px">
+          <label class="wt-field-label">SMTP Port</label>
+          <input type="number" class="wt-field-input" id="emailSmtpPort" value="587">
+        </div>
+      </div>
+      <div class="wt-field-row">
+        <div class="wt-field">
+          <label class="wt-field-label">Username</label>
+          <input type="text" class="wt-field-input" id="emailUsername" placeholder="your username or email">
+        </div>
+        <div class="wt-field">
+          <label class="wt-field-label">Password</label>
+          <input type="password" class="wt-field-input" id="emailPassword" placeholder="app password">
+        </div>
+      </div>
+      <div class="wt-field">
+        <label class="wt-field-label" style="display:flex;align-items:center;gap:8px">
+          <input type="checkbox" id="emailUseTls" checked> Use TLS
+        </label>
+      </div>
+      <div class="email-readonly-toggle">
+        <label class="wt-field-label">Send Mode</label>
+        <div class="email-readonly-control">
+          <label class="email-readonly-switch" id="emailReadOnlyLabel">
+            <input type="checkbox" id="emailReadOnly" checked onchange="UserDash.updateReadOnlyLabel()">
+            <span class="email-readonly-slider"></span>
+          </label>
+          <span class="email-readonly-status" id="emailReadOnlyStatus">READ ONLY - Sending disabled</span>
+        </div>
+        <p class="email-readonly-warning" id="emailReadOnlyWarning" style="display:none">
+          Sending is ENABLED. The AI can send emails from this account.
+        </p>
+      </div>
+    </div>
+    <div class="modal-footer wt-modal-footer">
+      <button class="btn btn-ghost" id="btnTestEmailConnection">Test Connection</button>
+      <span id="emailTestStatus" style="font-size:0.85rem;color:var(--text-tertiary)"></span>
+      <div style="flex:1"></div>
+      <button class="btn btn-ghost" id="btnCancelEmailAccount">Cancel</button>
+      <button class="btn btn-accent" id="btnSaveEmailAccount">Save Account</button>
+    </div>
+  </div>
+</div>
+
+<!-- Email Compose Modal -->
+<div class="modal-overlay hidden" id="emailComposeModal">
+  <div class="modal-backdrop"></div>
+  <div class="modal work-task-modal">
+    <div class="modal-header">
+      <span class="modal-title">Compose Email</span>
+      <button class="modal-close" id="btnCloseComposeModal">&times;</button>
+    </div>
+    <div class="modal-body work-task-modal-body">
+      <div class="wt-field">
+        <label class="wt-field-label">To</label>
+        <input type="email" class="wt-field-input" id="composeEmailTo" placeholder="recipient@example.com">
+      </div>
+      <div class="wt-field">
+        <label class="wt-field-label">Subject</label>
+        <input type="text" class="wt-field-input" id="composeEmailSubject" placeholder="Subject">
+      </div>
+      <div class="wt-field">
+        <label class="wt-field-label">Body</label>
+        <textarea class="wt-field-input wt-textarea" id="composeEmailBody" placeholder="Email body..." rows="8"></textarea>
+      </div>
+    </div>
+    <div class="modal-footer wt-modal-footer">
+      <button class="btn btn-ghost" id="btnCancelCompose">Cancel</button>
+      <button class="btn btn-accent" id="btnSendEmail">Send Email</button>
+    </div>
+  </div>
+</div>
+
+<!-- Email View Modal -->
+<div class="modal-overlay hidden" id="emailViewModal">
+  <div class="modal-backdrop"></div>
+  <div class="modal">
+    <div class="modal-header">
+      <span class="modal-title" id="emailViewSubject"></span>
+      <button class="modal-close" id="btnCloseEmailView">&times;</button>
+    </div>
+    <div class="modal-body">
+      <div class="email-view-meta" id="emailViewMeta"></div>
+      <pre class="email-view-body" id="emailViewBody" style="white-space:pre-wrap;font-family:inherit;font-size:0.9rem;margin:0;"></pre>
+    </div>
+  </div>
+</div>
+
+    <!-- Alarm Modal -->
+    <div class="modal-overlay hidden" id="alarmModal">
+      <div class="modal-backdrop"></div>
+      <div class="modal" style="max-height:none;height:auto;max-width:420px">
+        <div class="modal-header">
+          <h3 id="alarm-modal-title">New Alarm</h3>
+          <button class="modal-close" id="alarm-modal-close">&times;</button>
+        </div>
+        <div class="modal-body" style="flex:none;font-family:var(--font);font-size:0.9rem;white-space:normal;line-height:1.4">
+          <input type="hidden" id="alarm-edit-id">
+          <div class="form-group">
+            <label>Label</label>
+            <input type="text" id="alarm-label" class="form-input" placeholder="Alarm label" value="Alarm">
+          </div>
+          <div class="form-group">
+            <label>Time</label>
+            <input type="time" id="alarm-time" class="form-input" required>
+          </div>
+          <div class="form-group">
+            <label>Sound</label>
+            <select id="alarm-sound" class="form-input">
+              <option value="default">Default</option>
+              <option value="gentle">Gentle</option>
+              <option value="urgent">Urgent</option>
+              <option value="none">None</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Repeat</label>
+            <select id="alarm-repeat" class="form-input">
+              <option value="once">Once</option>
+              <option value="daily">Daily</option>
+              <option value="weekdays">Weekdays</option>
+              <option value="weekends">Weekends</option>
+              <option value="custom">Custom</option>
+            </select>
+          </div>
+          <div class="form-group" id="alarm-date-row">
+            <label>Date</label>
+            <input type="date" id="alarm-date" class="form-input">
+          </div>
+          <div id="repeat-days-row" style="display:none">
+            <label>Days</label>
+            <div class="alarm-day-picker">
+              <label class="alarm-day-chip"><input type="checkbox" value="mon">Mon</label>
+              <label class="alarm-day-chip"><input type="checkbox" value="tue">Tue</label>
+              <label class="alarm-day-chip"><input type="checkbox" value="wed">Wed</label>
+              <label class="alarm-day-chip"><input type="checkbox" value="thu">Thu</label>
+              <label class="alarm-day-chip"><input type="checkbox" value="fri">Fri</label>
+              <label class="alarm-day-chip"><input type="checkbox" value="sat">Sat</label>
+              <label class="alarm-day-chip"><input type="checkbox" value="sun">Sun</label>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn" id="alarm-modal-cancel">Cancel</button>
+          <button class="btn btn-primary" id="alarm-modal-save">Save</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Alarm Ringing Overlay -->
+    <div id="alarm-ringing" style="display:none">
+      <div class="bell-icon">&#128276;</div>
+      <div class="alarm-ring-label"></div>
+      <div class="alarm-ring-time"></div>
+      <div class="ring-actions">
+        <button class="btn-snooze" onclick="UserDash.snoozeAlarm()">Snooze 5min</button>
+        <button class="btn-dismiss" onclick="UserDash.dismissAlarm()">Dismiss</button>
+      </div>
+    </div>
+
+<!-- Toast container -->
+<div class="toast-container" id="toastContainer"></div>
+
+<script>
+// Demo mode — intercept all API calls, return mock data
+localStorage.setItem('warden-user-session','demo');
+localStorage.setItem('warden-user-id','demo-user');
+(function(){
+var R=function(d){return Promise.resolve(new Response(JSON.stringify(d),{status:200,headers:{'Content-Type':'application/json'}}))};
+var now=new Date().toISOString();
+var today=new Date().toISOString().split('T')[0];
+var user={id:'demo-user',name:'Dominic',color:'#6366f1',allowed_sessions:['web:demo','web:finance'],chat_notifications:true,is_admin:false,home_group:'web:demo'};
+var msgs=[
+  {id:'d1',chat_jid:'web:demo',sender:'dashboard',sender_name:'Dominic',content:'What\'s the latest on the BESS vendor comparison?',timestamp:new Date(Date.now()-300000).toISOString(),is_from_me:true,is_bot_message:false},
+  {id:'d2',chat_jid:'web:demo',sender:'assistant',sender_name:'Warden',content:'Based on the comparison spreadsheet, Tesla Megapack scores highest at 92/100. BYD comes second at 87. Full comparison is in BESS-Vendor-Comparison.xlsx.',timestamp:new Date(Date.now()-240000).toISOString(),is_from_me:false,is_bot_message:true},
+  {id:'d3',chat_jid:'web:demo',sender:'dashboard',sender_name:'Dominic',content:'Create a summary document I can share with the board.',timestamp:new Date(Date.now()-180000).toISOString(),is_from_me:true,is_bot_message:false},
+  {id:'d4',chat_jid:'web:demo',sender:'assistant',sender_name:'Warden',content:"Done. I've created BESS-Selection-Summary.pdf with executive overview, scoring matrix, and recommendation. Want me to email it to the board distribution list?",timestamp:new Date(Date.now()-120000).toISOString(),is_from_me:false,is_bot_message:true}
+];
+var groups=[
+  {jid:'web:demo',name:'Engineering',folder:'engineering',requires_trigger:true,trigger_pattern:'@Warden',is_main:false,channel:'web'},
+  {jid:'web:finance',name:'Finance',folder:'finance',requires_trigger:true,trigger_pattern:'@Warden',is_main:false,channel:'web'}
+];
+var projects=[
+  {id:'p1',name:'Greenfield Solar Microgrid',description:'500kW solar + 1MWh BESS installation',status:'On Track',progress:42,due_date:'2026-06-30',project_code:'GSM-001',group_jid:'web:demo',created_at:now,updated_at:now,archived:0},
+  {id:'p2',name:'BESS Integration',description:'Battery storage vendor selection and deployment',status:'On Track',progress:28,due_date:'2026-08-15',project_code:'BESS-001',group_jid:'web:demo',created_at:now,updated_at:now,archived:0},
+  {id:'p3',name:'Grid Interconnection',description:'BC Hydro interconnection application and study',status:'At Risk',progress:15,due_date:'2026-05-01',project_code:'GI-001',group_jid:'web:demo',created_at:now,updated_at:now,archived:0}
+];
+var projectDetail={
+  id:'p1',name:'Greenfield Solar Microgrid',description:'500kW solar + 1MWh BESS installation for off-grid community',status:'On Track',progress:42,due_date:'2026-06-30',project_code:'GSM-001',group_jid:'web:demo',group_name:'Engineering',created_at:now,updated_at:now,archived:0,
+  financials:{project_id:'p1',budget:450000,spent:189000,revenue:0,notes:''},
+  deliverables:[
+    {id:'del1',project_id:'p1',name:'Site survey complete',due_date:'2026-03-15',done:1,notes:'Completed March 12'},
+    {id:'del2',project_id:'p1',name:'Equipment procurement',due_date:'2026-04-30',done:0,notes:'Awaiting BESS vendor selection'},
+    {id:'del3',project_id:'p1',name:'Installation complete',due_date:'2026-06-15',done:0,notes:''},
+    {id:'del4',project_id:'p1',name:'Commissioning',due_date:'2026-06-30',done:0,notes:''}
+  ],
+  blockers:[{id:'b1',project_id:'p1',description:'BC Hydro interconnection study delayed',severity:'high',status:'open',created_at:now}],
+  priorities:[{id:'pr1',project_id:'p1',item:'Finalize BESS vendor contract',level:'high',impact:'Blocks procurement timeline',status:'open',created_at:now}],
+  timesheet_summary:{total_hours:124},
+  tasks:[
+    {id:'wt1',title:'Submit interconnection application',status:'done',priority:'urgent',assigned_to:'demo-user',assigned_to_name:'Dominic',assigned_to_color:'#6366f1',due_date:'2026-03-25',project_id:'p1'},
+    {id:'wt2',title:'BESS vendor shortlist review',status:'in_progress',priority:'high',assigned_to:'demo-user',assigned_to_name:'Dominic',assigned_to_color:'#6366f1',due_date:'2026-04-10',project_id:'p1'},
+    {id:'wt3',title:'Solar panel layout finalization',status:'in_progress',priority:'medium',assigned_to:'u2',assigned_to_name:'Megan',assigned_to_color:'#ec4899',due_date:'2026-04-15',project_id:'p1'},
+    {id:'wt4',title:'Environmental permit application',status:'todo',priority:'high',assigned_to:'demo-user',assigned_to_name:'Dominic',assigned_to_color:'#6366f1',due_date:'2026-04-01',project_id:'p1'},
+    {id:'wt5',title:'Foundation engineering review',status:'todo',priority:'medium',assigned_to:'u3',assigned_to_name:'Peter',assigned_to_color:'#f59e0b',due_date:'2026-04-20',project_id:'p1'}
+  ]
+};
+var workTasks=projectDetail.tasks;
+var schedTasks=[
+  {id:'st1',group_folder:'engineering',chat_jid:'web:demo',prompt:'Daily site report',schedule_type:'cron',schedule_value:'0 8 * * *',status:'active',next_run:new Date(Date.now()+3600000).toISOString(),last_run:new Date(Date.now()-86400000).toISOString(),last_result:'Report sent.',context_mode:'full',created_at:now},
+  {id:'st2',group_folder:'engineering',chat_jid:'web:demo',prompt:'Weather alert check',schedule_type:'interval',schedule_value:'1800000',status:'active',next_run:new Date(Date.now()+1800000).toISOString(),last_run:new Date(Date.now()-1800000).toISOString(),last_result:'No alerts.',context_mode:'full',created_at:now}
+];
+var files=[
+  {name:'Engineering',isDirectory:true,size:0,modified:new Date(Date.now()-86400000).toISOString()},
+  {name:'Finance',isDirectory:true,size:0,modified:new Date(Date.now()-172800000).toISOString()},
+  {name:'BESS-Vendor-Comparison.xlsx',isDirectory:false,size:1200000,modified:new Date(Date.now()-86400000).toISOString()},
+  {name:'BESS-Selection-Summary.pdf',isDirectory:false,size:3200000,modified:new Date(Date.now()-120000).toISOString()},
+  {name:'Solar-Resource-Assessment.pdf',isDirectory:false,size:8700000,modified:new Date(Date.now()-345600000).toISOString()}
+];
+var alarms=[
+  {id:'a1',user_id:'demo-user',label:'Standup Meeting',time:'09:00',days:'1,2,3,4,5',enabled:1,last_run:null},
+  {id:'a2',user_id:'demo-user',label:'Check contractor delivery',time:'14:00',days:'*',enabled:1,last_run:null}
+];
+var calEvents=[
+  {id:'ce1',user_id:'demo-user',title:'BESS vendor meeting',date:today,time:'10:00',end_time:'11:00',color:'#6366f1',notes:''},
+  {id:'ce2',user_id:'demo-user',title:'Site inspection',date:today,time:'14:00',end_time:'16:00',color:'#10b981',notes:''}
+];
+
+var _f=window.fetch;
+window.fetch=function(url,opts){
+  if(typeof url!=='string'||!url.startsWith('/api/'))return _f.call(this,url,opts);
+  var u=url.split('?')[0],p=new URLSearchParams(url.split('?')[1]||''),m=(opts&&opts.method||'GET').toUpperCase();
+  // Auth
+  if(u.match(/verify-session/))return R({valid:true,user:user});
+  if(u.match(/login$/))return R({session:'demo'});
+  if(u==='/api/login-info')return R({admin:false,users:[user]});
+  // Messages
+  if(u==='/api/messages')return R({messages:msgs,jid:p.get('jid')||'web:demo'});
+  if(u==='/api/search')return R({messages:[],tasks:[],files:[]});
+  // Groups
+  if(u==='/api/groups')return R({groups:groups});
+  // Projects
+  if(u.match(/\/projects\/[^/]+\/tasks\//)&&m==='PUT'){
+    var tid=u.split('/tasks/')[1];var body=JSON.parse((opts&&opts.body)||'{}');
+    var t=workTasks.find(function(x){return x.id===tid});if(t&&body.status)t.status=body.status;
+    return R({ok:true});
+  }
+  if(u.match(/\/projects\/[^/]+$/)){
+    if(m==='GET')return R(projectDetail);
+    return R({ok:true});
+  }
+  if(u.match(/\/projects$/)){
+    if(m==='GET')return R({projects:projects});
+    return R({ok:true,project:projects[0]});
+  }
+  // Work tasks
+  if(u.match(/\/work-tasks/))return R({tasks:workTasks});
+  // Scheduled tasks
+  if(u==='/api/tasks'||u.match(/\/user-tasks/))return R({tasks:schedTasks});
+  // Files
+  if(u==='/api/files')return R({files:files,path:p.get('path')||''});
+  // Vault
+  if(u==='/api/vault')return R({files:[]});
+  // Email
+  if(u.match(/\/api\/email/))return R({accounts:[],emails:[]});
+  // Alarms
+  if(u.match(/\/alarms/))return R({alarms:alarms});
+  // Calendar
+  if(u.match(/\/calendar/))return R({events:calEvents});
+  // Heartbeat
+  if(u.match(/\/heartbeat/))return R({content:'# Morning Briefing\n\nCheck weather alerts for all BC sites.\nReview overnight sensor data.\nFlag any anomalies to Dominic.',updated_at:now});
+  // API keys
+  if(u.match(/\/api-usage|\/apikeys|\/user-api-keys/))return R({keys:[],usage:[],quota:{used_tokens:245000,limit_tokens:1000000,exempt:false},by_model:[]});
+  // Notifications SSE
+  if(u.match(/\/notifications/))return Promise.resolve(new Response(new ReadableStream({start:function(){}}),{headers:{'Content-Type':'text/event-stream'}}));
+  // Ollama
+  if(u==='/api/ollama/models')return R({models:['llama3.1:8b','kimi-k2.5:cloud']});
+  // Project groups
+  if(u.match(/\/project-groups/))return R({groups:groups});
+  // Catch-all writes
+  if(m!=='GET')return R({ok:true});
+  return R({});
+};
+})();
+</script>
+<script src="/user/js/app.js?v=50"></script>
+
+<!-- Fullscreen toggle -->
+<style>
+.fs-topbar{display:none}
+@media(max-width:768px){.fs-topbar{display:inline-flex}}
+@media(display-mode:standalone){.fs-topbar{display:none}}
+</style>
+<script>
+(function(){
+  var btn=document.getElementById('fsToggle'),ex=document.getElementById('fsExpand'),co=document.getElementById('fsCompress');
+  function update(){var fs=!!document.fullscreenElement;ex.style.display=fs?'none':'';co.style.display=fs?'':'none';}
+  btn.addEventListener('click',function(){
+    if(document.fullscreenElement){document.exitFullscreen();}
+    else{document.documentElement.requestFullscreen().catch(function(){});}
+  });
+  document.addEventListener('fullscreenchange',update);
+})();
+</script>
+</body>
+</html>

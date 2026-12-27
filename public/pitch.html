@@ -1,0 +1,1380 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Warden — Secure AI Infrastructure</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500;600;700&family=Playfair+Display:wght@700;800&family=DM+Sans:opsz,wght@9..40,500;9..40,700;9..40,800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+:root {
+  --white: #FFFFFF;
+  --cream: #e8edf5;
+  --stone-50: #edf1f8;
+  --stone-100: #dce3ef;
+  --stone-200: #c7d0e0;
+  --stone-400: #8994a8;
+  --stone-500: #64748b;
+  --stone-600: #475569;
+  --stone-900: #0f172a;
+  --teal-50: rgba(37,99,235,0.06);
+  --teal-100: rgba(37,99,235,0.12);
+  --teal-500: #2563eb;
+  --teal-600: #2563eb;
+  --teal-700: #1d4ed8;
+  --teal-800: #1e40af;
+  --green-500: #059669;
+  --green-600: #059669;
+  --red-500: #EF4444;
+  --amber: #fbbf24;
+  --shadow-sm: 0 1px 3px rgba(15,23,42,0.06);
+  --shadow-md: 0 4px 20px rgba(15,23,42,0.08);
+  --shadow-lg: 0 16px 48px rgba(15,23,42,0.1), 0 2px 8px rgba(15,23,42,0.04);
+
+  --bg: #e8edf5;
+  --bg-alt: #dce3ef;
+  --surface: #ffffff;
+  --border: #e2e8f0;
+  --border-hover: #c7d0e0;
+  --text: var(--stone-900);
+  --text-muted: var(--stone-500);
+  --accent: #2563eb;
+  --accent2: #1d4ed8;
+  --accent3: #2563eb;
+  --green: #059669;
+  --rose: var(--red-500);
+}
+
+html, body {
+  height: 100%;
+  overflow: hidden;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  line-height: 1.8;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3, h4 {
+  font-family: 'Cormorant Garamond', 'DM Sans', Georgia, serif;
+  color: var(--stone-900);
+  line-height: 1.2;
+}
+
+code, .mono {
+  font-family: 'JetBrains Mono', monospace;
+}
+
+/* Noise texture overlay */
+body::before {
+  content: '';
+  position: fixed;
+  top: 0; left: 0; right: 0; bottom: 0;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.03'/%3E%3C/svg%3E");
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* ── Progress Bar ── */
+.progress-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  height: 3px;
+  background: linear-gradient(90deg, #2563eb, #1d4ed8);
+  z-index: 1000;
+  transition: width 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+  box-shadow: 0 0 12px rgba(37,99,235,0.4);
+}
+
+/* ── Slide Counter ── */
+.slide-counter {
+  position: fixed;
+  bottom: 32px;
+  right: 40px;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  z-index: 100;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.05em;
+}
+
+/* ── Nav Arrows ── */
+.nav-arrows {
+  position: fixed;
+  bottom: 32px;
+  left: 40px;
+  display: flex;
+  gap: 8px;
+  z-index: 100;
+}
+
+.nav-arrows button {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  border: 1px solid var(--stone-100);
+  background: var(--surface);
+  color: var(--stone-500);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.1rem;
+  transition: all 0.25s ease;
+  box-shadow: var(--shadow-sm);
+}
+
+.nav-arrows button:hover {
+  background: var(--teal-50);
+  color: var(--teal-700);
+  border-color: var(--teal-500);
+  box-shadow: var(--shadow-md);
+}
+
+/* ── Slides Container ── */
+.deck {
+  width: 100%;
+  height: 100%;
+  position: relative;
+  z-index: 1;
+}
+
+.slide {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 72px 96px;
+  opacity: 0;
+  transform: translateX(60px);
+  transition: opacity 0.6s cubic-bezier(0.4, 0, 0.2, 1), transform 0.6s cubic-bezier(0.4, 0, 0.2, 1);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.slide.active {
+  opacity: 1;
+  transform: translateX(0);
+  pointer-events: auto;
+  z-index: 2;
+}
+
+.slide.exit-left {
+  opacity: 0;
+  transform: translateX(-60px);
+}
+
+.slide-inner {
+  max-width: 1100px;
+  width: 100%;
+  position: relative;
+  z-index: 1;
+}
+
+/* ── Typography ── */
+.slide h1 {
+  font-size: clamp(3rem, 7vw, 5.5rem);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.05;
+  margin-bottom: 28px;
+}
+
+.slide h2 {
+  font-size: clamp(2rem, 4vw, 3rem);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  margin-bottom: 36px;
+}
+
+.slide h3 {
+  font-size: 1.15rem;
+  font-weight: 600;
+  margin-bottom: 14px;
+  letter-spacing: -0.01em;
+  color: var(--stone-900);
+}
+
+.slide p {
+  font-size: 1.1rem;
+  color: var(--text-muted);
+  line-height: 1.8;
+  max-width: 700px;
+}
+
+.gradient-text {
+  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 50%, #2563eb 100%);
+  background-size: 200% 200%;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+  animation: gradientShift 6s ease-in-out infinite;
+}
+
+@keyframes gradientShift {
+  0%, 100% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+}
+
+@keyframes bubbleFade {
+  0% { opacity: 0; transform: translateY(20px) scale(0.95); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.label {
+  display: inline-block;
+  font-size: 0.7rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.15em;
+  color: var(--teal-600);
+  margin-bottom: 16px;
+  padding: 4px 14px;
+  border: 1px solid rgba(37,99,235,0.2);
+  border-radius: 20px;
+  background: rgba(217,119,87,0.06);
+}
+
+.subtitle {
+  font-size: clamp(1.1rem, 2vw, 1.5rem);
+  color: var(--text-muted);
+  margin-bottom: 16px;
+  font-weight: 400;
+}
+
+.year {
+  font-size: 0.95rem;
+  color: var(--text-muted);
+  opacity: 0.5;
+  margin-top: 20px;
+  letter-spacing: 0.1em;
+}
+
+/* ── Bullet List ── */
+.bullets {
+  list-style: none;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.bullets li {
+  font-size: 1.05rem;
+  color: var(--stone-900);
+  padding-left: 28px;
+  position: relative;
+  line-height: 1.6;
+}
+
+.bullets li::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 10px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #2563eb, #1d4ed8);
+}
+
+.bullets.red li::before { background: var(--red-500); }
+
+/* ── Feature Cards ── */
+.feature-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 20px;
+  margin-top: 12px;
+}
+
+.feat-card {
+  padding: 28px;
+  border-radius: 14px;
+  border: 1px solid var(--stone-100);
+  background: var(--surface);
+  transition: all 0.3s ease;
+  box-shadow: var(--shadow-sm);
+}
+
+.feat-card:hover {
+  border-color: var(--teal-100);
+  background: var(--teal-50);
+  transform: translateY(-3px) scale(1.01);
+  box-shadow: var(--shadow-md);
+}
+
+.feat-card .icon {
+  font-size: 1.4rem;
+  margin-bottom: 12px;
+  display: block;
+}
+
+.feat-card h3 { font-size: 1rem; margin-bottom: 6px; }
+
+.feat-card p {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+/* ── Comparison Table ── */
+.comp-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 8px;
+  font-size: 0.9rem;
+}
+
+.comp-table th {
+  text-align: left;
+  padding: 16px 18px;
+  font-weight: 600;
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+  border-bottom: 1px solid rgba(0,0,0,0.06);
+}
+
+.comp-table td {
+  padding: 16px 18px;
+  border-bottom: 1px solid rgba(0,0,0,0.06);
+  color: var(--stone-900);
+}
+
+.comp-table tr:last-child td { border-bottom: none; }
+
+.comp-table .highlight {
+  background: rgba(217,119,87,0.06);
+  border-left: 2px solid var(--teal-600);
+}
+
+.comp-table .yes { color: var(--green-600); }
+.comp-table .no { color: var(--red-500); opacity: 0.7; }
+.comp-table .partial { color: var(--amber); }
+
+/* ── Security Diagram ── */
+.arch-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  flex-wrap: wrap;
+  padding: 40px 28px;
+  background: var(--bg-alt);
+  border: 1px solid var(--stone-100);
+  border-radius: 16px;
+  margin-top: 28px;
+  box-shadow: var(--shadow-sm);
+}
+
+.arch-node {
+  text-align: center;
+  padding: 18px 22px;
+  border-radius: 10px;
+  border: 1px solid var(--stone-100);
+  background: var(--surface);
+  min-width: 120px;
+  box-shadow: var(--shadow-sm);
+  transition: all 0.3s ease;
+}
+
+.arch-node:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
+}
+
+.arch-node .icon { font-size: 1.3rem; margin-bottom: 6px; display: block; }
+.arch-node .name { font-weight: 600; font-size: 0.85rem; display: block; margin-bottom: 2px; color: var(--stone-900); }
+.arch-node .desc { font-size: 0.7rem; color: var(--text-muted); display: block; }
+.arch-arrow { color: var(--teal-600); font-size: 1.3rem; padding: 0 10px; opacity: 0.5; }
+
+/* ── Stats Row ── */
+.stats-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 20px;
+  margin-top: 28px;
+}
+
+.stat-card {
+  text-align: center;
+  padding: 32px 24px;
+  border-radius: 14px;
+  border: 1px solid var(--stone-100);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  transition: all 0.3s ease;
+}
+
+.stat-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
+}
+
+.stat-card .num {
+  font-size: 2rem;
+  font-weight: 800;
+  font-family: 'DM Sans', sans-serif;
+  background: linear-gradient(135deg, #2563eb, #1d4ed8);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+  display: block;
+  margin-bottom: 4px;
+}
+
+.stat-card .stat-label {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+/* ── Traction Check List ── */
+.check-list {
+  list-style: none;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.check-list li {
+  font-size: 1.05rem;
+  padding-left: 32px;
+  position: relative;
+  line-height: 1.6;
+  color: var(--stone-900);
+}
+
+.check-list li::before {
+  content: '\2713';
+  position: absolute;
+  left: 0;
+  color: var(--green-500);
+  font-weight: 700;
+  font-size: 1.1rem;
+}
+
+/* ── Pricing Tiers ── */
+.tier-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 20px;
+  margin-top: 12px;
+}
+
+.tier-card {
+  padding: 32px 28px;
+  border-radius: 14px;
+  border: 1px solid var(--stone-100);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  transition: all 0.3s ease;
+}
+
+.tier-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
+}
+
+.tier-card.featured {
+  border-color: rgba(37,99,235,0.3);
+  background: rgba(217,119,87,0.06);
+  box-shadow: var(--shadow-md);
+}
+
+.tier-card.featured:hover {
+  box-shadow: var(--shadow-lg);
+}
+
+.tier-card h3 { font-size: 1.05rem; margin-bottom: 8px; }
+
+.tier-card .price {
+  font-size: 1.6rem;
+  font-weight: 800;
+  font-family: 'DM Sans', sans-serif;
+  color: var(--teal-600);
+  margin-bottom: 12px;
+  display: block;
+}
+
+.tier-card ul {
+  list-style: none;
+  padding: 0;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.tier-card ul li {
+  padding: 4px 0;
+  padding-left: 18px;
+  position: relative;
+}
+
+.tier-card ul li::before {
+  content: '\2713';
+  position: absolute;
+  left: 0;
+  color: var(--green-500);
+  font-size: 0.8rem;
+}
+
+/* ── CTA Slide ── */
+.cta-box {
+  text-align: center;
+  padding: 72px 48px;
+  border-radius: 24px;
+  background: linear-gradient(135deg, rgba(217,119,87,0.08) 0%, rgba(217,119,87,0.03) 100%);
+  border: 1px solid rgba(217,119,87,0.15);
+  position: relative;
+  overflow: hidden;
+  box-shadow: var(--shadow-lg);
+}
+
+.cta-box::before {
+  content: '';
+  position: absolute;
+  top: -1px;
+  left: 15%;
+  right: 15%;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, #D97757, #B54D33, transparent);
+}
+
+.cta-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 18px 44px;
+  background: linear-gradient(135deg, #D97757 0%, #B54D33 100%);
+  color: #fff;
+  font-size: 1.1rem;
+  font-weight: 600;
+  font-family: 'DM Sans', sans-serif;
+  border: none;
+  border-radius: 12px;
+  text-decoration: none;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  box-shadow: 0 2px 16px rgba(37,99,235,0.3);
+  margin-top: 28px;
+}
+
+.cta-button:hover {
+  background: linear-gradient(135deg, #B54D33 0%, #943D28 100%);
+  transform: translateY(-3px);
+  box-shadow: 0 6px 28px rgba(217,119,87,0.45);
+}
+
+/* ── Two Column Layout ── */
+.two-col {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 56px;
+  align-items: start;
+}
+
+/* ── Glow effect on title slide ── */
+.hero-glow {
+  position: absolute;
+  top: -200px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 800px;
+  height: 600px;
+  background: radial-gradient(ellipse, rgba(217,119,87,0.08) 0%, rgba(217,119,87,0.04) 40%, transparent 70%);
+  pointer-events: none;
+}
+
+/* ── Slide Enter Animations ── */
+.slide.active .anim-up {
+  animation: slideUp 0.7s cubic-bezier(0.25, 0.46, 0.45, 0.94) both;
+}
+
+.slide.active .anim-up-d1 { animation-delay: 0.1s; }
+.slide.active .anim-up-d2 { animation-delay: 0.2s; }
+.slide.active .anim-up-d3 { animation-delay: 0.3s; }
+.slide.active .anim-up-d4 { animation-delay: 0.4s; }
+.slide.active .anim-up-d5 { animation-delay: 0.5s; }
+
+@keyframes slideUp {
+  from { opacity: 0; transform: translateY(30px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.slide.active .anim-scale {
+  animation: scaleIn 0.6s cubic-bezier(0.25, 0.46, 0.45, 0.94) both;
+}
+
+@keyframes scaleIn {
+  from { opacity: 0; transform: scale(0.9); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+/* ── Steps ── */
+.steps-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 20px;
+  margin-top: 12px;
+}
+
+.step-card {
+  padding: 32px 28px;
+  border-radius: 14px;
+  border: 1px solid var(--stone-100);
+  background: var(--surface);
+  text-align: center;
+  box-shadow: var(--shadow-sm);
+  transition: all 0.3s ease;
+}
+
+.step-card:hover {
+  transform: translateY(-3px) scale(1.01);
+  box-shadow: var(--shadow-md);
+}
+
+.step-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #2563eb, #1d4ed8);
+  color: #fff;
+  font-weight: 800;
+  font-size: 1.1rem;
+  font-family: 'DM Sans', sans-serif;
+  margin-bottom: 16px;
+}
+
+.step-card h3 { font-size: 1rem; margin-bottom: 6px; }
+
+.step-card p {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+/* ── Case Study Cards ── */
+.case-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 20px;
+  margin-top: 12px;
+}
+
+.case-card {
+  padding: 32px 28px;
+  border-radius: 14px;
+  border: 1px solid var(--stone-100);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  transition: all 0.3s ease;
+}
+
+.case-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
+}
+
+.case-card .case-industry {
+  font-size: 0.7rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--teal-600);
+  margin-bottom: 12px;
+}
+
+.case-card h3 { font-size: 1.05rem; margin-bottom: 8px; }
+
+.case-card p {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  line-height: 1.5;
+  margin-bottom: 12px;
+}
+
+.case-card .case-result {
+  font-size: 0.9rem;
+  color: var(--green-600);
+  font-weight: 600;
+}
+
+/* ── Responsive ── */
+@media (max-width: 768px) {
+  .slide { padding: 48px 28px; }
+  .two-col { grid-template-columns: 1fr; gap: 24px; }
+  .feature-grid { grid-template-columns: 1fr; }
+  .tier-grid { grid-template-columns: 1fr; }
+  .steps-grid { grid-template-columns: 1fr; }
+  .case-grid { grid-template-columns: 1fr; }
+  .comp-table { font-size: 0.75rem; }
+  .comp-table td, .comp-table th { padding: 10px 8px; }
+  .arch-row { flex-direction: column; gap: 8px; }
+  .arch-arrow { transform: rotate(90deg); padding: 4px 0; }
+  .nav-arrows { left: 20px; bottom: 20px; }
+  .slide-counter { right: 20px; bottom: 20px; }
+  .stats-row { grid-template-columns: repeat(2, 1fr); }
+}
+
+/* Portrait overlay — require landscape on mobile */
+@media (max-width: 768px) and (orientation: portrait) {
+  .deck, .nav-arrows, .slide-counter, .progress-bar { display: none !important; }
+  body::after {
+    content: 'Rotate to landscape, then tap to go fullscreen';
+    position: fixed;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--bg);
+    color: var(--stone-900);
+    font-size: 1.5rem;
+    font-weight: 600;
+    font-family: 'Cormorant Garamond', 'DM Sans', Georgia, serif;
+    text-align: center;
+    padding: 40px;
+    z-index: 9999;
+  }
+}
+</style>
+<link href="https://assets.calendly.com/assets/external/widget.css" rel="stylesheet">
+<script src="https://assets.calendly.com/assets/external/widget.js" type="text/javascript"></script>
+<script>
+window.addEventListener('load', function() {
+  if (typeof Calendly !== 'undefined') {
+    var s = document.createElement('style');
+    s.id = 'cal-preload';
+    s.textContent = '.calendly-overlay{display:none!important}';
+    document.head.appendChild(s);
+    Calendly.initPopupWidget({url: 'https://calendly.com/dom-doss/check-in'});
+    setTimeout(function() {
+      Calendly.closePopupWidget();
+      var el = document.getElementById('cal-preload');
+      if (el) el.remove();
+    }, 2000);
+  }
+});
+</script>
+</head>
+<body>
+
+<div class="progress-bar" id="progressBar"></div>
+<div class="slide-counter" id="slideCounter">1 / 12</div>
+
+<div class="nav-arrows">
+  <button onclick="prevSlide()" aria-label="Previous slide">&#8592;</button>
+  <button onclick="nextSlide()" aria-label="Next slide">&#8594;</button>
+</div>
+
+<div class="deck" id="deck">
+
+  <!-- ══════════════════════════════════════════ -->
+  <!-- SLIDE 1: Title -->
+  <!-- ══════════════════════════════════════════ -->
+  <div class="slide active" data-slide="0">
+    <div class="hero-glow"></div>
+    <div class="slide-inner" style="text-align:center">
+      <h1 class="gradient-text anim-up" style="font-size:clamp(3.5rem,8vw,7rem); font-family:'Playfair Display', Georgia, serif">Warden</h1>
+      <p class="subtitle anim-up anim-up-d1" style="font-size:clamp(1.3rem,2.5vw,1.8rem); max-width:none; color:var(--stone-900)">One AI. Every channel. Complete privacy.</p>
+      <p class="anim-up anim-up-d2" style="max-width:640px; margin:16px auto 0; font-size:1.1rem; color:var(--text-muted)">Stop paying for five tools that don't talk to each other. Warden consolidates your AI assistant, team chat, task management, automation, and file handling into one private platform — deployed on servers you control.</p>
+      <p class="year anim-up anim-up-d3">warden.dev</p>
+    </div>
+  </div>
+
+  <!-- ══════════════════════════════════════════ -->
+  <!-- SLIDE 2: The Problem -->
+  <!-- ══════════════════════════════════════════ -->
+  <div class="slide" data-slide="1">
+    <div class="slide-inner">
+      <span class="label anim-up">The Problem</span>
+      <h2 class="anim-up anim-up-d1">Too many tools. Too many bots. No control.</h2>
+      <div class="feature-grid anim-up anim-up-d2" style="grid-template-columns: repeat(3, 1fr); margin-top:24px">
+        <div class="feat-card" style="border-color:rgba(239,68,68,0.2)">
+          <span class="icon">&#x1F4AC;</span>
+          <h3 style="color:var(--red-500)">Scattered AI</h3>
+          <p>ChatGPT, Copilot, Slack bot, Notion AI, Gemini — five bots that don't share context. You repeat yourself constantly.</p>
+        </div>
+        <div class="feat-card" style="border-color:rgba(239,68,68,0.2)">
+          <span class="icon">&#x1F513;</span>
+          <h3 style="color:var(--red-500)">Data everywhere</h3>
+          <p>Every tool has your data on someone else's servers. Five vendors, five breach risks, five privacy policies you didn't read.</p>
+        </div>
+        <div class="feat-card" style="border-color:rgba(239,68,68,0.2)">
+          <span class="icon">&#x1F4B8;</span>
+          <h3 style="color:var(--red-500)">Death by subscription</h3>
+          <p>$30/seat here, $11/seat there. Per-seat pricing across five tools adds up fast — and building your own takes 6-12 months.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══════════════════════════════════════════ -->
+  <!-- SLIDE 3: The Solution -->
+  <!-- ══════════════════════════════════════════ -->
+  <div class="slide" data-slide="2">
+    <div class="slide-inner">
+      <span class="label anim-up">The Solution</span>
+      <h2 class="anim-up anim-up-d1">One platform replaces them all.</h2>
+      <div class="stats-row anim-up anim-up-d2" style="margin-top:24px">
+        <div class="stat-card">
+          <span class="num">One Agent</span>
+          <span class="stat-label">One AI assistant that works across every channel. Telegram, Slack, web, email — same brain, same memory, same context. No more repeating yourself across tools.</span>
+        </div>
+        <div class="stat-card">
+          <span class="num">Total Privacy</span>
+          <span class="stat-label">Your own dedicated server. Your data never touches shared infrastructure. Built-in scrubbing strips sensitive info before it reaches any AI model.</span>
+        </div>
+        <div class="stat-card">
+          <span class="num">Your Country, Your Rules</span>
+          <span class="stat-label">Deploy in Canada, the EU, or wherever your compliance requires. Full data sovereignty — nothing crosses borders you don't approve.</span>
+        </div>
+      </div>
+      <p class="anim-up anim-up-d3" style="text-align:center; margin-top:32px; font-size:1.15rem; color:var(--stone-900); font-weight:600">One platform. One agent. Complete control.</p>
+    </div>
+  </div>
+
+  <!-- ══════════════════════════════════════════ -->
+  <!-- SLIDE 4: Product Features -->
+  <!-- ══════════════════════════════════════════ -->
+  <div class="slide" data-slide="3">
+    <div class="slide-inner">
+      <span class="label anim-up">What You Get</span>
+      <h2 class="anim-up anim-up-d1">Real problems, actually solved.</h2>
+      <div class="feature-grid anim-up anim-up-d2">
+        <div class="feat-card">
+          <span class="icon">&#x1F4AC;</span>
+          <h3>One agent, every channel</h3>
+          <p>Telegram, Slack, WhatsApp, web, email — one AI with shared memory across all of them. No more repeating context between apps.</p>
+        </div>
+        <div class="feat-card">
+          <span class="icon">&#x1F512;</span>
+          <h3>Built-in personal info scrubbing</h3>
+          <p>Names, addresses, and sensitive data are stripped automatically before reaching the AI. Scrubbed files stored in a vault with full restore.</p>
+        </div>
+        <div class="feat-card">
+          <span class="icon">&#x1F4CB;</span>
+          <h3>Projects, tasks, timesheets</h3>
+          <p>Full project management — deliverables, blockers, budgets, time tracking, and task assignment. Built in, not bolted on.</p>
+        </div>
+        <div class="feat-card">
+          <span class="icon">&#x23F0;</span>
+          <h3>Background automation</h3>
+          <p>Hourly heartbeat agents, cron-scheduled tasks, email monitoring — runs in isolated containers. No engineering team needed.</p>
+        </div>
+        <div class="feat-card">
+          <span class="icon">&#x1F4CE;</span>
+          <h3>Files with versioning</h3>
+          <p>Upload, organize, version, and recover files. Drag-and-drop from any channel. Trash with recovery. Scrub-on-upload option.</p>
+        </div>
+        <div class="feat-card">
+          <span class="icon">&#x1F4B0;</span>
+          <h3>Per-user cost control</h3>
+          <p>Per-user API keys and quotas. Usage dashboards per model. Routine tasks run on free local AI — you only pay for what needs it.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══════════════════════════════════════════ -->
+  <!-- SLIDE 5: ROI & Cost Savings -->
+  <!-- ══════════════════════════════════════════ -->
+  <div class="slide" data-slide="4">
+    <div class="slide-inner">
+      <span class="label anim-up">Consolidation</span>
+      <h2 class="anim-up anim-up-d1">Five bots. One replacement.</h2>
+      <div class="feature-grid anim-up anim-up-d2" style="grid-template-columns: repeat(5, 1fr); margin-top:24px">
+        <div class="feat-card" style="text-align:center; opacity:0.5">
+          <span class="icon">&#x1F916;</span>
+          <h3>Slack bot</h3>
+        </div>
+        <div class="feat-card" style="text-align:center; opacity:0.5">
+          <span class="icon">&#x1F916;</span>
+          <h3>Copilot</h3>
+        </div>
+        <div class="feat-card" style="text-align:center; opacity:0.5">
+          <span class="icon">&#x1F916;</span>
+          <h3>ChatGPT</h3>
+        </div>
+        <div class="feat-card" style="text-align:center; opacity:0.5">
+          <span class="icon">&#x1F916;</span>
+          <h3>Notion AI</h3>
+        </div>
+        <div class="feat-card" style="text-align:center; opacity:0.5">
+          <span class="icon">&#x1F916;</span>
+          <h3>Gemini</h3>
+        </div>
+      </div>
+      <p class="anim-up anim-up-d3" style="text-align:center; margin-top:24px; font-size:1.8rem; color:var(--accent);">&#x2193;</p>
+      <div class="stat-card anim-up anim-up-d4" style="max-width:500px; margin:12px auto 0; text-align:center">
+        <span class="num">Warden</span>
+        <span class="stat-label">One agent. Shared memory. Every channel. Does actual work.</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══════════════════════════════════════════ -->
+  <!-- SLIDE 6: Security & Privacy -->
+  <!-- ══════════════════════════════════════════ -->
+  <div class="slide" data-slide="5">
+    <div class="slide-inner">
+      <span class="label anim-up">Security</span>
+      <h2 class="anim-up anim-up-d1">Your data never leaves your server.</h2>
+      <div class="feature-grid anim-up anim-up-d2" style="grid-template-columns: repeat(3, 1fr); margin-top:24px">
+        <div class="feat-card">
+          <span class="icon">&#x1F512;</span>
+          <h3>Dedicated server</h3>
+          <p>Not shared. Not multi-tenant. Your infrastructure, your rules.</p>
+        </div>
+        <div class="feat-card">
+          <span class="icon">&#x1F4E6;</span>
+          <h3>Isolated containers</h3>
+          <p>Every task runs in its own container. Nothing bleeds between executions.</p>
+        </div>
+        <div class="feat-card">
+          <span class="icon">&#x1F6E1;</span>
+          <h3>Privacy vault</h3>
+          <p>Personal info scrubbed before the AI sees it. Originals encrypted with full restore.</p>
+        </div>
+        <div class="feat-card">
+          <span class="icon">&#x1F4E7;</span>
+          <h3>Read-only email</h3>
+          <p>AI monitors inboxes but can't send. Hard-enforced server-side.</p>
+        </div>
+        <div class="feat-card">
+          <span class="icon">&#x1F1E8;&#x1F1E6;</span>
+          <h3>Data sovereignty</h3>
+          <p>Deploy in Canada, EU, or on-prem. PIPEDA-ready. FERPA-friendly.</p>
+        </div>
+        <div class="feat-card">
+          <span class="icon">&#x1F4CA;</span>
+          <h3>Full audit trail</h3>
+          <p>Per-user logs, cost tracking, scheduled backups with point-in-time restore.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══════════════════════════════════════════ -->
+  <!-- SLIDE 7: Competitive Landscape -->
+  <!-- ══════════════════════════════════════════ -->
+  <div class="slide" data-slide="6">
+    <div class="slide-inner">
+      <span class="label anim-up">Why Warden</span>
+      <h2 class="anim-up anim-up-d1">What you actually get vs. the alternatives</h2>
+      <div class="anim-up anim-up-d2" style="overflow-x:auto">
+        <table class="comp-table">
+          <thead>
+            <tr>
+              <th>What matters</th>
+              <th>ChatGPT</th>
+              <th>Copilot</th>
+              <th>Build it yourself</th>
+              <th class="highlight">Warden</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Your data stays private</td>
+              <td class="no">No — shared servers</td>
+              <td class="no">No — Microsoft cloud</td>
+              <td class="partial">If you build it right</td>
+              <td class="highlight yes">&#10003; Dedicated to you</td>
+            </tr>
+            <tr>
+              <td>Works where your team already is</td>
+              <td class="no">ChatGPT app only</td>
+              <td class="partial">Microsoft apps only</td>
+              <td class="no">You build each one</td>
+              <td class="highlight yes">&#10003; Slack, Telegram, Web, Email</td>
+            </tr>
+            <tr>
+              <td>Up and running fast</td>
+              <td class="yes">Minutes</td>
+              <td class="partial">Weeks (IT setup)</td>
+              <td class="no">6-12 months</td>
+              <td class="highlight yes">&#10003; Under an hour</td>
+            </tr>
+            <tr>
+              <td>Sensitive info protected automatically</td>
+              <td class="no">No</td>
+              <td class="no">No</td>
+              <td class="no">You build it</td>
+              <td class="highlight yes">&#10003; Built-in</td>
+            </tr>
+            <tr>
+              <td>Affordable flat pricing that scales down</td>
+              <td class="no">$30/user/mo</td>
+              <td class="no">$30/user/mo</td>
+              <td class="partial">Engineering salaries</td>
+              <td class="highlight yes">&#10003; Flat pricing</td>
+            </tr>
+            <tr>
+              <td>Tasks, reminders, and automation</td>
+              <td class="no">No</td>
+              <td class="partial">Limited</td>
+              <td class="no">Extra tools needed</td>
+              <td class="highlight yes">&#10003; All included</td>
+            </tr>
+            <tr>
+              <td>Can run on your own servers</td>
+              <td class="no">No</td>
+              <td class="no">No</td>
+              <td class="yes">Yes — that's the point</td>
+              <td class="highlight yes">&#10003; Optional</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══════════════════════════════════════════ -->
+  <!-- SLIDE 8: Pricing -->
+  <!-- ══════════════════════════════════════════ -->
+  <div class="slide" data-slide="7">
+    <div class="slide-inner">
+      <span class="label anim-up">Pricing</span>
+      <h2 class="anim-up anim-up-d1">One price. Whole team. No surprises.</h2>
+      <div class="tier-grid anim-up anim-up-d2" style="grid-template-columns: repeat(4, 1fr)">
+        <div class="tier-card">
+          <h3>Web Dev</h3>
+          <span class="price">$20/mo</span>
+          <ul>
+            <li>AI website builder &amp; editor</li>
+            <li>FTP push to live</li>
+            <li>Unlimited tokens</li>
+            <li>SEO audit &amp; blog tools</li>
+          </ul>
+        </div>
+        <div class="tier-card">
+          <h3>Solo</h3>
+          <span class="price">$50/mo</span>
+          <ul>
+            <li>1 seat, full platform</li>
+            <li>Slack, WhatsApp &amp; web</li>
+            <li>Unlimited tokens</li>
+            <li>Cloud + local models</li>
+          </ul>
+        </div>
+        <div class="tier-card featured">
+          <h3>Rent a Room</h3>
+          <span class="price">$150/mo</span>
+          <ul>
+            <li>3 seats included, $50/seat after</li>
+            <li>We host, manage, update</li>
+            <li>All channels included</li>
+            <li>Cloudflare security &amp; SSL</li>
+          </ul>
+        </div>
+        <div class="tier-card">
+          <h3>Dedicated Server</h3>
+          <span class="price">$450/mo</span>
+          <ul>
+            <li>Unlimited users</li>
+            <li>Full source code</li>
+            <li>Run local models at zero API cost</li>
+            <li>Your server, your rules</li>
+          </ul>
+        </div>
+      </div>
+      <p class="anim-up anim-up-d3" style="margin-top:24px; font-size:0.95rem; color:var(--text-muted)">
+        <strong style="color:var(--stone-900)">Every plan includes a 7-day free trial.</strong> No credit card required.
+      </p>
+    </div>
+  </div>
+
+  <!-- ══════════════════════════════════════════ -->
+  <!-- SLIDE 9: Use Cases -->
+  <!-- ══════════════════════════════════════════ -->
+  <div class="slide" data-slide="8">
+    <div class="slide-inner">
+      <span class="label anim-up">Who It's For</span>
+      <h2 class="anim-up anim-up-d1">Built for teams that handle sensitive data</h2>
+      <div class="case-grid anim-up anim-up-d2">
+        <div class="case-card">
+          <span class="case-industry">Legal &amp; Accounting</span>
+          <h3>Client confidentiality is non-negotiable</h3>
+          <p>Review contracts, summarize case files, draft correspondence — with automatic personal info scrubbing and data that never leaves your server.</p>
+        </div>
+        <div class="case-card">
+          <span class="case-industry">Healthcare &amp; Education</span>
+          <h3>Compliance-first AI infrastructure</h3>
+          <p>FERPA-friendly per-school isolation. PIPEDA-ready Canadian hosting. Staff use the apps they already know — no training required.</p>
+        </div>
+        <div class="case-card">
+          <span class="case-industry">Agencies &amp; Consultancies</span>
+          <h3>One platform instead of five subscriptions</h3>
+          <p>Replace disconnected bots, task trackers, file tools, and scheduling apps. One AI across every channel — Slack, Telegram, web, email.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══════════════════════════════════════════ -->
+  <!-- SLIDE 10: What's Included -->
+  <!-- ══════════════════════════════════════════ -->
+  <div class="slide" data-slide="9">
+    <div class="slide-inner">
+      <span class="label anim-up">What's Included</span>
+      <h2 class="anim-up anim-up-d1">Everything. Out of the box.</h2>
+      <div class="stats-row anim-up anim-up-d2" style="grid-template-columns: repeat(4, 1fr); margin-top:24px">
+        <div class="stat-card">
+          <span class="num">5</span>
+          <span class="stat-label">Channels</span>
+        </div>
+        <div class="stat-card">
+          <span class="num">< 1 hr</span>
+          <span class="stat-label">Setup time</span>
+        </div>
+        <div class="stat-card">
+          <span class="num">24/7</span>
+          <span class="stat-label">Background agents</span>
+        </div>
+        <div class="stat-card">
+          <span class="num">From $20</span>
+          <span class="stat-label">Per month</span>
+        </div>
+      </div>
+      <div class="feature-grid anim-up anim-up-d3" style="grid-template-columns: repeat(4, 1fr); margin-top:20px">
+        <div class="feat-card" style="text-align:center; padding:16px">
+          <span class="icon">&#x1F4AC;</span>
+          <h3>Chat</h3>
+        </div>
+        <div class="feat-card" style="text-align:center; padding:16px">
+          <span class="icon">&#x1F399;</span>
+          <h3>Voice</h3>
+        </div>
+        <div class="feat-card" style="text-align:center; padding:16px">
+          <span class="icon">&#x1F4CB;</span>
+          <h3>Projects</h3>
+        </div>
+        <div class="feat-card" style="text-align:center; padding:16px">
+          <span class="icon">&#x1F4CE;</span>
+          <h3>Files</h3>
+        </div>
+        <div class="feat-card" style="text-align:center; padding:16px">
+          <span class="icon">&#x23F0;</span>
+          <h3>Automation</h3>
+        </div>
+        <div class="feat-card" style="text-align:center; padding:16px">
+          <span class="icon">&#x1F4E7;</span>
+          <h3>Email</h3>
+        </div>
+        <div class="feat-card" style="text-align:center; padding:16px">
+          <span class="icon">&#x1F512;</span>
+          <h3>Privacy vault</h3>
+        </div>
+        <div class="feat-card" style="text-align:center; padding:16px">
+          <span class="icon">&#x1F4BE;</span>
+          <h3>Backups</h3>
+        </div>
+      </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══════════════════════════════════════════ -->
+  <!-- SLIDE 11: Getting Started -->
+  <!-- ══════════════════════════════════════════ -->
+  <div class="slide" data-slide="10">
+    <div class="slide-inner">
+      <span class="label anim-up">How It Works</span>
+      <h2 class="anim-up anim-up-d1">From "interested" to "live" in four steps</h2>
+      <div class="steps-grid anim-up anim-up-d2">
+        <div class="step-card">
+          <span class="step-num">1</span>
+          <h3>See It Live</h3>
+          <p>Book a 30-minute demo. We show you exactly how it works for your team — not a generic slide deck</p>
+        </div>
+        <div class="step-card">
+          <span class="step-num">2</span>
+          <h3>Pick Your Setup</h3>
+          <p>We host it for you, or you host it yourself. Either way, it's a server that belongs only to you</p>
+        </div>
+        <div class="step-card">
+          <span class="step-num">3</span>
+          <h3>We Get You Live</h3>
+          <p>We connect your Slack, Telegram, email — whatever your team uses. You don't touch a config file</p>
+        </div>
+        <div class="step-card">
+          <span class="step-num">4</span>
+          <h3>Start Working</h3>
+          <p>Your team opens their usual apps, talks to AI, and starts saving time. No training needed</p>
+        </div>
+      </div>
+      <div class="anim-up anim-up-d3" style="margin-top:32px; display:flex; gap:16px; flex-wrap:wrap">
+        <div class="feat-card" style="flex:1; min-width:240px; text-align:center">
+          <span class="icon">&#x26A1;</span>
+          <h3>Zero Learning Curve</h3>
+          <p>Your team already knows Slack, Telegram, and email. Warden works inside the tools they already use</p>
+        </div>
+        <div class="feat-card" style="flex:1; min-width:240px; text-align:center">
+          <span class="icon">&#x1F91D;</span>
+          <h3>We Do the Heavy Lifting</h3>
+          <p>Setup, config, updates, backups — that's our job. You focus on running your business</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══════════════════════════════════════════ -->
+  <!-- SLIDE 12: Book a Demo CTA -->
+  <!-- ══════════════════════════════════════════ -->
+  <div class="slide" data-slide="11">
+    <div class="slide-inner" style="display:flex; align-items:center; justify-content:center">
+      <div class="cta-box anim-scale" style="max-width:700px; width:100%">
+        <h2 class="gradient-text" style="font-size:clamp(2rem,4vw,3.5rem)">One agent. Every channel. Your infrastructure.</h2>
+        <p style="max-width:520px; margin:16px auto 0; font-size:1.15rem; color:var(--stone-900); font-weight:500">
+          Stop tool-sprawling. Start consolidating. 7-day free trial — full access, no credit card.
+        </p>
+        <div style="margin-top:32px; display:flex; flex-direction:column; gap:12px; align-items:center">
+          <button class="cta-button" onclick="Calendly.initPopupWidget({url: 'https://calendly.com/dom-doss/check-in'});return false;">
+            Book Your Demo &#8594;
+          </button>
+          <p style="font-size:0.9rem; color:var(--text-muted); margin-top:8px">sales@warden.dev</p>
+          <p style="font-size:0.85rem; color:var(--text-muted);">warden.dev</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+(function() {
+  const slides = document.querySelectorAll('.slide');
+  const total = slides.length;
+  let current = 0;
+  let animating = false;
+
+  const counter = document.getElementById('slideCounter');
+  const progress = document.getElementById('progressBar');
+
+  function updateUI() {
+    counter.textContent = (current + 1) + ' / ' + total;
+    progress.style.width = ((current + 1) / total * 100) + '%';
+  }
+
+  function goTo(index) {
+    if (index < 0 || index >= total || index === current || animating) return;
+    animating = true;
+
+    const dir = index > current ? 1 : -1;
+    const prev = slides[current];
+    const next = slides[index];
+
+    // Set initial position of incoming slide
+    next.style.transition = 'none';
+    next.style.transform = 'translateX(' + (dir * 60) + 'px)';
+    next.style.opacity = '0';
+    next.classList.add('active');
+
+    // Force reflow
+    void next.offsetWidth;
+
+    // Animate
+    next.style.transition = '';
+    prev.style.transform = 'translateX(' + (dir * -60) + 'px)';
+    prev.style.opacity = '0';
+    next.style.transform = 'translateX(0)';
+    next.style.opacity = '1';
+
+    setTimeout(function() {
+      prev.classList.remove('active');
+      prev.style.transform = '';
+      prev.style.opacity = '';
+      current = index;
+      updateUI();
+      animating = false;
+    }, 500);
+  }
+
+  window.nextSlide = function() { goTo(current + 1); };
+  window.prevSlide = function() { goTo(current - 1); };
+
+  // Keyboard navigation
+  document.addEventListener('keydown', function(e) {
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === ' ') {
+      e.preventDefault();
+      goTo(current + 1);
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      goTo(current - 1);
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      goTo(0);
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      goTo(total - 1);
+    }
+  });
+
+  // Touch / swipe navigation
+  var touchStartX = 0;
+  var touchStartY = 0;
+
+  document.addEventListener('touchstart', function(e) {
+    touchStartX = e.changedTouches[0].screenX;
+    touchStartY = e.changedTouches[0].screenY;
+  }, { passive: true });
+
+  document.addEventListener('touchend', function(e) {
+    var dx = e.changedTouches[0].screenX - touchStartX;
+    var dy = e.changedTouches[0].screenY - touchStartY;
+    if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 50) {
+      if (dx < 0) goTo(current + 1);
+      else goTo(current - 1);
+    }
+  }, { passive: true });
+
+  // Mouse wheel
+  var wheelTimeout;
+  document.addEventListener('wheel', function(e) {
+    e.preventDefault();
+    clearTimeout(wheelTimeout);
+    wheelTimeout = setTimeout(function() {
+      if (e.deltaY > 0) goTo(current + 1);
+      else goTo(current - 1);
+    }, 50);
+  }, { passive: false });
+
+  updateUI();
+
+  // Fullscreen on first tap (mobile)
+  var fsPrompted = false;
+  document.addEventListener('click', function() {
+    if (fsPrompted) return;
+    fsPrompted = true;
+    var el = document.documentElement;
+    if (el.requestFullscreen) el.requestFullscreen();
+    else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+  }, { once: false });
+
+  // Auto-fullscreen when rotating to landscape on mobile
+  if (screen.orientation) {
+    screen.orientation.addEventListener('change', function() {
+      if (screen.orientation.type.includes('landscape') && window.innerWidth < 1024) {
+        var el = document.documentElement;
+        if (el.requestFullscreen) el.requestFullscreen();
+        else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+      }
+    });
+  }
+})();
+</script>
+
+</body>
+</html>
