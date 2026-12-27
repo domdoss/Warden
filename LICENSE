@@ -2,57 +2,104 @@ Warden Community License
 
 Copyright (c) 2026 Warden contributors
 
-Permission is hereby granted, free of charge, to any person or organization
-("you") to download, run, modify, and use the Warden software and its source
-code (the "Software") for the purposes listed below, subject to the
-conditions in this license.
+Permission is hereby granted, free of charge, to the persons and organizations
+listed in Section 1 ("you") to download, run, modify, and use the Warden
+software and its source code (the "Software") for the purposes listed in
+Section 1, subject to the conditions in this license.
 
-1. Free use for individuals and public-benefit organizations.
+1. Free use for individuals, students, and nonprofits.
 
    The Software is free to use — with no fee, subscription, or prior
    permission required — for:
 
-     (a) personal, non-commercial use by any individual;
-     (b) educational institutions, including K-12 schools, school districts,
-         colleges, universities, libraries, and educational nonprofits, for
-         teaching, learning, research, and administration;
-     (c) nonprofit and charitable organizations, and foundations;
-     (d) healthcare providers and healthcare organizations, including
-         hospitals, clinics, practices, care providers, and health research
-         organizations, for patient care, operations, and administration;
-     (e) government agencies, public-sector bodies, and public services;
-     (f) research institutions and public-interest research;
-     (g) any other organization using the Software for a charitable,
-         public-benefit, or similar mission; and
-     (h) any organization evaluating the Software for the purposes above.
+     (a) Personal use: any individual person, for personal, non-commercial
+         purposes.
 
-   "Free" means you may use, study, copy, modify, and run the Software for
-   these purposes, including internally in your organization, with no
-   payment to the copyright holder.
+     (b) Students: any individual enrolled at an Educational Institution, for
+         the student's own study, learning, coursework, and personal projects.
+         Student use is limited to the individual student and does not include
+         deployment, administration, or use on behalf of an Educational
+         Institution.
 
-2. Other commercial use requires permission.
+     (c) Nonprofit Organizations: internal use by a Nonprofit Organization for
+         its own charitable, civic, or other nonprofit mission, including
+         running, modifying, and using the Software internally.
 
-   For-profit commercial use outside the purposes in Section 1 requires a
-   separate commercial license from the copyright holder. This includes
-   selling, licensing, leasing, or renting the Software; offering it as a
-   paid or ad-supported product or service; using it to provide a paid
-   service to others; embedding it in a product you sell; or using it
-   internally in a for-profit business to generate revenue.
+   "Free" means you may use, study, copy, modify, and run the Software for the
+   purposes above, including internally within a Nonprofit Organization, with
+   no payment to the copyright holder.
 
-3. Forks and derivatives inherit this license.
+2. Educational Institutions and Healthcare Organizations require a paid
+   written license.
 
-   You may fork, modify, and redistribute the Software, and you may
-   distribute your modifications, provided that:
+   Educational Institutions and Healthcare Organizations (including their
+   departments, affiliates, and contractors acting on their behalf) may not
+   use, copy, modify, or run the Software except under a separate written
+   license from the copyright holder. A written license for these uses may
+   include fees, revenue share, reporting, audit, and other terms.
+
+   The copyright holder may, at its sole discretion, grant a free written
+   license for an approved research study, collaboration, or pilot at an
+   Educational Institution or Healthcare Organization. Any such grant must be
+   in writing and is limited to the scope stated in that written license.
+
+3. Other commercial use requires a paid written license.
+
+   Any Commercial Use of the Software requires a separate written license from
+   the copyright holder, which may include fees, a revenue share, reporting,
+   audit, and other terms. This includes, without limitation, selling,
+   licensing, leasing, or renting the Software; offering it as a paid or
+   ad-supported product or service; providing hosted or managed access to
+   third parties; white-labeling or embedding it in a product or service you
+   sell; providing paid services whose value derives substantially from the
+   Software; or using it internally in a for-profit business to generate
+   revenue.
+
+   No permission for any use described in Section 2 or this Section 3 is
+   granted by this license. Such permission is effective only if expressly
+   granted in a separate written agreement signed by the copyright holder. No
+   permission is implied by distribution, discussion, failure to enforce, or
+   any other conduct.
+
+4. Forks and derivatives inherit this license.
+
+   You may fork, modify, and redistribute the Software for the free purposes
+   in Section 1, provided that:
      (a) every copy and derivative is licensed under these same terms;
      (b) this copyright notice and license are preserved; and
      (c) no fee, charge, or other commercial consideration is required to
          obtain the Software or any derivative of it for the free purposes
          in Section 1.
-   You may not relicense the Software or any derivative under more
-   permissive terms, and you may not commercialize a fork outside the
-   purposes in Section 1.
+   You may not sublicense, relicense, assign, or transfer any rights under
+   this license, and you may not commercialize a fork or derivative without a
+   separate written license from the copyright holder.
 
-4. No warranty.
+5. Definitions.
+
+   "Commercial Use" means any use that directly or indirectly generates
+   revenue or other commercial gain from the Software, including the uses
+   listed in Section 3.
+
+   "Educational Institution" means any school, school district, college,
+   university, vocational or higher-education institution, and their
+   departments, subsidiaries, affiliates, and agents.
+
+   "Healthcare Organization" means any hospital, clinic, health authority,
+   health system, health network, licensed healthcare provider or practice,
+   care facility, health research organization, and their departments,
+   subsidiaries, affiliates, and agents.
+
+   "Nonprofit Organization" means an entity organized and operated for
+   charitable, religious, civic, or other nonprofit purposes and recognized as
+   tax-exempt or non-profit under applicable law, but excludes Educational
+   Institutions, Healthcare Organizations, government bodies or agencies, and
+   any for-profit subsidiary or affiliate.
+
+6. All rights not expressly granted are reserved. No trademark or branding
+   rights are granted. Any use in breach of this license terminates your
+   rights under it.
+
+7. No warranty.
 
    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
    OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
