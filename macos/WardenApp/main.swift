@@ -1,5 +1,6 @@
 import Cocoa
 import WebKit
+import Darwin
 
 class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate {
     var window: NSWindow!
@@ -17,7 +18,23 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
         try? fm.createDirectory(at: dir.appendingPathComponent("logs"), withIntermediateDirectories: true)
         return dir
     }
-    var logFile: URL { supportDir.appendingPathComponent("logs/warden.log") }
+    var logFile: URL { supportDir.appendingPathComponent("logs/warden-stdout.log") }
+
+    func portFree(_ port: Int) -> Bool {
+        let fd = socket(AF_INET, SOCK_STREAM, 0)
+        if fd < 0 { return true }
+        defer { close(fd) }
+        var addr = sockaddr_in()
+        addr.sin_family = sa_family_t(AF_INET)
+        addr.sin_port = in_port_t(UInt16(port).bigEndian)
+        addr.sin_addr.s_addr = inet_addr("127.0.0.1")
+        let r = withUnsafePointer(to: &addr) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        return r == 0
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         buildMenu()
@@ -161,11 +178,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
         prepareSupportDir()
         let p = Process()
         p.executableURL = URL(fileURLWithPath: node)
-        p.arguments = ["dist/index.js"]
+        // Real path (not the supportDir/dist symlink): dist/index.js only boots when
+        // import.meta.url matches process.argv[1], and Node resolves symlinks.
+        p.arguments = [Bundle.main.resourceURL!.appendingPathComponent("dist/index.js").path]
         p.currentDirectoryURL = supportDir
         var env = ProcessInfo.processInfo.environment
         env["STATUS_PORT"] = "3200"
         env["BIND_HOST"] = "127.0.0.1"
+        env["CLOUD_BOT_GATEWAY_PORT"] = env["CLOUD_BOT_GATEWAY_PORT"] ?? (portFree(3201) ? "3201" : "3211")
         env["WORKSPACE_ROOT"] = supportDir.appendingPathComponent("workspace").path
         env["OLLAMA_URL"] = env["OLLAMA_URL"] ?? "http://127.0.0.1:11434"
         env["SHIM_PORT"] = "11435"

@@ -86,6 +86,7 @@ write_plist() { # label program args-xml workdir
   <key>KeepAlive</key><true/>
   <key>EnvironmentVariables</key><dict>
     <key>PATH</key><string>${BREW_PREFIX}/bin:${BREW_PREFIX}/sbin:$HOME/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <key>CLOUD_BOT_GATEWAY_PORT</key><string>${GW_PORT:-3201}</string>
   </dict>
   <key>StandardOutPath</key><string>${LOGDIR}/${label}.log</string>
   <key>StandardErrorPath</key><string>${LOGDIR}/${label}.error.log</string>
@@ -96,8 +97,11 @@ EOF
     || launchctl load -w "$PLISTS/${label}.plist"
 }
 
+GW_PORT=3201
+if lsof -nP -iTCP:3201 -sTCP:LISTEN >/dev/null 2>&1; then GW_PORT=3211; fi
+sed -i '' "s|__GW_PORT__|${GW_PORT}|" "$PLISTS/com.warden.warden.plist" 2>/dev/null || true
 NODE_BIN="$(command -v node)"
-write_plist "com.warden.warden" "$NODE_BIN" "<string>dist/index.js</string>" "$SUPPORT"
+write_plist "com.warden.warden" "$NODE_BIN" "<string>$REPO/dist/index.js</string>" "$SUPPORT"
 ok "LaunchAgent com.warden.warden"
 
 if [ -x "$HOME/.local/bin/marm-memory" ]; then
