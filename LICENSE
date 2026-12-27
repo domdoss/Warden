@@ -21,13 +21,17 @@ Section 1, subject to the conditions in this license.
          deployment, administration, or use on behalf of an Educational
          Institution.
 
-     (c) Nonprofit Organizations: internal use by a Nonprofit Organization for
-         its own charitable, civic, or other nonprofit mission, including
-         running, modifying, and using the Software internally.
+     (c) Nonprofit Organizations: use by a Nonprofit Organization for its own
+         charitable, civic, or other nonprofit mission, including internal
+         use and operating a public-facing hosted or cloud service, dashboard,
+         or application that uses or is built on the Software, provided that
+         users are not charged for the service and the service is not
+         ad-supported or offered as a paid tier.
 
    "Free" means you may use, study, copy, modify, and run the Software for the
-   purposes above, including internally within a Nonprofit Organization, with
-   no payment to the copyright holder.
+   purposes above, including internally within a Nonprofit Organization and
+   through free public-facing services described in Section 1(c), with no
+   payment to the copyright holder.
 
 2. Educational Institutions and Healthcare Organizations require a paid
    written license.
@@ -91,9 +95,10 @@ Section 1, subject to the conditions in this license.
 
    "Nonprofit Organization" means an entity organized and operated for
    charitable, religious, civic, or other nonprofit purposes and recognized as
-   tax-exempt or non-profit under applicable law, but excludes Educational
-   Institutions, Healthcare Organizations, government bodies or agencies, and
-   any for-profit subsidiary or affiliate.
+   tax-exempt, a nonprofit society, or a nonprofit association under
+   applicable law, but excludes Educational Institutions, Healthcare
+   Organizations, government bodies or agencies, and any for-profit subsidiary
+   or affiliate.
 
 6. All rights not expressly granted are reserved. No trademark or branding
    rights are granted. Any use in breach of this license terminates your
