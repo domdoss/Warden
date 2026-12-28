@@ -5836,7 +5836,7 @@
         }
         if (apps.length) {
           html += '<div class="service-gpu" style="flex-basis:100%"><div class="service-gpu-head"><b>GPU processes</b></div>' +
-            '<div class="service-meta dim mono">' + apps.map(a => esc(a.name.split('/').pop() + ' (pid ' + a.pid + ', ' + a.usedMiB + ' MiB)')).join(' · ') + '</div></div>';
+            '<div class="service-meta dim mono">' + apps.map(a => esc(String(a.name || '').split(/\s+/)[0].split('/').pop() + ' (pid ' + a.pid + ', ' + a.usedMiB + ' MiB)')).join(' · ') + '</div></div>';
         }
       }
       gpusEl.innerHTML = html;
