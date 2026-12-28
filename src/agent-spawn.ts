@@ -209,6 +209,8 @@ interface SyncJobState {
   task: string;
   calls: number;
   lastAction: string;
+  recent: string[];
+  researchStreak: number;
   startedAt: number;
   lastActionAt: number;
 }
@@ -224,6 +226,40 @@ export function getLiveSyncJobs(): LiveJob[] {
     elapsed: Math.round((now - j.startedAt) / 1000),
     idle: Math.round((now - j.lastActionAt) / 1000),
   }));
+}
+
+export function getSyncAgentActivity(attemptId?: string): {
+  id: string; calls: number; researchStreak: number; recent: string[];
+  lastAction: string; idle: number; elapsed: number;
+} | null {
+  const now = Date.now();
+  for (const j of activeSyncJobs.values()) {
+    if (attemptId && j.id !== attemptId) continue;
+    return {
+      id: j.id, calls: j.calls, researchStreak: j.researchStreak,
+      recent: [...j.recent], lastAction: j.lastAction,
+      idle: Math.round((now - j.lastActionAt) / 1000),
+      elapsed: Math.round((now - j.startedAt) / 1000),
+    };
+  }
+  return null;
+}
+
+/** Inject a live user nudge into a running synchronous worker (task loop). */
+export function sendSyncAgentNudge(attemptId: string, text: string): boolean {
+  const msg = String(text || '').trim();
+  if (!msg) return false;
+  for (const [child, name] of activeSyncChildren) {
+    if (name !== 'task-loop') continue;
+    const job = activeSyncJobs.get(child);
+    if (attemptId && job && job.id !== attemptId) continue;
+    try {
+      if ((child as any).exitCode !== null || child.stdin.destroyed || !child.stdin.writable) return false;
+      child.stdin.write('WORKER_NUDGE_START\n' + JSON.stringify({ text: msg }) + '\nWORKER_NUDGE_END\n');
+      return true;
+    } catch { return false; }
+  }
+  return false;
 }
 
 export function killSyncAgents(agentName?: string): number {
@@ -267,6 +303,8 @@ export function runSubAgentSync(input: AgentRunInput): Promise<{ content: string
         task: String(input.prompt || '').split('\n')[0].slice(0, 140),
         calls: 0,
         lastAction: 'starting',
+        recent: [],
+        researchStreak: 0,
         startedAt: Date.now(),
         lastActionAt: Date.now(),
       });
@@ -365,10 +403,22 @@ export function runSubAgentSync(input: AgentRunInput): Promise<{ content: string
             if (agentName === 'task-loop') {
               const sj = activeSyncJobs.get(child);
               if (sj) {
-                if (typeof e.calls === 'number' && Number.isFinite(e.calls)) sj.calls = Math.max(0, Math.floor(e.calls));
                 const action = typeof e.lastAction === 'string' && e.lastAction.trim()
                   ? e.lastAction.trim()
                   : String(label || '').replace(/^task-loop:\s*/, '');
+                if (typeof e.calls === 'number' && Number.isFinite(e.calls)) {
+                  const nextCalls = Math.max(0, Math.floor(e.calls));
+                  if (nextCalls > sj.calls) {
+                    const a = action || 'tool';
+                    sj.recent.push(a.slice(0, 120));
+                    if (sj.recent.length > 16) sj.recent.shift();
+                    const tool = a.split('(')[0].trim();
+                    if (['Read', 'Grep', 'Glob', 'Bash', 'WebSearch', 'WebFetch'].includes(tool)
+                        || tool.startsWith('mcp__marm__marm_')) sj.researchStreak++;
+                    else sj.researchStreak = 0;
+                  }
+                  sj.calls = nextCalls;
+                }
                 if (action) sj.lastAction = action.slice(0, 160);
                 sj.lastActionAt = Date.now();
               }

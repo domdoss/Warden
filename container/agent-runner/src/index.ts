@@ -194,6 +194,7 @@ async function maybeInjectGoalHeartbeat(messages: any[]): Promise<void> {
  * fire-and-forget for callers that don't need the response.
  */
 const pendingCallbacks = new Map<string, { resolve: (v: any) => void; reject: (e: any) => void; timer: ReturnType<typeof setTimeout> }>();
+const pendingWorkerNudges: string[] = [];
 let callbackStdinBuffered = '';
 let callbackStdinSetup = false;
 
@@ -203,11 +204,26 @@ function setupCallbackStdinReader(): void {
     process.stdin.setEncoding('utf8');
     let inside = false;
     let lines: string[] = [];
+    let insideNudge = false;
+    let nudgeLines: string[] = [];
     process.stdin.on('data', (chunk: string) => {
         callbackStdinBuffered += chunk;
         const parts = callbackStdinBuffered.split('\n');
         callbackStdinBuffered = parts.pop() ?? '';
         for (const line of parts) {
+            if (line === 'WORKER_NUDGE_START') { insideNudge = true; nudgeLines = []; continue; }
+            if (line === 'WORKER_NUDGE_END') {
+                insideNudge = false;
+                const rawNudge = nudgeLines.join('\n');
+                nudgeLines = [];
+                try {
+                    const parsedNudge = JSON.parse(rawNudge);
+                    const text = typeof parsedNudge?.text === 'string' ? parsedNudge.text.trim() : '';
+                    if (text) pendingWorkerNudges.push(text);
+                } catch { /* malformed */ }
+                continue;
+            }
+            if (insideNudge) { nudgeLines.push(line); continue; }
             if (line === 'CALLBACK_RESPONSE_START') { inside = true; lines = []; continue; }
             if (line === 'CALLBACK_RESPONSE_END') {
                 inside = false;
@@ -3667,6 +3683,18 @@ async function runSubAgentInner(
             lastTaskLoopGuardAt = Date.now();
             messages.push({ role: 'user', content: TASK_LOOP_GUARD_TEXT });
             log(`[task-loop] injected guard nudge`);
+        }
+        // Live host/Mercury nudge delivered over stdin between iterations.
+        if (pendingWorkerNudges.length) {
+            const nudges = pendingWorkerNudges.splice(0);
+            for (const n of nudges) messages.push({ role: 'user', content: `NUDGE: ${n}` });
+            log(`[${agentName}] injected ${nudges.length} live host nudge(s)`);
+            writeStatus({
+                phase: agentName,
+                label: `${agentName}: Mercury nudge — ${nudges[0].replace(/\s+/g, ' ').slice(0, 80)}`,
+                ts: Date.now(),
+                calls: toolsRun.length,
+            });
         }
         writeStatus({ phase: agentName, label: `${agentName}: iteration ${i + 1} — thinking`, ts: Date.now(), calls: toolsRun.length });
 
@@ -7498,6 +7526,7 @@ async function main() {
         }
         catch { /* may not exist */ }
         log(`Received input for group: ${containerInput.groupFolder}`);
+        setupCallbackStdinReader();
         // Keep the process alive after stdin closes — without this, Node exits
         // after writeOutput because there are no active handles on the event loop.
         // Cleared after runNativeOllama returns so the process can exit normally.
