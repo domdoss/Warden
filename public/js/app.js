@@ -364,7 +364,7 @@
       const active = groups.some(g => g.active && !g.idle);
       dot.className = 'dot' + (active ? ' busy' : '');
 
-      // Chat lock — heavy job (alpha stack) holding chat turns.
+      // Chat lock — heavy job (Stonks) holding chat turns.
       updateChatLockBanner(d.chatLocked);
 
       // Keep the Services tab live (10s throttle) while it is open.
@@ -1339,7 +1339,7 @@
         <div class="setting-row"><label>Ollama URL</label><input class="input" id="sOllamaUrl" value="${escAttr(d.ollamaUrl || '')}" placeholder="http://127.0.0.1:11434"></div>
         <div class="setting-row"><label>Ops model</label>
           <select class="select" id="sOpsModel">${anyModelHtml}</select>
-          <span class="dim mono" style="font-size:10px">model for heavy utility tools &amp; external integrations — Alpha Stack analysis + MARM topic model today; blank = leave each to its own config</span>
+          <span class="dim mono" style="font-size:10px">model for heavy utility tools &amp; external integrations — Stonks analysis + MARM topic model today; blank = leave each to its own config</span>
         </div>
         <div class="setting-row"><label>Idle clear</label>
           <select class="select small" id="sContextIdleClear">
@@ -5031,7 +5031,7 @@
       tail.textContent = 'Failed: ' + e.message;
     }
   }
-  // The Alpha Stack view embeds the stack's OWN webapp (its full UI, served on
+  // The Stonks view embeds the stack's OWN webapp (its full UI, served on
   // 127.0.0.1:8765). The webapp is spawned on demand by the server — we just
   // check it's up, start it if not, then load the iframe. The src is set once
   // so re-opening the view doesn't reload the webapp out from under the user.
@@ -5065,7 +5065,7 @@
       if (d.webappUp) { showAlphaStackFrame(); return; }
       chip.textContent = 'starting webapp…';
       fallback.style.display = '';
-      fallback.textContent = 'Starting the alpha-stack webapp…';
+      fallback.textContent = 'Starting the Stonks webapp…';
       const s = await postJson('/api/alphastack/webapp/start', {});
       if (!s.ok) {
         chip.textContent = 'webapp down';
@@ -5722,7 +5722,7 @@
     const next = cur === 'dark' ? 'light' : 'dark';
     document.documentElement.setAttribute('data-theme', next);
     try { localStorage.setItem('dockbox-theme', next); } catch {}
-    // Keep an embedded Alpha Stack webapp in theme sync with Warden.
+    // Keep an embedded Stonks webapp in theme sync with Warden.
     try {
       const f = $('alphaStackFrame');
       if (f && f.contentWindow) f.contentWindow.postMessage({ type: 'as-theme', theme: next }, '*');

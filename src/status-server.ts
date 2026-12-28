@@ -1830,7 +1830,7 @@ async function handleSettings(res: http.ServerResponse): Promise<void> {
     sentryCtx: getRouterState('local:sentry_ctx') || getRouterState('local:atlas_ctx'),
     mercuryMode: getRouterState('mercury:mode') || 'full',
     // Ops model — the ONE model choice for heavy utility tools and external
-    // integrations (today: Alpha Stack analysis + MARM topic model). Saved to
+    // integrations (today: Stonks analysis + MARM topic model). Saved to
     // router_state, then propagated to the components' own configs
     // (src/ops-model.ts) — neither reads router_state itself.
     opsModel: getRouterState('ops:model') || '',
@@ -4990,7 +4990,7 @@ export function startStatusServer(d: StatusDeps): void {
           return json(res, { ok: false, error: String(err?.message ?? err) });
         }
       }
-      // Alpha Stack (2026-09-22): the trading research stack copied from the
+      // Stonks (2026-09-22): the trading research stack copied from the
       // old home into /opt/Warden/trading. The dashboard view embeds the
       // stack's OWN webapp (trading/webapp — stdlib server bound to 0.0.0.0
       // so the dashboard's mobile/LAN clients reach it; probed here on the
@@ -5035,7 +5035,7 @@ export function startStatusServer(d: StatusDeps): void {
           const child = spawn(py, [script], { detached: true, stdio: ['ignore', out, out], cwd: root });
           child.unref();
           fs.closeSync(out);
-          logger.info({ pid: child.pid }, 'alpha-stack webapp started');
+          logger.info({ pid: child.pid }, 'Stonks webapp started');
           // Bounded readiness wait — the stdlib server binds in well under a
           // second; never hand back "started" for a server that never came up.
           let up = false;
