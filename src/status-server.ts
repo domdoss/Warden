@@ -722,7 +722,6 @@ function serveStatic(res: http.ServerResponse, urlPath: string): void {
   }
   const ext = path.extname(filePath);
   const mime = MIME[ext] || 'application/octet-stream';
-  const revalidate = ['.html', '.js', '.css', '.json', '.webmanifest'].includes(ext);
   // Stream the file instead of buffering it: fs.readFile held a 336 MB APK in
   // memory and one res.end() of it reset the funnel connection. Large binaries
   // (warden.apk, the AppImage) are exactly the files this path must serve.
@@ -735,7 +734,7 @@ function serveStatic(res: http.ServerResponse, urlPath: string): void {
     res.writeHead(200, {
       'Content-Type': mime,
       'Content-Length': stat.size,
-      'Cache-Control': revalidate ? 'no-cache' : 'public, max-age=3600',
+      'Cache-Control': 'public, max-age=3600',
       ...SECURITY_HEADERS,
     });
     fs.createReadStream(filePath).pipe(res);
