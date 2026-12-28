@@ -5454,15 +5454,15 @@
       title: 'Read this first',
       body: `
         <h2>Before you start</h2>
-        <div class="warn"><strong>Warden has your account’s access to this machine.</strong> It can act without asking. It has no sandbox, cannot protect secrets it can read and does not manage backups.</div>
+        <div class="warn"><strong>Warden has your account's access to this machine.</strong> It can act without asking. It has no sandbox, cannot protect secrets it can read and does not manage backups.</div>
         <h3>What that allows</h3>
         <ul>
-          <li>Reading, changing or deleting files and running commands, including <code>sudo</code> where configured.</li>
-          <li>Controlling browsers, typing, taking screenshots and reading your clipboard.</li>
+          <li>Reading, changing or deleting files and running commands, including <code>sudo</code>/<code>brew</code> where permitted.</li>
+          <li>Controlling browsers, typing, taking screenshots, reading the clipboard and (on macOS) controlling apps via Accessibility/Screen Recording.</li>
           <li>Sending messages, calling APIs and spending money through accessible accounts.</li>
         </ul>
         <h3>Choose a dedicated environment</h3>
-        <p>Use a disposable Linux machine, an isolated VM with snapshots or a cloud VM with tightly limited permissions. Keep personal and work devices, real accounts, irreplaceable data, private keys and password vaults out of reach.</p>
+        <p>Use a dedicated Linux box, a macOS app install, an isolated VM with snapshots, or a throwaway account. Keep personal/work devices, real accounts, irreplaceable data, private keys and password vaults out of reach.</p>
         <p><strong>Always monitor Warden while it runs.</strong></p>
         <label class="wizard-ack">
           <input type="checkbox" id="wizardAckCheck"
@@ -5474,32 +5474,33 @@
       title: 'Welcome',
       body: `
         <h2>This is Warden.</h2>
-        <p>Warden is a <strong>personal hybrid agent</strong> — one seat, <strong>Atlas</strong>, that replies to you and does the work itself, plus a fleet of specialist sub-agents (Vulkan, Iris, Artemis, Sentry, The Council) it can call on. It can read files, run code, open browsers, send email, and schedule tasks on your machine.</p>
-        <p>There's a learning curve. Warden responds best to <em>actionable requests</em>, not conversation. The next few screens cover the essentials. You can also read the standalone guides:</p>
+        <p>Warden is a <strong>personal hybrid agent</strong> — one seat, <strong>Atlas</strong>, that answers you and does the work itself, plus specialist sub-agents it delegates to (Vulkan for code, Iris for email/calendar, Artemis for review, Sentry for security, The Council). It reads files, runs code, drives the browser and desktop, sends email, and runs scheduled or unattended task plans.</p>
+        <p>The left sidebar holds <strong>Chat</strong> — expand it for <strong>New chat</strong> and past chats; each chat keeps its own history and model context. New chat / New thought / header title search are all in the chat controls.</p>
+        <p>The dashboard now has: Chat, Work, Projects, Calendar, Email, Talk (voice), Image Gen, plus Tools (Intelligence, Automation, Connections) and system panels.</p>
         <div class="topics">
           <a href="help/not-a-chatbot.html" target="_blank">Not a chatbot</a>
           <a href="help/agents.html" target="_blank">The agents</a>
           <a href="help/council.html" target="_blank">The Council</a>
           <a href="help/atlas.html" target="_blank">Asking Atlas</a>
           <a href="help/skills.html" target="_blank">Skills</a>
-          <a href="help/safety.html" target="_blank">Safety</a>
           <a href="help/settings.html" target="_blank">Settings</a>
-          <a href="#" onclick="openHelp();return false;">Open Help modal</a>
+          <a href="help/safety.html" target="_blank">Safety</a>
+          <a href="#" onclick="openHelp();return false;">Open Help</a>
         </div>`,
     },
     {
-      title: 'The agents',
+      title: 'Agents & task mode',
       body: `
-        <h2>Atlas is the seat, several specialists on call.</h2>
-        <p>Atlas is the model you're chatting with — it does the work itself (browser, desktop, files, shell, web) and runs multi-part tasks its own way: it calls the specialists one piece at a time and checks each result. A specialist reports back as a chat message when it lands.</p>
+        <h2>Atlas is the seat. Specialists and Taskmaster do the rest.</h2>
         <ul>
-          <li><strong>Vulkan</strong> — coding, scripting, building, heavy bash.</li>
-          <li><strong>Iris</strong> — email (read; send if enabled) + scheduling (reminders, calendar) + work management (tasks, projects, blockers, financials).</li>
-          <li><strong>Artemis</strong> — read-only auditor / reviewer.</li>
-          <li><strong>Sentry</strong> — security scans of this PC.</li>
-          <li><strong>The Council</strong> — three Artemis seats deliberate in parallel.</li>
+          <li><strong>Atlas</strong> — the chat seat; does browser, desktop, files, shell and web work itself.</li>
+          <li><strong>Vulkan</strong> — coding, scripts, builds, heavy bash.</li>
+          <li><strong>Iris</strong> — email, calendar, scheduling, work management.</li>
+          <li><strong>Artemis</strong> — read-only auditor/reviewer. <strong>Sentry</strong> — security scans.</li>
+          <li><strong>The Council</strong> — three Artemis seats deliberating in parallel.</li>
+          <li><strong>Taskmaster + task loop</strong> — plan mode: Taskmaster decomposes a goal into a task queue (with skills as orders of operation, and can save new skills from past work); the task loop executes tasks unattended, tests them, and reports back in chat.</li>
         </ul>
-        <p>Read the <a href="help/agents.html" target="_blank">agents deep-dive →</a></p>`,
+        <p>Say "enter task mode" or "run the loop" to use it. Background jobs and cloud bots report back in chat (inbox).</p>`,
     },
     {
       title: 'How to ask',
@@ -5508,35 +5509,34 @@
         <p>Bad: <code>What's your opinion on cats?</code><br>Good: <code>Read /tmp/cat-facts.txt and pick the funniest one.</code></p>
         <p>One ask per turn is fine. If two things are independent, say so: <code>"Read X AND check Y in parallel."</code></p>
         <p>If a tool fails, Warden says <code>BLOCKED</code> and tells you what's missing. Read the message; don't retry blindly.</p>
-        <p>The <strong>Oversight panel</strong> above the composer shows what Warden is doing right now (live label + tools list).</p>
-        <p>Read the <a href="help/not-a-chatbot.html" target="_blank">full guide →</a></p>`,
+        <p>The <strong>Oversight panel</strong> above the composer shows what is running now; the Agents/Work panels show background jobs and task-loop steps. Switch chats in the sidebar when you change topic — each chat keeps separate history/context.</p>`,
     },
     {
-      title: 'Safety',
+      title: 'Models & capabilities',
+      body: `
+        <h2>Local models, tools, memory.</h2>
+        <ul>
+          <li><strong>Models:</strong> large models can run on <strong>Strata</strong> (Metal/CUDA engine) while small models (embeddings/toolcall) stay on <strong>Ollama</strong> — Warden routes both through its shim. Set per-agent models and context in Settings/Agents.</li>
+          <li><strong>Visuals:</strong> local Image Gen (Qwen-Image via sd-cli) and video (Wan/ComfyUI) pipelines; they share the GPU with text and unload/reload as needed.</li>
+          <li><strong>Voice:</strong> local Whisper transcription + Kokoro TTS (Talk tab / phone line via Twilio).</li>
+          <li><strong>Memory:</strong> MARM long-term memory + skills (orders of operation) that Warden can load and author.</li>
+          <li><strong>Cloud bots & integrations:</strong> BC-AI / CommunityTokens (ct-agent) sharing, cloud-bot gateways, email/calendar OAuth, browser, MCP servers, messaging channels.</li>
+        </ul>`,
+    },
+    {
+      title: 'Safety & operations',
       body: `
         <h2>Read this. Then read it again.</h2>
         <div class="warn"><strong>Warden can run code, delete files, send email, and push git.</strong> Treat it like a competent but literal-minded contractor.</div>
         <ul>
-          <li>Don't run as admin / root.</li>
+          <li>Don't run as admin/root.</li>
           <li>Don't give write access to important things (email, prod repos, keys).</li>
-          <li>Make backups. Group folders are git-tracked — use <code>/api/files/history</code> to revert.</li>
+          <li>Keep backups — group folders are git-tracked; use the file history to revert.</li>
           <li>Don't run Warden on your only computer or your work computer.</li>
+          <li>On macOS grant Accessibility + Screen Recording to the node binary only if you want desktop control.</li>
           <li>Run the <strong>audit</strong> button under System before trusting Warden with anything important.</li>
         </ul>
         <p>Read the <a href="help/safety.html" target="_blank">safety guide →</a></p>`,
-    },
-    {
-      title: 'Dashboard pages',
-      body: `
-        <h2>Add or edit dashboard pages safely.</h2>
-        <p>The dashboard is a single-page app in <code>public/index.html</code> + <code>public/js/app.js</code> + <code>public/css/style.css</code>. New views and rail buttons go through a beta → live pipeline so broken drafts never hit the live UI.</p>
-        <ul>
-          <li><strong>Beta:</strong> edits land in <code>public/beta/</code> and preview at <code>http://localhost:3200/beta/</code>.</li>
-          <li><strong>Promote:</strong> click Promote in the Add Page drawer after preview passes. Live is backed up first.</li>
-          <li><strong>Revert:</strong> if live breaks, click Revert to restore the most recent backup.</li>
-        </ul>
-        <p>You can also tell Warden <em>"add a dashboard page called X"</em> and it will follow the pipeline for you.</p>
-        <p>Read the <a href="help/dashboard-pages.html" target="_blank">dashboard pages guide →</a></p>`,
     },
   ];
 
