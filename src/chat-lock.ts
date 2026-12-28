@@ -5,7 +5,7 @@ import { getTaskLoopStatus, readTaskLoopState } from './task-loop.js';
 
 /**
  * Chat lock — a cooperative gate that stops the owner chat from running a turn
- * while a heavy, model/GPU-contending job is active (Alpha Stack analysis,
+ * while a heavy, model/GPU-contending job is active (Stonks analysis,
  * training loop). The message loop holds incoming messages (does not
  * advance the cursor) until the lock clears, then processes them in order.
  *
@@ -90,7 +90,7 @@ export async function refreshChatLocks(): Promise<void> {
     const resp = await fetch('http://127.0.0.1:8765/api/status', { signal: AbortSignal.timeout(1500) });
     if (resp.ok) {
       const data = (await resp.json()) as { running?: boolean };
-      if (data && data.running) setChatLock('alphastack', 'Alpha Stack analysis running');
+      if (data && data.running) setChatLock('alphastack', 'Stonks analysis running');
       else clearChatLock('alphastack');
     } else {
       clearChatLock('alphastack');

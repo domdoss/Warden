@@ -100,7 +100,7 @@ const AGENTS: AgentDef[] = [
         id: 'ops',
         label: 'OPS',
         role: 'utility',
-        description: 'Heavy utility tools and external integrations: Alpha Stack analysis and the MARM topic model.',
+        description: 'Heavy utility tools and external integrations: Stonks analysis and the MARM topic model.',
         read: ['ops:model', 'atlas:model'],
         write: ['ops:model'],
     },
