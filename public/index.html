@@ -258,30 +258,54 @@
         <div style="overflow-y:auto;padding:14px;flex:1;min-height:0">
           <div class="task-form hidden" id="taskForm">
             <div class="full">
-              <label>Prompt</label>
+              <label for="taskPrompt">What should Warden do?</label>
               <textarea id="taskPrompt" placeholder="What should Warden do on this schedule?"></textarea>
             </div>
             <div>
-              <label>Schedule type</label>
-              <select class="select" id="taskType">
-                <option value="cron">cron</option>
-                <option value="interval">interval (ms)</option>
-                <option value="once">once (timestamp)</option>
+              <label for="taskRepeat">Repeat</label>
+              <select class="select" id="taskRepeat">
+                <option value="daily">Every day</option>
+                <option value="weekdays">Weekdays (Mon–Fri)</option>
+                <option value="weekly">Once a week</option>
+                <option value="interval">Every few minutes / hours</option>
+                <option value="once">Once on a date</option>
               </select>
             </div>
-            <div>
-              <label>Schedule value</label>
-              <input class="input input-mono" id="taskValue" placeholder="0 9 * * *   OR   3600000   OR   2026-08-01T09:00:00Z">
+            <div id="taskTimeRow">
+              <label for="taskTime">At what time?</label>
+              <input class="input" type="time" id="taskTime" value="09:00">
+            </div>
+            <div id="taskWeekdayRow" class="hidden">
+              <label for="taskWeekday">Which day?</label>
+              <select class="select" id="taskWeekday">
+                <option value="1">Monday</option>
+                <option value="2">Tuesday</option>
+                <option value="3">Wednesday</option>
+                <option value="4">Thursday</option>
+                <option value="5">Friday</option>
+                <option value="6">Saturday</option>
+                <option value="0">Sunday</option>
+              </select>
+            </div>
+            <div id="taskEveryRow" class="hidden">
+              <label for="taskEveryN">How often?</label>
+              <div style="display:flex;gap:6px;align-items:center">
+                <input class="input" type="number" id="taskEveryN" min="1" value="30" style="width:100px">
+                <select class="select" id="taskEveryUnit">
+                  <option value="minutes">minutes</option>
+                  <option value="hours">hours</option>
+                </select>
+              </div>
+            </div>
+            <div id="taskOnceRow" class="hidden">
+              <label for="taskWhen">When?</label>
+              <input class="input" type="datetime-local" id="taskWhen">
             </div>
             <div>
-              <label>Group folder</label>
-              <select class="select" id="taskGroup"></select>
-            </div>
-            <div>
-              <label>Context mode</label>
+              <label for="taskCtx">Context mode</label>
               <select class="select" id="taskCtx">
-                <option value="isolated">isolated</option>
-                <option value="continuous">continuous</option>
+                <option value="isolated">Fresh context (default)</option>
+                <option value="continuous">Continue previous run</option>
               </select>
             </div>
             <div class="full row" style="justify-content:flex-end;gap:6px">
@@ -1882,10 +1906,10 @@ In parallel, delegate to Atlas: (1) screenshot example.com, AND
 </dialog>
 
 <script src="js/pim.js?v=5"></script>
-<script src="js/app.js?v=11"></script>
+<script src="js/app.js?v=12"></script>
 <script src="js/warden-work-tab.js?v=5"></script>
 <script src="js/userdash-utils.js?v=5"></script>
-<script src="js/userdash-extras.js?v=6"></script>
+<script src="js/userdash-extras.js?v=7"></script>
 <script src="js/mobile.js?v=5"></script>
 <script src="js/pair.js?v=5"></script>
 <script src="js/workspace.js?v=5"></script>

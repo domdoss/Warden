@@ -6,7 +6,7 @@
  * BC-AI on owner@local, Warden answers in the dash, and that answer is
  * returned to the caller in OpenAI shape. Image/video (/v1/images/generations,
  * /v1/videos) are the one path that runs outside Warden chat: they route to
- * Warden's local visual pipelines (Qwen-Image imagegen / ComfyUI Wan video),
+ * Warden's local visual pipelines (Qwen-Image imagegen / Wan 2.2 video via sd-cli),
  * auto-approving the strata unload (text model and visuals are either/or)
  * unless the user has blocked BC-AI visuals (chat command or POST /api/ct/block).
  *

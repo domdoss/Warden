@@ -88,24 +88,6 @@
       "actions": []
     },
     {
-      "id": "comfyui",
-      "name": "ComfyUI image",
-      "group": "visual",
-      "kind": "systemd",
-      "unit": "comfyui.service",
-      "ports": [
-        8188
-      ],
-      "description": "Optional ComfyUI image backend; started per job and stopped after",
-      "healthPort": 8188,
-      "healthPath": "/system_stats",
-      "actions": [
-        "start",
-        "stop",
-        "restart"
-      ]
-    },
-    {
       "id": "videogen",
       "name": "Warden video pipeline (Wan 2.2)",
       "group": "visual",

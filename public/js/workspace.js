@@ -113,7 +113,7 @@
   // The search index is built from the real navigation, including dashboard extensions.
   let items=[],selected=0;
   const labels={btnSettings:'Settings',btnTheme:'Toggle light / dark mode',btnHelp:'Help',btnSwitchUser:'Switch user',btnNewThought:'New thought'};
-  const aliases={marm:'memory',skills:'mcp',tasks:'schedule cron',imagegen:'image generation',talk:'voice microphone',actions:'quick prompts',apikeys:'tokens usage',social:'network'};
+  const aliases={marm:'memory',skills:'mcp',tasks:'scheduled tasks',imagegen:'image generation',talk:'voice microphone',actions:'quick prompts',apikeys:'tokens usage',social:'network'};
   function highlight(i) {
     if(!items.length) return;
     selected=(i+items.length)%items.length;

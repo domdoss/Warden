@@ -351,7 +351,7 @@ async function buildManagedOverview(): Promise<{
                 path.join(home, 'models/wan2.2-i2v/LowNoise/Wan2.2-I2V-A14B-LowNoise-Q8_0.gguf'),
                 path.join(home, 'models/wan2.2-i2v/HighNoise/Wan2.2-I2V-A14B-HighNoise-Q8_0.gguf'),
                 path.join(home, 'models/wan2.2/umt5-xxl-encoder-Q8_0.gguf'),
-                path.join(home, 'ComfyUI/models/vae/wan_2.1_vae.safetensors'),
+                path.join(home, 'models/wan2.2/wan_2.1_vae.safetensors'),
             ];
             const missing = needed.filter((p) => !fs.existsSync(p));
             let busy = false;
