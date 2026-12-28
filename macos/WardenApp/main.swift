@@ -155,6 +155,18 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
         for d in ["data/env", "store", "logs", "groups", "workspace"] {
             try? fm.createDirectory(at: supportDir.appendingPathComponent(d), withIntermediateDirectories: true)
         }
+        // Seed packaged default data (services manifest etc.) without overwriting user data.
+        let bundledData = res.appendingPathComponent("data")
+        if fm.fileExists(atPath: bundledData.path), let items = try? fm.contentsOfDirectory(atPath: bundledData.path) {
+            let supportData = supportDir.appendingPathComponent("data")
+            try? fm.createDirectory(at: supportData, withIntermediateDirectories: true)
+            for item in items {
+                let dst = supportData.appendingPathComponent(item)
+                if !fm.fileExists(atPath: dst.path) {
+                    try? fm.copyItem(at: bundledData.appendingPathComponent(item), to: dst)
+                }
+            }
+        }
         let envFile = supportDir.appendingPathComponent("data/env/env")
         if !fm.fileExists(atPath: envFile.path) {
             let content = """

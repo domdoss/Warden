@@ -48,6 +48,8 @@ jobs:
           cp package.json package-lock.json "$APP/Contents/Resources/"
           cp -R dist "$APP/Contents/Resources/dist"
           cp -R public "$APP/Contents/Resources/public"
+          mkdir -p "$APP/Contents/Resources/data"
+          cp data/services.json "$APP/Contents/Resources/data/services.json"
           mkdir -p "$APP/Contents/Resources/node_modules"
           rsync -a node_modules/ "$APP/Contents/Resources/node_modules/"
           for d in .opencode llm scripts src; do

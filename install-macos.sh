@@ -46,6 +46,12 @@ ok "Built dist/ + agent-runner"
 
 # 4. Support dir (same cwd the .app uses) + data/env
 mkdir -p "$SUPPORT/logs" "$SUPPORT/data/env" "$SUPPORT/store" "$SUPPORT/groups" "$SUPPORT/workspace"
+# Seed packaged default data (services manifest etc.) without overwriting user data.
+for f in "$REPO"/data/*; do
+  [ -f "$f" ] || continue
+  b="$(basename "$f")"
+  [ -e "$SUPPORT/data/$b" ] || cp "$f" "$SUPPORT/data/$b"
+done
 for name in dist public node_modules package.json package-lock.json .opencode llm scripts src; do
   [ -e "$REPO/$name" ] || continue
   rm -f "$SUPPORT/$name"

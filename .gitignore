@@ -5,7 +5,8 @@ container/agent-runner/dist/
 logs/
 *.log
 .DS_Store
-data/
+data/*
+!data/services.json
 store/
 groups/
 .env
