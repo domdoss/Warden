@@ -112,10 +112,6 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg>
         <span class="rail-label">Alarms</span>
       </button>
-<button class="rail-btn" data-view="blog" data-tip="Blog Autoposter">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
-        <span class="rail-label">Blog</span>
-      </button>
 <button class="rail-btn" data-view="bugloop" data-tip="Bug Loop">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="6" width="8" height="14" rx="4"/><path d="M12 6a3 3 0 0 0-3-3H7"/><path d="M12 6a3 3 0 0 1 3-3h2"/><path d="M8 20v2"/><path d="M16 20v2"/><path d="M8 10h8"/><path d="M8 14h8"/></svg>
         <span class="rail-label">Bug Loop</span>
@@ -1203,45 +1199,6 @@ Write what you want the AI to do periodically. For example:
         </div>
       </section>
 
-      <!-- ==== ported view: blog ==== -->
-      <section class="view" id="view-blog">
-        <div class="view-header">
-          <h2 class="view-title">Blog Autoposter</h2>
-          <div style="display:flex;gap:8px;align-items:center">
-            <label class="view-toggle-label"><label class="toggle-switch"><input type="checkbox" id="blogEnabled"><span class="toggle-slider"></span></label> Enable</label>
-            <button class="btn btn-accent btn-sm" onclick="UserDash.runBlogNow()">Run now</button>
-            <button class="btn btn-sm" onclick="UserDash.saveBlogConfig()">Save</button>
-          </div>
-        </div>
-        <div class="view-body-padded">
-          <div class="info-banner">
-            <div>
-              <strong>Nightly research &rarr; draft &rarr; post.</strong> Researches current AI/business news, writes one post in the aionsystems.ca template, then either queues it for review or publishes to the live site.
-              <div id="blogStatus" style="margin-top:4px;font-size:12px;opacity:.8"></div>
-            </div>
-          </div>
-          <div class="editor-card" style="margin-bottom:16px">
-            <div class="editor-card-header"><span class="editor-card-label">Settings</span><span class="editor-card-hint">Saved to the Blog tab</span></div>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:12px">
-              <label style="font-size:12px;opacity:.8">Schedule (cron)
-                <input id="blogCron" class="input" style="width:100%" placeholder="0 2 * * *">
-              </label>
-              <label style="font-size:12px;opacity:.8">Posts per run (1-3)
-                <input id="blogCount" type="number" min="1" max="3" class="input" style="width:100%" value="1">
-              </label>
-              <label style="font-size:12px;opacity:.8;grid-column:1/-1">Topic direction (optional)
-                <input id="blogTopics" class="input" style="width:100%" placeholder="e.g. AI cost hike, local AI, Canadian SMB adoption">
-              </label>
-              <label class="view-toggle-label" style="grid-column:1/-1"><label class="toggle-switch"><input type="checkbox" id="blogAutoPublish"><span class="toggle-slider"></span></label> Auto-publish to live site (off = review queue)</label>
-            </div>
-          </div>
-          <h3 style="font-size:1rem;margin:8px 0">Review queue</h3>
-          <div id="blogQueue"></div>
-          <h3 style="font-size:1rem;margin:20px 0 8px">Recent runs</h3>
-          <div id="blogHistory"></div>
-        </div>
-      </section>
-
       <!-- Vault view removed 2026-09-22 — local agent, no PII vault. -->
 
       <!-- Talk -->
@@ -1925,10 +1882,10 @@ In parallel, delegate to Atlas: (1) screenshot example.com, AND
 </dialog>
 
 <script src="js/pim.js?v=5"></script>
-<script src="js/app.js?v=10"></script>
+<script src="js/app.js?v=11"></script>
 <script src="js/warden-work-tab.js?v=5"></script>
 <script src="js/userdash-utils.js?v=5"></script>
-<script src="js/userdash-extras.js?v=5"></script>
+<script src="js/userdash-extras.js?v=6"></script>
 <script src="js/mobile.js?v=5"></script>
 <script src="js/pair.js?v=5"></script>
 <script src="js/workspace.js?v=5"></script>
