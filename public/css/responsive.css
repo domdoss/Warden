@@ -307,8 +307,7 @@
 #view-apikeys .view-body-padded>div:first-child>h3:first-child {display:none}
 #view-apikeys .view-body-padded {max-width:940px}
 #view-apikeys label {display:block;margin-bottom:5px}
-#view-blog .view-body-padded,#view-heartbeat .view-body-padded {max-width:1150px}
-#view-blog .editor-card {padding:16px}
+#view-heartbeat .view-body-padded {max-width:1150px}
 #view-phone .view-body-padded {align-content:start}
 #view-phone .view-body-padded>div {min-width:0;background:var(--surface);padding:18px;border:1px solid var(--border);border-radius:var(--r-lg)}
 #view-phone .view-body-padded .info-banner {background:var(--surface-2);border-color:var(--border)}
@@ -333,7 +332,7 @@
 }
 @media(max-width:480px){
   #view-apikeys .view-body-padded>div:first-child {padding:14px}
-  #view-apikeys .view-body-padded div[style*="grid-template-columns"],#view-blog .view-body-padded div[style*="grid-template-columns"] {grid-template-columns:minmax(0,1fr)!important}
+  #view-apikeys .view-body-padded div[style*="grid-template-columns"] {grid-template-columns:minmax(0,1fr)!important}
 }
 
 /* Small moments of motion only on the idle illustration and during voice capture. */
@@ -359,7 +358,6 @@
 .topbar #locationGroup:hover {color:var(--text)}
 .main:has(#view-work.active,#view-email.active,#view-social.active,#view-calendar.active) .location strong {display:block;border-left:1px solid var(--border);padding-left:14px}
 #view-apikeys .apikey-form {gap:16px!important}
-#view-blog .editor-card {overflow:visible}
 .help-callout-body,.help-hero-copy {min-width:0}
 .help-callout-body {overflow-wrap:anywhere}
 #helpModal .modal {max-width:860px}
