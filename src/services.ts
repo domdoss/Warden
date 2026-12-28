@@ -277,7 +277,10 @@ async function getGpus(): Promise<Array<{
             const pid = parseInt(parts[0], 10);
             const used = parseFloat(parts[2]);
             if (!Number.isFinite(pid) || !Number.isFinite(used)) continue;
-            apps.push({ pid, name: parts[1], usedMiB: Math.round(used) });
+            // nvidia-smi can report the full argv for some processes; keep a short executable name.
+            const rawName = String(parts[1] || '').trim();
+            const exe = rawName.split(/\s+/)[0].split('/').pop() || rawName;
+            apps.push({ pid, name: exe, usedMiB: Math.round(used) });
         }
         const gpus: Array<{
             index: number;

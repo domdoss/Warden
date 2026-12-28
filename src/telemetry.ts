@@ -351,7 +351,8 @@ async function gpuApps(): Promise<any[]> {
         for (const line of out.trim().split('\n')) {
             const p = line.split(',').map((x) => x.trim());
             if (p.length < 3) continue;
-            const base = String(p[1]).split('/').pop() || String(p[1]);
+            const raw = String(p[1] || '').trim();
+            const base = raw.split(/\s+/)[0].split('/').pop() || raw;
             rows.push({
                 pid: Number(p[0]) || 0,
                 name: base,
