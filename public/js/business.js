@@ -35,7 +35,7 @@
 
     planMode: false, // on once a message is sent in this tab (viewing does not enable it)
 
-    models: { warden: '', taskmaster: '' },
+    models: { warden: '', taskmaster: '', taskloop: '' },
     catalog: [],
 
     filter: 'all',
@@ -150,6 +150,7 @@
     const d = await api('/api/settings');
     state.models.warden = String(d.atlasModel || '').replace(/^local:/, '');
     state.models.taskmaster = String(d.taskmasterModel || '');
+    state.models.taskloop = String(d.taskLoopModel || '');
   }
 
   function fillModelSelect(sel, current) {
@@ -220,7 +221,7 @@
       }
     }
 
-    for (const v of [state.models.warden, state.models.taskmaster]) {
+    for (const v of [state.models.warden, state.models.taskmaster, state.models.taskloop]) {
       if (v) add(v, v, isCloud(v) ? 'Cloud' : 'Local', isCloud(v));
     }
 
@@ -229,6 +230,7 @@
 
     fillModelSelect($('pickWarden'), state.models.warden);
     fillModelSelect($('pickTaskmaster'), state.models.taskmaster);
+    if ($('pickTaskloop')) fillModelSelect($('pickTaskloop'), state.models.taskloop);
   }
 
   async function initModels() {
@@ -240,11 +242,12 @@
     const value = sel.value;
     const prev = state.models[which];
     if (value === prev) return;
-    const body = which === 'warden' ? { atlasModel: value } : { taskmasterModel: value };
+    const body = which === 'warden' ? { atlasModel: value } : which === 'taskmaster' ? { taskmasterModel: value } : { taskLoopModel: value };
     try {
       await api('/api/settings', { method: 'POST', body });
       state.models[which] = value;
-      toast(`${which === 'warden' ? 'Warden' : 'Taskmaster'} model set to ${optLabel(value)}`, 'ok');
+      const who = which === 'warden' ? 'Warden' : which === 'taskmaster' ? 'Taskmaster' : 'Task loop';
+      toast(`${who} model set to ${optLabel(value)}`, 'ok');
       renderLoop();
     } catch (e) {
       sel.value = prev;
@@ -276,6 +279,7 @@
 
   function renderMessages() {
     const el = $('messages');
+    if (!el) return;
     const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 140;
     const firstRender = !el.querySelector('.msg');
     const msgs = state.messages;
@@ -312,6 +316,7 @@
   }
 
   async function loadMessages() {
+    if (!$('messages')) return;
     const d = await api(`/api/messages?jid=${encodeURIComponent(JID)}&limit=100`);
     const msgs = Array.isArray(d.messages) ? d.messages : [];
     const last = msgs[msgs.length - 1] || null;
@@ -339,17 +344,20 @@
   }
 
   function renderTyping() {
-    $('typingHint').textContent = state.waiting ? 'Warden is working…' : '';
+    const el = $('typingHint');
+    if (el) el.textContent = state.waiting ? 'Warden is working…' : '';
   }
 
   function autoGrow() {
     const ta = $('chatInput');
+    if (!ta) return;
     ta.style.height = 'auto';
     ta.style.height = Math.min(ta.scrollHeight, 160) + 'px';
   }
 
   async function sendMessage() {
     const ta = $('chatInput');
+    if (!ta) return;
     const text = ta.value.trim();
     if (!text || state.busy) return;
     state.busy = true;
@@ -393,7 +401,7 @@
     if (show === state.overlayShown) return;
     const wasShown = state.overlayShown;
     state.overlayShown = show;
-    $('busyOverlay').hidden = !show;
+    if ($('busyOverlay')) $('busyOverlay').hidden = !show;
     document.body.classList.toggle('is-locked', show);
     if (wasShown && !show) {
       toast('Done — you can respond now.', 'ok');
@@ -437,9 +445,32 @@
   function renderPlanMode() {
     const on = !!state.planMode;
     const badge = $('planModeBadge');
-    if (badge) badge.classList.toggle('is-on', on);
+    if (badge) {
+      badge.classList.toggle('is-on', on);
+      badge.setAttribute('aria-pressed', String(on));
+    }
     const sub = $('wardenSub');
-    if (sub) sub.textContent = on ? 'Plan mode · on' : 'Plan mode · off';
+    if (sub) sub.textContent = on ? 'Task mode · on' : 'Task mode · off';
+  }
+
+  async function loadPlanMode() {
+    try {
+      const st = await api('/api/plan-mode');
+      const on = !!(st.enabled || st.planMode || st.taskMode);
+      if (on !== state.planMode) { state.planMode = on; renderPlanMode(); }
+    } catch { /* leave current state */ }
+  }
+
+  async function togglePlanMode() {
+    const next = !state.planMode;
+    try {
+      await api('/api/plan-mode', { method: 'POST', body: { enabled: next } });
+      state.planMode = next;
+      renderPlanMode();
+      toast(next ? 'Task mode on — requests will be planned first' : 'Task mode off — requests run immediately', 'ok');
+    } catch (e) {
+      toast('Could not switch task mode: ' + e.message, 'err');
+    }
   }
 
   async function enablePlanModeForSend() {
@@ -629,6 +660,7 @@
       ${nowTitle ? `<div class="loop-now"><span class="k">${nowLabel}</span><span class="v" title="${esc(nowTitle)}">${esc(nowTitle)}</span></div>` : ''}
       <div class="loop-foot">
         <span>Taskmaster <b>${esc(optLabel(tmModel) || 'not set')}</b></span>
+        <span>Task loop <b>${esc(optLabel(state.models.taskloop) || 'Atlas (inherit)')}</b></span>
         ${tmCloud ? '<span class="cloud-note">Cloud model — used only on tasks Warden marks as non-sensitive.</span>' : ''}
         <span>Runs every <b>${esc(String(loop.intervalMinutes || 5))} min</b></span>
         ${lastDone ? `<span>${lastDone}</span>` : ''}
@@ -1003,12 +1035,14 @@
     const results = await Promise.allSettled([
       loadProjects(),
       loadLoop(),
-      loadMessages(),
+      loadPlanMode(),
       loadSettings().then(() => {
         const w = $('pickWarden');
         const t = $('pickTaskmaster');
-        if (document.activeElement !== w) w.value = state.models.warden;
-        if (document.activeElement !== t) t.value = state.models.taskmaster;
+        const l = $('pickTaskloop');
+        if (w && document.activeElement !== w) w.value = state.models.warden;
+        if (t && document.activeElement !== t) t.value = state.models.taskmaster;
+        if (l && document.activeElement !== l) l.value = state.models.taskloop;
         renderLoop();
       }),
       loadCatalog(),
@@ -1024,6 +1058,8 @@
   function bind() {
     $('pickWarden').addEventListener('change', (e) => onPickModel('warden', e.target));
     $('pickTaskmaster').addEventListener('change', (e) => onPickModel('taskmaster', e.target));
+    if ($('pickTaskloop')) $('pickTaskloop').addEventListener('change', (e) => onPickModel('taskloop', e.target));
+    if ($('planModeBadge')) $('planModeBadge').addEventListener('click', togglePlanMode);
     $('projectSelect').addEventListener('change', (e) => setProject(e.target.value));
     $('refreshBtn').addEventListener('click', () => refreshAll(true));
     $('themeToggle').addEventListener('click', () => {
@@ -1080,22 +1116,8 @@
     $('taskList').addEventListener('input', onEditInput);
     $('taskList').addEventListener('change', onEditInput);
 
-    const ta = $('chatInput');
-    ta.addEventListener('input', autoGrow);
-    ta.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && !e.shiftKey) {
-        e.preventDefault();
-        sendMessage();
-      }
-    });
-    $('sendBtn').addEventListener('click', sendMessage);
-
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden) {
-        refreshAll(false);
-        clearTimeout(msgsTimer);
-        msgsTimer = setTimeout(pollMessages, 200);
-      }
+      if (!document.hidden) refreshAll(false);
     });
   }
 
@@ -1103,17 +1125,14 @@
     initTheme();
     bind();
     renderPlanMode();
-    autoGrow();
 
     await initModels();
     await Promise.allSettled([
       loadProjects(),
       loadLoop(),
-      loadMessages(),
+      loadPlanMode(),
     ]);
 
-    clearTimeout(msgsTimer);
-    msgsTimer = setTimeout(pollMessages, 3000);
     pollStatus();
     setInterval(() => { if (!document.hidden) loadLoop().catch(() => {}); }, 4000);
     setInterval(() => { if (!document.hidden) loadProjects().catch(() => {}); }, 20000);
