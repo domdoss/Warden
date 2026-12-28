@@ -292,7 +292,6 @@
     else if (name === 'activity') refreshActivity();
     else if (name === 'training') setTrainingTab(STATE.trainingTab || 'loop');
     else if (name === 'alphastack') refreshAlphaStack();
-    else if (name === 'imagegen') refreshImagegen();
     else if (name === 'services') refreshServices();
     else if (name === 'marm') refreshMarm();
     else if (name === 'logs') refreshProcessLogs();
@@ -5526,7 +5525,7 @@
         <h2>This is Warden.</h2>
         <p>Warden is a <strong>personal hybrid agent</strong> — one seat, <strong>Atlas</strong>, that answers you and does the work itself, plus specialist sub-agents it delegates to (Vulkan for code, Iris for email/calendar, Artemis for review, Sentry for security, The Council). It reads files, runs code, drives the browser and desktop, sends email, and runs scheduled or unattended task plans.</p>
         <p>The left sidebar holds <strong>Chat</strong> — expand it for <strong>New chat</strong> and past chats; each chat keeps its own history and model context. New chat / New thought / header title search are all in the chat controls.</p>
-        <p>The dashboard now has: Chat, Work, Projects, Calendar, Email, Talk (voice), Image Gen, plus Tools (Intelligence, Automation, Connections) and system panels.</p>
+        <p>The dashboard now has: Chat, Work, Projects, Calendar, Email, Talk (voice), plus Tools (Intelligence, Automation, Connections) and system panels.</p>
         <div class="topics">
           <a href="help/not-a-chatbot.html" target="_blank">Not a chatbot</a>
           <a href="help/agents.html" target="_blank">The agents</a>
@@ -5584,7 +5583,6 @@
           <summary><strong>Optional: big local models, image/video, voice — install &amp; where to get them</strong></summary>
           <ul style="font-size:12.5px">
             <li><strong>Strata large text models</strong> (Qwen4 35B / NemoChonk / Muse Glimmer): install the <code>strata</code> CLI + engine and download weights into <code>~/.local/share/strata/</code> — Qwen4 UD-Q4_K_XL from <code>huggingface.co/unsloth/Qwen4-35B-A3B-GGUF</code>, Muse Glimmer from <code>huggingface.co/meta-models/Muse-Glimmer-1.5-30B-GGUF</code>. Without Strata installed the shim routes Strata model names to the cloud helper automatically.</li>
-            <li><strong>Image Gen</strong> (Qwen-Image 2.1 Turbo, <code>sd-cli</code>): put <code>Qwen-Image-2.1-Turbo-Q8_0.gguf</code>, <code>Qwen3VL-8B-Instruct-Q8_0.gguf</code> and <code>vae/qwen_image_2.1_vae_bf16.safetensors</code> in <code>imagegen/models/</code>; build <code>stable-diffusion.cpp</code> (<code>sd-cli</code>) and set <code>SD_CLI_BIN</code>.</li>
             <li><strong>Video</strong> (Wan 2.2): <code>huggingface.co/QuantStack/Wan2.2-T2V-A14B-GGUF</code> and <code>QuantStack/Wan2.2-I2V-A14B-GGUF</code> — HighNoise/LowNoise <code>Q8_0.gguf</code> + <code>umt5-xxl-encoder-Q8_0.gguf</code> into <code>models/wan2.2/</code> and <code>models/wan2.2-i2v/</code>; VAE <code>wan_2.1_vae.safetensors</code> into <code>models/wan2.2/</code>.</li>
             <li><strong>Voice</strong> (wake word + Whisper + Kokoro): create <code>voice/.venv</code> (uv/pip in <code>voice/</code>), download <code>small.en.pt</code> (openai-whisper), <code>hexgrad/Kokoro-82M</code> (HuggingFace), and the <code>sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01</code> wake-word model into <code>voice/models/</code>.</li>
             <li><strong>Cloud API keys</strong>: add any provider (OpenAI / Anthropic / Google / OpenRouter) in Settings → Cloud endpoints.</li>
@@ -5597,7 +5595,7 @@
         <h2>Local models, tools, memory.</h2>
         <ul>
           <li><strong>Models:</strong> large models can run on <strong>Strata</strong> (Metal/CUDA engine) while small models (embeddings/toolcall) stay on <strong>Ollama</strong> — Warden routes both through its shim. Set per-agent models and context in Settings/Agents.</li>
-          <li><strong>Visuals:</strong> local Image Gen (Qwen-Image via sd-cli) and video (Wan 2.2 via sd-cli) pipelines; they share the GPU with text and unload/reload as needed.</li>
+          <li><strong>Visuals:</strong> local video (Wan 2.2 via sd-cli) pipeline; it shares the GPU with text and unload/reload as needed.</li>
           <li><strong>Voice:</strong> local Whisper transcription + Kokoro TTS (Talk tab / phone line via Twilio).</li>
           <li><strong>Memory:</strong> MARM long-term memory + skills (orders of operation) that Warden can load and author.</li>
           <li><strong>Cloud bots & integrations:</strong> BC-AI / CommunityTokens (ct-agent) sharing, cloud-bot gateways, email/calendar OAuth, browser, MCP servers, messaging channels.</li>
@@ -5897,62 +5895,6 @@
     }
   }
 
-  // ============================================================= Image Gen
-  function renderImagegenGallery(files) {
-    const g = $('imagegenGallery');
-    if (!g) return;
-    g.innerHTML = (files || []).length
-      ? files.map(f => `<figure class="imagegen-card"><img src="${escAttr(f.url)}" alt="" loading="lazy"><button type="button" class="imagegen-del" data-name="${escAttr(f.name)}" title="Remove this image">×</button><figcaption class="meta" title="${escAttr(f.name)}">${esc(f.name)}</figcaption></figure>`).join('')
-      : '<p class="dim">Nothing generated yet.</p>';
-    qsa('.imagegen-del', g).forEach(btn => btn.addEventListener('click', async (e) => {
-      e.preventDefault(); e.stopPropagation();
-      if (!confirm('Remove ' + btn.dataset.name + '?')) return;
-      try {
-        await del('/api/imagegen/file/' + encodeURIComponent(btn.dataset.name));
-        await refreshImagegen();
-      } catch (err) { toast('Remove failed: ' + err.message, 'error'); }
-    }));
-  }
-  async function refreshImagegen() {
-    try {
-      const d = await api('/api/imagegen/history');
-      renderImagegenGallery(d.files || []);
-    } catch (e) { /* history is optional */ }
-  }
-  async function generateImagegen() {
-    const btn = $('btnImagegen');
-    const st = $('imagegenStatus');
-    if (!btn) return;
-    btn.disabled = true;
-    if (st) st.textContent = 'generating… (this can take a minute)';
-    try {
-      const size = ($('igSize')?.value || '1024x1024').split('x').map(Number);
-      const seedRaw = ($('igSeed')?.value || '').trim();
-      const d = await postJson('/api/imagegen', {
-        prompt: $('igPrompt').value,
-        scene: $('igScene').value,
-        aesthetic: $('igAesthetic').value,
-        location: $('igLocation').value,
-        negative: $('igNegative').value,
-        width: size[0], height: size[1],
-        seed: seedRaw ? Number(seedRaw) : undefined,
-      });
-      if (!d.ok) {
-        if (st) st.textContent = d.error || 'failed';
-        toast(d.error || 'Image generation failed', 'error');
-        return;
-      }
-      if (st) st.textContent = 'done';
-      const res = $('imagegenResult');
-      if (res) res.innerHTML = `<img src="${escAttr(d.url)}" alt="generated image">`;
-      await refreshImagegen();
-    } catch (e) {
-      if (st) st.textContent = 'failed: ' + e.message;
-    } finally {
-      btn.disabled = false;
-    }
-  }
-
   // ============================================================= Wire-up
   function init() {
     // Load senders from localStorage
@@ -6158,8 +6100,6 @@
         startTrainingStep('train', {});
     });
     qsa('#view-training .tr-tab').forEach(b => b.addEventListener('click', () => setTrainingTab(b.dataset.trtab)));
-    $('btnImagegen').addEventListener('click', generateImagegen);
-    refreshImagegen();
     $('btnRefreshServices').addEventListener('click', refreshServices);
     $('servicesGroups').addEventListener('click', (e) => {
       const btn = e.target.closest('[data-service-action]');

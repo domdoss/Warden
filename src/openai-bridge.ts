@@ -4,9 +4,8 @@
  * OpenAI-compatible engine for CommunityTokens. Text chat (/v1/chat/completions)
  * goes through WARDEN: the prompt is posted into Warden's chat as sender
  * BC-AI on owner@local, Warden answers in the dash, and that answer is
- * returned to the caller in OpenAI shape. Image/video (/v1/images/generations,
- * /v1/videos) are the one path that runs outside Warden chat: they route to
- * Warden's local visual pipelines (Qwen-Image imagegen / Wan 2.2 video via sd-cli),
+ * returned to the caller in OpenAI shape. Video (/v1/videos) is the one path that runs outside Warden chat: they route to
+ * Warden's local visual pipelines (Wan 2.2 video via sd-cli),
  * auto-approving the strata unload (text model and visuals are either/or)
  * unless the user has blocked BC-AI visuals (chat command or POST /api/ct/block).
  *
@@ -479,76 +478,6 @@ async function postChatNotice(text: string, label = 'visual request'): Promise<v
     } catch { /* no desktop notifier */ }
 }
 
-async function handleImage(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
-    let body: any;
-    try { body = JSON.parse((await readBody(req)).toString() || '{}'); } catch {
-        return json(res, 400, { error: { message: 'request body must be a JSON object' } });
-    }
-    const prompt = String(body.prompt || '').trim();
-    if (!prompt) return json(res, 400, { error: { message: 'prompt required' } });
-    if (visualJob.active) return json(res, 409, { error: { message: 'a visual job is already running' } });
-    if (isVisualsBlocked()) return json(res, 409, { error: { message: CT_BLOCKED_ERROR } });
-    touchBot('image', true);
-    visualJob = { active: true, kind: 'image', phase: 'requesting', startedAt: Date.now() };
-    try {
-        const requestedN = Number(body.n);
-        const n = Number.isInteger(requestedN) && requestedN >= 1 && requestedN <= 4 ? requestedN : 1;
-        const size = String(body.size || '1024x1024').toLowerCase().split('x').map((x) => parseInt(x, 10));
-        const width = Number.isFinite(size[0]) ? size[0] : 1024;
-        const height = Number.isFinite(size[1]) ? size[1] : 1024;
-        let start: any;
-        let started = false;
-        for (let attempt = 0; attempt < 10; attempt++) {
-            const r = await fetch(`http://127.0.0.1:${HOST_PORT}/api/imagegen`, {
-                method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ prompt, width, height, negative: body.negative || '', seed: body.seed, n }),
-                signal: AbortSignal.timeout(15000),
-            });
-            start = await r.json().catch(() => ({}));
-            if (r.ok && start?.ok) { started = true; break; }
-            if (String(start?.error || '').includes('already generating') || String(start?.error || '').toLowerCase().includes('busy')) {
-                await sleep(2000);
-                continue;
-            }
-            return json(res, r.status === 409 ? 409 : 502, { error: { message: `image pipeline unavailable: ${start?.error || r.status}` } });
-        }
-        if (!started) return json(res, 502, { error: { message: 'image pipeline did not start' } });
-        void postChatNotice(`BC-AI: running local image: "${prompt.slice(0, 120)}"`);
-        const deadline = Date.now() + 15 * 60_000;
-        let names: string[] = [];
-        let jobErr = '';
-        while (Date.now() < deadline) {
-            await sleep(1500);
-            const st: any = await fetch(`http://127.0.0.1:${HOST_PORT}/api/imagegen/status`, { signal: AbortSignal.timeout(8000) }).then((r) => r.json()).catch(() => ({}));
-            if (st?.error) { jobErr = String(st.error); break; }
-            if (!st?.running && ((Array.isArray(st?.names) && st.names.length) || st?.name)) {
-                names = Array.isArray(st.names) && st.names.length ? st.names.map(String) : [String(st.name)];
-                break;
-            }
-        }
-        if (!names.length) {
-            return json(res, jobErr ? 502 : 504, { error: { message: jobErr ? `image generation failed: ${jobErr}` : 'image generation timed out' } });
-        }
-        const data: Array<{ b64_json: string }> = [];
-        for (const nm of names) {
-            const imgRes = await fetch(`http://127.0.0.1:${HOST_PORT}/api/imagegen/file/${encodeURIComponent(nm)}`, { signal: AbortSignal.timeout(30000) });
-            if (!imgRes.ok) throw new Error(`image file fetch failed: HTTP ${imgRes.status}`);
-            const buf = Buffer.from(await imgRes.arrayBuffer());
-            data.push({ b64_json: buf.toString('base64') });
-        }
-        const lastName = names[names.length - 1];
-        lastJob = { kind: 'image', prompt, name: lastName, count: data.length, ok: true, finishedAt: new Date().toISOString() };
-        void postChatNotice(`BC-AI: local image ready — ${lastName}${data.length > 1 ? ` (+${data.length - 1} more)` : ''}`);
-        return json(res, 200, { created: Math.floor(Date.now() / 1000), data });
-    } catch (err: any) {
-        lastJob = { kind: 'image', prompt, ok: false, error: String(err?.message ?? err), finishedAt: new Date().toISOString() };
-        void postChatNotice(`BC-AI: local image failed — ${String(err?.message ?? err).slice(0, 200)}`);
-        return json(res, 502, { error: { message: String(err?.message ?? err) } });
-    } finally {
-        visualJob = { active: false };
-    }
-}
-
 async function handleVideo(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
     let body: any;
     try { body = JSON.parse((await readBody(req)).toString() || '{}'); } catch {
@@ -658,7 +587,6 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse): Prom
             paths: {
                 '/v1/models': {},
                 '/v1/chat/completions': {},
-                '/v1/images/generations': {},
                 '/v1/videos': {},
                 '/v1/audio/transcriptions': {},
             },
@@ -682,7 +610,7 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse): Prom
         return json(res, 200, { ok: true, visualsBlocked: isVisualsBlocked() });
     }
     if (req.method === 'POST' && pathname === '/v1/images/generations') {
-        return await handleImage(req, res);
+        return json(res, 501, { error: { message: 'image generation is disabled' } });
     }
     if (req.method === 'POST' && pathname === '/v1/videos') {
         return await handleVideo(req, res);

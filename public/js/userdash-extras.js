@@ -2740,7 +2740,7 @@ window.UserDash = (() => {
         <div class="wt-field">
           <label class="wt-field-label">What are you most interested in?</label>
           <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px" id="wiz_interests">
-            ${['Project Management','Task Tracking','Email & Inbox','Calendar & Events','Scheduling & Automations','Documents & PDFs','Data Analysis & Charts','Web Scraping & Research','Build Dashboards','Build Web Apps','Python Scripts & Tools','Image Generation','Spreadsheets & CSV','Notifications','API Integrations','Code & Development','Database & SQL','Social Media Management'].map(f =>
+            ${['Project Management','Task Tracking','Email & Inbox','Calendar & Events','Scheduling & Automations','Documents & PDFs','Data Analysis & Charts','Web Scraping & Research','Build Dashboards','Build Web Apps','Python Scripts & Tools','Spreadsheets & CSV','Notifications','API Integrations','Code & Development','Database & SQL','Social Media Management'].map(f =>
               `<label style="display:flex;align-items:center;gap:4px;padding:4px 10px;border:1px solid var(--border);border-radius:6px;cursor:pointer;font-size:13px${(_wizData.interests || []).includes(f) ? ';background:var(--accent);color:#fff;border-color:var(--accent)' : ''}">
                 <input type="checkbox" value="${f}" style="display:none" ${(_wizData.interests || []).includes(f) ? 'checked' : ''} onchange="this.parentElement.style.background=this.checked?'var(--accent)':'';this.parentElement.style.color=this.checked?'#fff':'';this.parentElement.style.borderColor=this.checked?'var(--accent)':'var(--border)'">${f}</label>`
             ).join('')}
