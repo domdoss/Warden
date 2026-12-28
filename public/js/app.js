@@ -5420,9 +5420,35 @@
       '<div class="urow" data-sender="' + escAttr(s.key) + '">' +
       '<span class="avatar" style="background:' + escAttr(s.color) + '">' + esc(initials(s.name)) + '</span>' +
       '<span class="uname">' + esc(s.name) + '</span>' +
-      '<span class="uid">' + esc(s.key) + '</span></div>'
+      '<span class="uid">' + esc(s.key) + '</span>' +
+      (STATE.senders.length > 1 ? '<button type="button" class="btn btn-ghost btn-sm sender-del" data-del="' + escAttr(s.key) + '" title="Remove sender">×</button>' : '') +
+      '</div>'
     ).join('');
-    qsa('.urow', list).forEach(r => r.addEventListener('click', () => pickSender(r.dataset.sender)));
+    qsa('.urow', list).forEach(r => {
+      r.addEventListener('click', (ev) => {
+        if (ev.target && ev.target.closest && ev.target.closest('.sender-del')) return;
+        pickSender(r.dataset.sender);
+      });
+      const del = r.querySelector('.sender-del');
+      if (del) del.addEventListener('click', (ev) => { ev.stopPropagation(); deleteSender(del.dataset.del); });
+    });
+  }
+  function deleteSender(key) {
+    const s = STATE.senders.find(x => x.key === key);
+    if (!s) return;
+    if (!confirm('Remove sender "' + s.name + '"?')) return;
+    STATE.senders = STATE.senders.filter(x => x.key !== key);
+    if (!STATE.senders.length) STATE.senders = [{ key: 'user', name: 'the user', color: '#5eead4' }];
+    try { localStorage.setItem('jarvis-senders', JSON.stringify(STATE.senders)); } catch {}
+    if (STATE.currentSenderKey === key) {
+      const next = STATE.senders[0];
+      STATE.currentSender = next.name;
+      STATE.currentSenderKey = next.key;
+      try { localStorage.setItem('jarvis-sender', JSON.stringify(next)); } catch {}
+      $('switchUserLabel').textContent = next.name;
+    }
+    renderSenderList();
+    toast('Removed sender ' + s.name, 'info');
   }
   function initials(name) { return (name || '?').split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase(); }
   function pickSender(key) {
