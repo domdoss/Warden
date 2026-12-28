@@ -1,6 +1,6 @@
 import { spawn, spawnSync, execSync, ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, statSync, readFileSync, writeFileSync, unlinkSync, mkdirSync } from 'node:fs';
+import { existsSync, statSync, readFileSync, writeFileSync, unlinkSync, mkdirSync, readdirSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { AgentInput, AgentOutput } from './types.js';
@@ -1055,7 +1055,15 @@ export function runAgent(input: AgentRunInput): Promise<AgentOutput> {
       return;
     }
 
-    // Spawn a fresh persistent child.
+    // Spawn a fresh persistent child. Discard IPC files left over from a
+    // previous host/runner (a stale interrupt-*.json would abort the first
+    // turn immediately before the model is even called).
+    try {
+      mkdirSync(IPC_INPUT_DIR, { recursive: true });
+      for (const f of readdirSync(IPC_INPUT_DIR)) {
+        if (f.endsWith('.json')) unlinkSync(path.join(IPC_INPUT_DIR, f));
+      }
+    } catch { /* best effort */ }
     const exe = input.executable ?? DEFAULT_EXECUTABLE;
     const exeArgs = input.executableArgs ?? DEFAULT_EXECUTABLE_ARGS;
     const env = runnerSpawnEnv(input.workspaceRoot, input.timeoutMs);
