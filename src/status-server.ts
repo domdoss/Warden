@@ -5574,7 +5574,7 @@ export function startStatusServer(d: StatusDeps): void {
       // Own Node app (server.mjs) on 127.0.0.1:4317. Spawned on demand like the
       // Alpha Stack webapp; the tab embeds its UI in an iframe. Active-run state
       // drives the chat lock (see chat-lock.ts).
-      const BUGLOOP_DIR = '/home/user/Projects/MentaraIQ/local-bug-pipeline';
+      const BUGLOOP_DIR = path.join(process.env.HOME || os.homedir(), 'Projects', 'MentaraIQ', 'local-bug-pipeline');
       const BUGLOOP_CONFIG = path.join(BUGLOOP_DIR, 'config.json');
       const bugloopUp = async () => {
         try {
