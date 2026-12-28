@@ -5547,9 +5547,10 @@
           <li><code>qwen3.5:0.8b</code> — fast small local model</li>
           <li><code>qwen3-embedding:0.6b</code> — embeddings (semantic recall + tool selection)</li>
           <li><code>granite4.2:3b</code> — Mercury (rolling conversation memory / compaction)</li>
+          <li><code>Xenova/jina-embeddings-v2-small-en</code> — MARM memory embeddings (fastembed, ~130 MB)</li>
         </ul>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0">
-          <button type="button" class="btn btn-primary btn-sm" onclick="runWizardOllamaPull()">Download Ollama models</button>
+          <button type="button" class="btn btn-primary btn-sm" onclick="runWizardOllamaPull()">Download models (Ollama + MARM)</button>
           <button type="button" class="btn btn-sm" onclick="runWizardCloudHelper()">Wire cloud helper (OpenCode free)</button>
           <button type="button" class="btn btn-ghost btn-sm" onclick="refreshWizardSetup()">Refresh status</button>
         </div>
@@ -5625,7 +5626,7 @@
         (m.installed ? '✓ ' : '· ') + m.model + ' — ' + m.label).join('\n');
       if (modelsEl) modelsEl.innerHTML = (d.models || []).map(m =>
         '<div>' + (m.installed ? '✓' : '○') + ' <code>' + esc(m.model) + '</code> ' + esc(m.label) + '</div>'
-      ).join('');
+      ).join('') + (d.marmEmbeddings ? ('<div>' + (d.marmEmbeddings.installed ? '✓' : '○') + ' <code>' + esc(d.marmEmbeddings.model) + '</code> MARM memory embeddings (' + esc(d.marmEmbeddings.cacheDir) + ')</div>') : '');
       wizardSetupLog(
         'Ollama: ' + (d.ollamaUp ? 'running' : 'not running') + ' (' + d.ollamaUrl + ')\n' +
         'Strata engine: ' + (d.strataInstalled ? 'installed' : 'not installed (Strata names → cloud helper)') + '\n' +
@@ -5642,7 +5643,6 @@
     const d = await refreshWizardSetup();
     if (!d) return;
     const missing = (d.models || []).filter(m => !m.installed).map(m => m.model);
-    if (!missing.length) { wizardSetupLog('All three Ollama models are already installed.'); return; }
     for (const model of missing) {
       wizardSetupLog('Pulling ' + model + ' via Ollama… (this can take a few minutes)');
       try {
@@ -5651,8 +5651,16 @@
         if (!r.ok || !j.ok) { wizardSetupLog('Failed pulling ' + model + ': ' + (j.error || r.status)); return; }
       } catch (e) { wizardSetupLog('Failed pulling ' + model + ': ' + (e && e.message ? e.message : e)); return; }
     }
+    if (d.marmEmbeddings && !d.marmEmbeddings.installed) {
+      wizardSetupLog('Installing MARM embeddings (' + d.marmEmbeddings.model + ')…');
+      try {
+        const r = await fetch('/api/setup/marm-embeddings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok || !j.ok) { wizardSetupLog('MARM embeddings failed: ' + (j.error || r.status)); return; }
+      } catch (e) { wizardSetupLog('MARM embeddings failed: ' + (e && e.message ? e.message : e)); return; }
+    }
     await refreshWizardSetup();
-    wizardSetupLog('Ollama models installed: ' + missing.join(', '));
+    wizardSetupLog(missing.length ? ('Installed: ' + missing.join(', ') + ' + MARM embeddings') : 'Ollama models + MARM embeddings are already installed.');
   }
   async function runWizardCloudHelper() {
     wizardSetupLog('Wiring OpenCode free cloud helper…');

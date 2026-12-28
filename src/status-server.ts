@@ -1795,6 +1795,73 @@ const SETUP_CLOUD_FALLBACK_MODELS = [
     'nemotron-3.5-super-vl-free', 'hy4-flash-free',
 ];
 
+const MARM_EMBED_MODEL = 'Xenova/jina-embeddings-v2-small-en';
+
+function setupMarmCacheDir(): string {
+    return process.env.FASTEMBED_CACHE_PATH || path.join(os.homedir(), '.cache', 'fastembed');
+}
+
+function setupMarmRepoDir(cacheDir = setupMarmCacheDir()): string {
+    return path.join(cacheDir, `models--${MARM_EMBED_MODEL.replace('/', '--')}`);
+}
+
+function setupMarmEmbeddingsInstalled(cacheDir = setupMarmCacheDir()): { installed: boolean; rev: string } {
+    try {
+        const ref = fs.readFileSync(path.join(setupMarmRepoDir(cacheDir), 'refs', 'main'), 'utf8').trim();
+        if (!/^[0-9a-f]{40}$/.test(ref)) return { installed: false, rev: '' };
+        const snap = path.join(setupMarmRepoDir(cacheDir), 'snapshots', ref);
+        const ok = fs.existsSync(path.join(snap, 'config.json'))
+            && fs.existsSync(path.join(snap, 'tokenizer.json'))
+            && fs.existsSync(path.join(snap, 'onnx', 'model.onnx'));
+        return { installed: ok, rev: ref };
+    } catch {
+        return { installed: false, rev: '' };
+    }
+}
+
+async function setupDownloadMarmEmbeddings(): Promise<{ cacheDir: string; rev: string; model: string; alreadyInstalled: boolean }> {
+    const cacheDir = setupMarmCacheDir();
+    const cur = setupMarmEmbeddingsInstalled(cacheDir);
+    if (cur.installed) return { cacheDir, rev: cur.rev, model: MARM_EMBED_MODEL, alreadyInstalled: true };
+    const hdr = { 'User-Agent': 'warden-setup' };
+    const infoRes = await fetch(`https://huggingface.co/api/models/${MARM_EMBED_MODEL}`, { headers: hdr, signal: AbortSignal.timeout(20000) });
+    if (!infoRes.ok) throw new Error(`HuggingFace model info failed: ${infoRes.status}`);
+    const info: any = await infoRes.json();
+    const rev = String(info?.sha || '');
+    if (!/^[0-9a-f]{40}$/.test(rev)) throw new Error('HuggingFace returned an invalid revision');
+    const treeRes = await fetch(`https://huggingface.co/api/models/${MARM_EMBED_MODEL}/tree/${rev}?recursive=true`, { headers: hdr, signal: AbortSignal.timeout(20000) });
+    if (!treeRes.ok) throw new Error(`HuggingFace file list failed: ${treeRes.status}`);
+    const tree: any = await treeRes.json();
+    const wanted = new Set(['config.json', 'tokenizer.json', 'tokenizer_config.json', 'special_tokens_map.json', 'preprocessor_config.json']);
+    const files = new Set<string>();
+    if (Array.isArray(tree)) {
+        for (const e of tree) {
+            if (!e || e.type !== 'file') continue;
+            const rel = String(e.path || '');
+            if (wanted.has(rel) || /^onnx\/[^/]+\.onnx$/.test(rel)) files.add(rel);
+        }
+    }
+    if (!files.has('onnx/model.onnx')) files.add('onnx/model.onnx');
+    const snapDir = path.join(setupMarmRepoDir(cacheDir), 'snapshots', rev);
+    for (const rel of files) {
+        const dest = path.join(snapDir, rel);
+        if (!dest.startsWith(snapDir + path.sep)) throw new Error('bad file path');
+        fs.mkdirSync(path.dirname(dest), { recursive: true });
+        const r = await fetch(`https://huggingface.co/${MARM_EMBED_MODEL}/resolve/${rev}/${rel}`, {
+            headers: hdr,
+            signal: AbortSignal.timeout(10 * 60 * 1000),
+        });
+        if (!r.ok) throw new Error(`HuggingFace download failed for ${rel}: ${r.status}`);
+        const buf = Buffer.from(await r.arrayBuffer());
+        fs.writeFileSync(dest, buf);
+    }
+    const refsDir = path.join(setupMarmRepoDir(cacheDir), 'refs');
+    fs.mkdirSync(refsDir, { recursive: true });
+    // HF hub expects the ref file to contain exactly the 40-char revision (no newline).
+    fs.writeFileSync(path.join(refsDir, 'main'), rev);
+    return { cacheDir, rev, model: MARM_EMBED_MODEL, alreadyInstalled: false };
+}
+
 function setupOllamaBase(): string {
     return (process.env.OLLAMA_NATIVE_URL || 'http://127.0.0.1:11434').replace(/\/+$/, '');
 }
@@ -4839,11 +4906,14 @@ export function startStatusServer(d: StatusDeps): void {
           ...m,
           installed: installed.has(m.model) || installed.has(m.model + ':latest') || installed.has(m.model.replace(/:latest$/, '')),
         }));
+        const marmCache = setupMarmCacheDir();
+        const marmEmb = setupMarmEmbeddingsInstalled(marmCache);
         return json(res, {
           ok: true,
           ollamaUrl: setupOllamaBase(),
           ollamaUp: up,
           models,
+          marmEmbeddings: { model: MARM_EMBED_MODEL, installed: marmEmb.installed, cacheDir: marmCache },
           strataInstalled: setupStrataInstalled(),
           cloudModels: await setupCloudModelRefs(),
           endpointsFile: setupEndpointsFile(),
@@ -4865,6 +4935,14 @@ export function startStatusServer(d: StatusDeps): void {
           const text = await r.text();
           if (!r.ok) return json(res, { ok: false, error: `ollama pull ${model} failed: ${text.slice(0, 400)}` }, 502);
           return json(res, { ok: true, model }, 200);
+        } catch (e: any) {
+          return json(res, { ok: false, error: String(e?.message || e) }, 502);
+        }
+      }
+      if (pathname === '/api/setup/marm-embeddings' && req.method === 'POST') {
+        try {
+          const r = await setupDownloadMarmEmbeddings();
+          return json(res, { ok: true, ...r }, 200);
         } catch (e: any) {
           return json(res, { ok: false, error: String(e?.message || e) }, 502);
         }

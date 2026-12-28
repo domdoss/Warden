@@ -31,6 +31,7 @@ export STATUS_PORT="\${STATUS_PORT:-3200}"
 export SD_CLI_BIN="${SD_CLI_BIN:-$APP/bin/sd-cli}"
 export SD_BIN="${SD_BIN:-$APP/bin/sd-cli}"
 export OLLAMA_MODELS="$APP/ollama-models"
+export FASTEMBED_CACHE_PATH="$APP/fastembed-cache"
 export OLLAMA_HOST="127.0.0.1:11434"
 export WARDEN_IMAGEGEN_MODELS="$APP/imagegen/models"
 export WAN_T2V_DIR="$APP/models/wan2.2"
@@ -106,7 +107,7 @@ sync_runtime() {
     rsync -a --delete "$USRSRC/" "$USR/"
     echo "$version" > "$marker"
   fi
-  mkdir -p "$APP/data/env" "$APP/logs" "$APP/store" "$APP/groups" "$APP/data/task-loop" "$APP/ollama-models" "$WARDEN_HOME/logs"
+  mkdir -p "$APP/data/env" "$APP/logs" "$APP/store" "$APP/groups" "$APP/data/task-loop" "$APP/ollama-models" "$APP/fastembed-cache" "$WARDEN_HOME/logs"
 
   # --- strata launcher must stay in its terminal tree (relative strata.py lookup) ---
   if [ -f "$APP/strata/terminal/current/bin/strata" ]; then
