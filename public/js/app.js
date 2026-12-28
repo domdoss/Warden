@@ -300,7 +300,6 @@
     else if (name === 'friends') refreshFriends();
     else if (name === 'social') refreshSocial();
     else if (name === 'phone') refreshPhone();
-    else if (name === 'bugloop') refreshBugloop();
     else if (name === 'calendar' && window.PIM) window.PIM.refreshCalendar();
     else if (name === 'email' && window.PIM) window.PIM.refreshEmail();
     else if (window.UserDash) {
@@ -366,7 +365,7 @@
       const active = groups.some(g => g.active && !g.idle);
       dot.className = 'dot' + (active ? ' busy' : '');
 
-      // Chat lock — heavy job (bug loop / alpha stack) holding chat turns.
+      // Chat lock — heavy job (alpha stack) holding chat turns.
       updateChatLockBanner(d.chatLocked);
 
       // Keep the Services tab live (10s throttle) while it is open.
@@ -5128,97 +5127,6 @@
     }
   }
 
-  // ── Bug Loop (MentaraIQ local-bug-pipeline) ─────────────────────────────
-  function showBugloopFrame() {
-    const chip = $('bugloopStatus'), frame = $('bugloopFrame'), fallback = $('bugloopFallback');
-    chip.textContent = 'ready';
-    fallback.style.display = 'none';
-    frame.style.display = '';
-    if (!frame.getAttribute('src'))
-      frame.setAttribute('src', 'http://' + location.hostname + ':4317/');
-  }
-  // Populate the diagnosis/coding model dropdowns from the LOCAL models Ollama
-  // actually has installed (cloud proxies excluded), reflecting the pipeline's
-  // current config.json selection.
-  async function loadBugloopModels() {
-    const diag = $('bugloopDiagnosisModel'), code = $('bugloopCodingModel'), hint = $('bugloopModelHint');
-    if (!diag || !code) return;
-    try {
-      const d = await api('/api/bugloop/models');
-      const models = d.models || [];
-      const fill = (sel, current) => {
-        sel.innerHTML = '';
-        if (!models.length) { sel.innerHTML = '<option value="">(no local models)</option>'; return; }
-        for (const m of models) {
-          const o = document.createElement('option');
-          o.value = m; o.textContent = m;
-          sel.appendChild(o);
-        }
-        if (current && models.includes(current)) sel.value = current;
-        else if (current) {
-          // Config points at a model that isn't installed locally — surface it
-          // so the stale value is visible and can be changed.
-          const o = document.createElement('option');
-          o.value = current; o.textContent = current + ' (not installed)';
-          sel.appendChild(o);
-          sel.value = current;
-        }
-      };
-      fill(diag, d.diagnosisModel);
-      fill(code, d.codingModel);
-      if (hint) hint.textContent = models.length ? models.length + ' local models · saved to config.json' : 'no local models';
-    } catch (e) {
-      if (hint) hint.textContent = 'model list failed: ' + e.message;
-    }
-  }
-  async function saveBugloopModel(which) {
-    const sel = $(which);
-    if (!sel || !sel.value) return;
-    const key = which === 'bugloopDiagnosisModel' ? 'diagnosisModel' : 'codingModel';
-    try {
-      const r = await postJson('/api/bugloop/config', { [key]: sel.value });
-      if (!r.ok) toast(r.error || 'save failed', 'error');
-      else toast('saved: ' + key + ' → ' + sel.value);
-    } catch (e) {
-      toast('save failed: ' + e.message, 'error');
-    }
-  }
-  async function refreshBugloop() {
-    const chip = $('bugloopStatus'), fallback = $('bugloopFallback');
-    if (!chip) return;
-    loadBugloopModels();
-    try {
-      const d = await api('/api/bugloop/status');
-      if (!d.ok) { chip.textContent = 'error'; fallback.style.display = ''; fallback.textContent = d.error || 'unavailable'; return; }
-      if (!d.dirPresent) {
-        chip.textContent = 'missing';
-        fallback.style.display = '';
-        fallback.textContent = 'Pipeline directory not found: ' + d.dir;
-        return;
-      }
-      if (d.up) { chip.textContent = d.active ? 'running' : 'up'; showBugloopFrame(); return; }
-      chip.textContent = 'stopped';
-      fallback.style.display = '';
-      fallback.textContent = 'Bug loop is stopped. Click Start to launch the MentaraIQ local-bug-pipeline.';
-    } catch (e) {
-      chip.textContent = 'error';
-      fallback.style.display = '';
-      fallback.textContent = 'Failed: ' + e.message;
-    }
-  }
-  async function bugloopControl(action) {
-    const chip = $('bugloopStatus');
-    if (chip) chip.textContent = action + '…';
-    try {
-      const r = await postJson('/api/bugloop/' + action, {});
-      if (!r.ok) toast(r.error || 'bug loop ' + action + ' failed', 'error');
-      await refreshBugloop();
-    } catch (e) {
-      toast('bug loop ' + action + ' failed: ' + e.message, 'error');
-      await refreshBugloop();
-    }
-  }
-
   // Newest catalog → stat tiles, class filter pills, expandable failure rows;
   // every catalog → the history list. Filter state survives re-renders.
   const TRAINING_FILTER = { cls: '', q: '' };
@@ -6068,11 +5976,6 @@
     $('btn-phone-start')?.addEventListener('click', () => phoneControl('start'));
     $('btn-phone-stop')?.addEventListener('click', () => phoneControl('stop'));
     $('btn-phone-restart')?.addEventListener('click', () => phoneControl('restart'));
-    $('btnBugloopStart')?.addEventListener('click', () => bugloopControl('start'));
-    $('btnBugloopStop')?.addEventListener('click', () => bugloopControl('stop'));
-    $('btnBugloopRefresh')?.addEventListener('click', refreshBugloop);
-    $('bugloopDiagnosisModel')?.addEventListener('change', () => saveBugloopModel('bugloopDiagnosisModel'));
-    $('bugloopCodingModel')?.addEventListener('change', () => saveBugloopModel('bugloopCodingModel'));
     $('btnRestart').addEventListener('click', restartServer);
     $('btnSwitchUser').addEventListener('click', openSwitchUser);
     $('btnNewThought').addEventListener('click', newThought);

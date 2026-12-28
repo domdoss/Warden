@@ -5,8 +5,8 @@ import { getTaskLoopStatus, readTaskLoopState } from './task-loop.js';
 
 /**
  * Chat lock — a cooperative gate that stops the owner chat from running a turn
- * while a heavy, model/GPU-contending job is active (MentaraIQ bug-fix loop,
- * Alpha Stack analysis). The message loop holds incoming messages (does not
+ * while a heavy, model/GPU-contending job is active (Alpha Stack analysis,
+ * training loop). The message loop holds incoming messages (does not
  * advance the cursor) until the lock clears, then processes them in order.
  *
  * The lock is held per-holder so the two jobs never stomp each other, and
@@ -39,7 +39,6 @@ export function getChatLock(): { locked: boolean; reason: string } {
   return { locked: true, reason };
 }
 
-const BUGLOOP_RUN_JSON = `${process.env.HOME || '/home/dominic'}/Projects/MentaraIQ/local-bug-pipeline/work/run.json`;
 
 // Training-loop steps (audit → modify → train) are detached processes, so the
 // authoritative signal that one is running is the process table. Checking every
@@ -74,17 +73,6 @@ function trainingStepActive(): boolean {
  * rides the message loop's poll tick with no separate timer.
  */
 export async function refreshChatLocks(): Promise<void> {
-  // MentaraIQ bug-fix loop: active while its run.json reports a running batch.
-  // The pipeline's own server owns this file and flips status to complete/failed
-  // when the batch ends, so "running" is authoritative.
-  try {
-    const run = JSON.parse(fs.readFileSync(BUGLOOP_RUN_JSON, 'utf8'));
-    if (run && run.status === 'running') setChatLock('bugloop', 'MentaraIQ bug-fix loop running');
-    else clearChatLock('bugloop');
-  } catch {
-    clearChatLock('bugloop');
-  }
-
   // Training loop (audit/modify/train): holds the chat seat and pauses all
   // scheduled tasks while a step runs, so nothing contends for the model/GPU.
   if (trainingStepActive()) {
