@@ -578,8 +578,8 @@ function error(res: http.ServerResponse, msg: string, status = 400): void {
  *
  * Requires TAILSCALE_API_KEY (a tskey-api-… API key, or an OAuth access token)
  * in the environment. The tailnet is TAILSCALE_TAILNET when set, otherwise it
- * is derived from this host's MagicDNS name (doms-laptop.tailnet.invalid ->
- * tailnet.invalid). The minted key is cached in router state pair:authkey.
+ * is derived from this host's MagicDNS name (this-host.example.ts.net ->
+ * example.ts.net). The minted key is cached in router state pair:authkey.
  */
 async function mintTailscaleAuthKey(): Promise<{ key: string; error?: string }> {
   const token = (process.env.TAILSCALE_API_KEY || process.env.TS_API_KEY || getRouterState('pair:tailscale_api_key') || '').trim();

@@ -7,7 +7,9 @@ plugins {
 import java.util.Properties
 
 val keystoreProperties = Properties()
-val keystorePropertiesFile = rootProject.file("key.properties")
+// Signing secrets live outside the repo; never place key.properties or the jks here.
+val keystorePropertiesFile = System.getenv("WARDEN_ANDROID_KEY_PROPERTIES")?.let { File(it) }
+    ?: File(System.getProperty("user.home"), ".config/warden/secrets/android/key.properties")
 if (keystorePropertiesFile.exists()) {
     keystoreProperties.load(keystorePropertiesFile.inputStream())
 }
