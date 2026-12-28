@@ -1278,7 +1278,7 @@
         <h3>Memory — Mercury</h3>
         <div class="hint">Context memory: what older turns carry forward.</div>
         <div class="setting-row"><label>Mercury</label>
-          <select class="select" id="sMercuryModel">${orchHtml.replace(/<option value="granite4\.2:3b">/, '<option value="granite4.2:3b" selected>')}</select>
+          <select class="select" id="sMercuryModel">${orchHtml.replace(/<option value="qwen3\.5:0\.8b">/, '<option value="qwen3.5:0.8b" selected>')}</select>
         </div>
         <div class="setting-row"><label>Mercury ctx</label>
           <select class="select small" id="sMercuryCtx">${buildCtxOptions(d.mercuryCtx)}</select>
@@ -5567,9 +5567,8 @@
         <h2>Small local models + cloud helper.</h2>
         <p>This pack ships Warden + Ollama, not the multi-GB model weights. Ollama can download the three small models Warden needs locally:</p>
         <ul>
-          <li><code>qwen3.5:0.8b</code> — fast small local model</li>
+          <li><code>qwen3.5:0.8b</code> — small local model + Mercury (rolling conversation memory / compaction)</li>
           <li><code>qwen3-embedding:0.6b</code> — embeddings (semantic recall + tool selection)</li>
-          <li><code>granite4.2:3b</code> — Mercury (rolling conversation memory / compaction)</li>
           <li><code>Xenova/jina-embeddings-v2-small-en</code> — MARM memory embeddings (fastembed, ~130 MB)</li>
         </ul>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0">

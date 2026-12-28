@@ -2388,7 +2388,14 @@ async function handleOllamaTest(res: http.ServerResponse): Promise<void> {
         n === ollamaModel || n.startsWith(ollamaModel.split(':')[0]),
     );
     const thinkingConfig = readOllamaThinking();
-    json(res, { ok: true, model: ollamaModel, available: hasModel, models, modelSizes, runners, friendlyNames, cloudModels: CLOUD_MODELS, thinking: thinkingConfig });
+    const cloudModels = [...CLOUD_MODELS];
+    for (const n of models) {
+      if (n.startsWith('cloud/')) {
+        const label = n.split('/').pop() || n;
+        if (!cloudModels.some((c) => c.id === n)) cloudModels.push({ id: n, label: label + ' (OpenCode free)', provider: 'opencode' });
+      }
+    }
+    json(res, { ok: true, model: ollamaModel, available: hasModel, models, modelSizes, runners, friendlyNames, cloudModels, thinking: thinkingConfig });
   } catch {
     const thinkingConfig = readOllamaThinking();
     json(res, { ok: false, error: 'Cannot reach Ollama at ' + ollamaUrl, friendlyNames, modelSizes: {}, runners: {}, cloudModels: CLOUD_MODELS, thinking: thinkingConfig });
