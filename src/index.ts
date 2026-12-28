@@ -3860,6 +3860,7 @@ async function processOwnerMessages(): Promise<void> {
     taskPhase,
     verbose: true,
   };
+  activeConversationId = input.conversationId || 'main';
 
   agentProcessing = true;
   setRouterState('agent:processing', 'true');
