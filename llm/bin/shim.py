@@ -467,7 +467,7 @@ BAKED = {
 SHOW = {
     "qwen3.6:35b": {"arch": "qwen35moe", "ctx": 262144, "caps": ["completion", "tools"]},
     "qwen3.8:27b": {"arch": "qwen35",    "ctx": 262144, "caps": ["completion", "tools"]},
-    "muse-glimmer-1.5": {"arch": "muse-glimmer-1.5", "ctx": 131072, "caps": ["completion", "tools", "thinking", "vision"]},
+    "muse-glimmer-1.5": {"arch": "muse-glimmer-1.5", "ctx": 131072, "caps": ["completion", "tools", "thinking"]},
 }
 
 # Strata models (bare Warden name == Strata model id). Listed even when only
@@ -479,6 +479,15 @@ STRATA_KNOWN = [
     "muse-glimmer-1.5",                  # Meta Muse Glimmer 1.5 30B INT4 + mmproj + DFlash2 (llama.cpp, layer split)
     "nemochonk-ultra",                   # NemoChonk-Nano-95B-A7B Ultra (strata-nemochonk, peer-pool on both V100s)
 ]
+
+# Strata serves Muse under its own run-config id; Warden calls it muse-glimmer-1.5.
+STRATA_ID_ALIAS = {"muse-glimmer-1.5": "glimmer-int4-q4_k"}
+STRATA_FRIENDLY = {v: k for k, v in STRATA_ID_ALIAS.items()}
+
+
+def _strata_id(model):
+    return STRATA_ID_ALIAS.get(model, model)
+
 
 _strata_cache = {"t": 0.0, "models": []}
 
@@ -524,6 +533,28 @@ def _strata_installed():
         return os.path.exists(os.path.join(STRATA_DIR, "serve", "server.py"))
     except Exception:
         return False
+
+def _cloud_helper_endpoint():
+    """Return (endpoint, model) for the OpenCode/cloud helper, or (None, None)."""
+    try:
+        for ep in (load_endpoints_data().get("endpoints") or []):
+            if not isinstance(ep, dict):
+                continue
+            is_oc = str(ep.get("protocol") or "").strip().lower() == "opencode" or \
+                str(ep.get("id") or "").strip().lower() in ("opencode", "opencode-zen", "opencode-free")
+            if not is_oc:
+                continue
+            models = [str(m).strip() for m in (ep.get("models") or []) if str(m).strip()]
+            dm = str(ep.get("defaultModel") or "").strip()
+            if not models and dm:
+                models = [dm]
+            if models:
+                return _apply_route(ep, models[0]), models[0]
+    except Exception:
+        pass
+    return None, None
+
+
 STRATA_LAUNCH = {
     # The abliterated custom build is launched directly from its saved run
     # config (the exact pack/gguf/ple paths live in the JSON, not in CLI flags;
@@ -537,42 +568,13 @@ STRATA_LAUNCH = {
         "--config", os.path.expanduser("~/.local/share/strata/components/control/0.1.90/strata-qwen4-35b-a3b-custom-warden.json"),
         "--gpu", "1,2", "--port", "8080"],
     "qwen4-35b-a3b-ud-q4_k_xl": [STRATA_BIN, "launch", "--family", "qwen4-35b-a3b", "--model", "ud-q4_k_xl", "--gpu", "1,2", "--yes", "--no-tui"],
-    # Muse Glimmer 1.5 30B: llama.cpp server on the same 8080 slot (Strata
-    # rejects muse-glimmer natively). Layer split + DFlash2 (probabilistic draft
-    # sampling at request temp, n-max 7) + q8_0 KV, 128k ctx, mmproj GPU0 /
-    # drafter GPU1, P2P over the V100s' NVLink.
     "nemochonk-ultra": [
         "env", "STRATA_EXPERIMENTAL_SM60=1",
         "bash", "-c",
         "cd /home/dominic/.local/share/strata/components/control/0.1.90 && exec ./python/bin/python3.12 serve/server.py --engine strata --config /home/dominic/.local/share/strata/install/strata-nemochonk-ultra.json --port 8080",
     ],
-    "muse-glimmer-1.5": [
-        "env", "GGML_CUDA_P2P=1",
-        os.path.expanduser("~/src/llama.cpp-muse/build-v100/bin/llama-server"),
-        "-m", os.path.expanduser("~/.local/share/strata/Strata-data/models/muse-glimmer-1.5-30b/Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf"),
-        "--mmproj", os.path.expanduser("~/.local/share/strata/Strata-data/models/muse-glimmer-1.5-30b/mmproj-Muse-Glimmer-1.5-30B-INT4.gguf"), "-mmdev", "CUDA0",
-        "-md", os.path.expanduser("~/.local/share/strata/Strata-data/models/muse-glimmer-1.5-30b/dflash-Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf"),
-        "--spec-type", "draft-dflash2", "--spec-draft-n-max", "7", "--spec-draft-sampling", "probabilistic",
-        "-devd", "CUDA1", "-ngl", "99", "-ngld", "99",
-        "--split-mode", "layer", "-ts", "0.5,0.5", "-fa", "on", "-ctk", "q8_0", "-ctv", "q8_0", "-fit", "off",
-        "-c", "131072", "-np", "1",
-        "--reasoning-effort", "xhigh", "--reasoning-budget", "-1",
-        "--jinja", "--temp", "1.0", "--top-p", "0.95", "--top-k", "64",
-        "--host", "127.0.0.1", "--port", "8080", "--alias", "muse-glimmer-1.5",
-    ],
+    "muse-glimmer-1.5": [STRATA_BIN, "launch", "--family", "glimmer", "--model", "INT4-Q4_K", "--gpu", "1,2", "--yes", "--no-tui"],
 }
-
-IS_MAC = sys.platform == "darwin"
-
-if IS_MAC:
-    # macOS / Apple Silicon: Strata serves the large models through the Metal
-    # engine. No CUDA, no --gpu V100 flags, no llama.cpp builds - launch via the
-    # strata CLI so it installs/picks the Metal engine for this machine.
-    STRATA_LAUNCH = {
-        "qwen4-35b-a3b-unlocked": [STRATA_BIN, "launch", "--family", "qwen4-35b-a3b", "--model", "ud-q4_k_xl", "--yes", "--no-tui"],
-        "qwen4-35b-a3b-ud-q4_k_xl": [STRATA_BIN, "launch", "--family", "qwen4-35b-a3b", "--model", "ud-q4_k_xl", "--yes", "--no-tui"],
-    }
-
 
 PRELOAD_MODEL = os.environ.get("WARDEN_PRELOAD_MODEL") or "qwen4-35b-a3b-ud-q4_k_xl"
 
@@ -645,8 +647,6 @@ def _loop_models():
 
 
 def _v100_vram_used_mib():
-    if sys.platform == "darwin":
-        return []
     try:
         r = subprocess.run(["nvidia-smi", "--query-gpu=index,memory.used",
                             "--format=csv,noheader,nounits"],
@@ -683,20 +683,6 @@ def _clear_stale_runtime():
 
 
 def _mem_available_gib():
-    if sys.platform == "darwin":
-        try:
-            out = subprocess.run(["vm_stat"], capture_output=True, text=True, timeout=5).stdout
-            page = 4096
-            m = re.search(r"page size of (\d+)", out)
-            if m:
-                page = int(m.group(1))
-            free = 0
-            for k, v in re.findall(r"([^:\n]+):\s+(\d+)", out):
-                if k.strip() in ("Pages free", "Pages inactive", "Pages speculative"):
-                    free += int(v)
-            return free * page / 1073741824.0
-        except Exception:
-            return 0.0
     try:
         with open("/proc/meminfo") as f:
             for line in f:
@@ -757,7 +743,7 @@ def _seat_watch():
                 continue
             _seat_seen["model"] = target
             _strata_cache["t"] = 0.0
-            if target in _fetch_strata_models():
+            if _strata_id(target) in _fetch_strata_models():
                 continue
             print(f"[shim] seat -> {target} (dashboard change); swapping", flush=True)
             ensure_strata_model(target)
@@ -824,7 +810,7 @@ def stop_resident(budget_gib=0):
 def ensure_strata_model(model):
     if _task_loop_active() and model not in _loop_models():
         return False
-    if model in _fetch_strata_models():
+    if _strata_id(model) in _fetch_strata_models():
         return True
     base = STRATA_LAUNCH.get(model)
     if not base:
@@ -838,7 +824,7 @@ def ensure_strata_model(model):
             cmd = cmd[:2] + ["--context", f"{max(1, round(n / 1024))}k"] + cmd[2:]
     with _swap_lock:
         cur = _fetch_strata_models()
-        if model in cur:
+        if _strata_id(model) in cur:
             return True
         budget_gib, ready_s = _launch_meta(cmd)
         if cur:
@@ -894,11 +880,11 @@ def ensure_strata_model(model):
         # never less than the previous fixed 300 s.
         wait_s = max(300, ready_s + 60) if ready_s else 300
         for _ in range(wait_s):
-            if model in _fetch_strata_models():
+            if _strata_id(model) in _fetch_strata_models():
                 return True
             time.sleep(1)
         print(f"[shim] {model} did not come up in {wait_s}s — see {log_path}", flush=True)
-    return model in _fetch_strata_models()
+    return _strata_id(model) in _fetch_strata_models()
 
 
 def strip_local(model: str) -> str:
@@ -1061,7 +1047,7 @@ def translate_chat(body: dict, upstream_model: str, include_usage: bool = True,
         # Muse Glimmer 1.5 (Taskmaster/Vulkan): reasoning is always on and the
         # template defaults to xhigh. Force xhigh explicitly and never send a
         # thinking-token budget cap, even when a caller sends think:false.
-        if upstream_model == "muse-glimmer-1.5":
+        if upstream_model in ("muse-glimmer-1.5", "glimmer-int4-q4_k"):
             out.pop("reasoning_budget_tokens", None)
             ctk_muse = dict(out.get("chat_template_kwargs") or {})
             ctk_muse.pop("enable_thinking", None)
@@ -2191,13 +2177,18 @@ class H(BaseHTTPRequestHandler):
             self._send_json({"error": "unknown cloud endpoint in model ref: " + model}, 404)
             return
         if is_strata(model):
+            if not _strata_installed():
+                ep2, up2 = _cloud_helper_endpoint()
+                if ep2 is not None:
+                    self._cloud_chat(payload, ep2, f"cloud/opencode/{up2}", up2)
+                    return
             if _task_loop_active() and model not in _loop_models():
                 self._send_json({"error": "busy: task loop / Taskmaster running — Atlas stays unloaded until tasks finish"}, 503)
                 return
             if not ensure_strata_model(model):
                 self._send_json({"error": f"model not available: {model}"}, 503)
                 return
-            self._openai_chat(payload, model, f"{STRATA}/v1/chat/completions", model)
+            self._openai_chat(payload, model, f"{STRATA}/v1/chat/completions", _strata_id(model))
             return
         if not is_baked(model):
             # forward bare name to real Ollama (strip any runner prefix)
@@ -2241,7 +2232,7 @@ class H(BaseHTTPRequestHandler):
         # strata models - listed when Strata is installed or actually reachable
         live_strata = strata_models()
         if live_strata or _strata_installed():
-            for sid in dict.fromkeys(STRATA_KNOWN + live_strata):
+            for sid in dict.fromkeys(STRATA_KNOWN + [STRATA_FRIENDLY.get(x, x) for x in live_strata]):
                 fam = (SHOW.get(sid) or {}).get("arch", "qwen4exp")
                 entries.append({
                     "name": sid,
@@ -2295,14 +2286,15 @@ class H(BaseHTTPRequestHandler):
                 st = d.get("status") or {}
                 if st.get("value") != "loaded":
                     continue
-                models.append({"name": sid, "model": sid, "size": 0, "details": {"runner": "strata"}})
+                fsid = STRATA_FRIENDLY.get(sid, sid)
+                models.append({"name": fsid, "model": fsid, "size": 0, "details": {"runner": "strata"}})
         except Exception:
             pass
         self._send_json({"models": models})
 
     def _handle_v1_models(self):
         data = []
-        for sid in dict.fromkeys(STRATA_KNOWN + strata_models()):
+        for sid in dict.fromkeys(STRATA_KNOWN + [STRATA_FRIENDLY.get(x, x) for x in strata_models()]):
             data.append({"id": sid, "object": "model", "owned_by": "strata"})
         for cm in cloud_model_entries():
             data.append({"id": cm["ref"], "object": "model", "owned_by": cm["endpoint"]})
@@ -2355,6 +2347,11 @@ class H(BaseHTTPRequestHandler):
             self._send_json({"error": "unknown cloud endpoint in model ref: " + model}, 404)
             return
         if is_strata(model):
+            if not _strata_installed():
+                ep2, up2 = _cloud_helper_endpoint()
+                if ep2 is not None:
+                    self._v1_cloud_chat(payload, raw_body, ep2, f"cloud/opencode/{up2}", up2)
+                    return
             if _task_loop_active() and model not in _loop_models():
                 self._send_json({"error": "busy: task loop / Taskmaster running — Atlas stays unloaded until tasks finish"}, 503)
                 return
