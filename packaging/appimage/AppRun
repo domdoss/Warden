@@ -28,8 +28,10 @@ export WORKSPACE_ROOT="\${WORKSPACE_ROOT:-$WORKSPACE_ROOT}"
 export OLLAMA_URL="\${OLLAMA_URL:-http://127.0.0.1:11435}"
 export SHIM_PORT="\${SHIM_PORT:-11435}"
 export STATUS_PORT="\${STATUS_PORT:-3200}"
-export SD_CLI_BIN="$APP/bin/sd-cli"
-export SD_BIN="$APP/bin/sd-cli"
+export SD_CLI_BIN="${SD_CLI_BIN:-$APP/bin/sd-cli}"
+export SD_BIN="${SD_BIN:-$APP/bin/sd-cli}"
+export OLLAMA_MODELS="$APP/ollama-models"
+export OLLAMA_HOST="127.0.0.1:11434"
 export WARDEN_IMAGEGEN_MODELS="$APP/imagegen/models"
 export WAN_T2V_DIR="$APP/models/wan2.2"
 export WAN_I2V_DIR="$APP/models/wan2.2-i2v"
@@ -74,6 +76,13 @@ set -euo pipefail
 cd "$APP"
 exec "$USR/bin/python3" "$APP/llm/bin/shim.py" "\$@"
 RUNEOF
+  cat > "$APP/run-ollama.sh" <<RUNEOF
+#!/usr/bin/env bash
+set -euo pipefail
+. "$APP/warden-env.sh"
+mkdir -p "$APP/ollama-models"
+exec "$USR/bin/ollama" serve "\$@"
+RUNEOF
   cat > "$APP/warden-update.sh" <<RUNEOF
 #!/usr/bin/env bash
 set -euo pipefail
@@ -81,7 +90,7 @@ set -euo pipefail
 mkdir -p "\$WARDEN_HOME/logs"
 exec "$USR/bin/node" "$APP/warden-update.mjs" "\$@" >> "\$WARDEN_HOME/logs/update.log" 2>&1
 RUNEOF
-  chmod +x "$APP/run-warden.sh" "$APP/run-voice.sh" "$APP/run-phone.sh" "$APP/run-shim.sh" "$APP/warden-update.sh"
+  chmod +x "$APP/run-warden.sh" "$APP/run-voice.sh" "$APP/run-phone.sh" "$APP/run-shim.sh" "$APP/run-ollama.sh" "$APP/warden-update.sh"
 }
 
 sync_runtime() {
@@ -97,7 +106,7 @@ sync_runtime() {
     rsync -a --delete "$USRSRC/" "$USR/"
     echo "$version" > "$marker"
   fi
-  mkdir -p "$APP/data/env" "$APP/logs" "$APP/store" "$APP/groups" "$APP/data/task-loop" "$WARDEN_HOME/logs"
+  mkdir -p "$APP/data/env" "$APP/logs" "$APP/store" "$APP/groups" "$APP/data/task-loop" "$APP/ollama-models" "$WARDEN_HOME/logs"
 
   # --- strata launcher must stay in its terminal tree (relative strata.py lookup) ---
   if [ -f "$APP/strata/terminal/current/bin/strata" ]; then
@@ -129,6 +138,8 @@ WORKSPACE_ROOT=$WORKSPACE_ROOT
 OLLAMA_URL=http://127.0.0.1:11435
 SHIM_PORT=11435
 STATUS_PORT=3200
+OLLAMA_MODEL=qwen3.5:0.8b
+SELECTION_EMBED_MODEL=qwen3-embedding:0.6b
 ENVEOF
   fi
 
@@ -152,6 +163,21 @@ ENVEOF
 install_service() {
   local unitdir="$HOME/.config/systemd/user"
   mkdir -p "$unitdir"
+  cat > "$unitdir/ollama.service" <<UNITEOF
+[Unit]
+Description=Ollama (bundled in Warden AppImage)
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=$APP
+ExecStart=$APP/run-ollama.sh
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target
+UNITEOF
   cat > "$unitdir/warden.service" <<UNITEOF
 [Unit]
 Description=Warden orchestrator (AppImage install)
@@ -241,10 +267,10 @@ Persistent=true
 WantedBy=timers.target
 UNITEOF
   systemctl --user daemon-reload
-  systemctl --user enable warden.service shim.service warden-voice.service warden-phone.service warden-update.timer
-  systemctl --user restart warden.service shim.service warden-voice.service warden-phone.service warden-update.timer || \
-    systemctl --user start warden.service shim.service warden-voice.service warden-phone.service warden-update.timer
-  echo "Installed and started: warden.service, warden-voice.service, warden-phone.service, shim.service, warden-update.timer"
+  systemctl --user enable ollama.service warden.service shim.service warden-voice.service warden-phone.service warden-update.timer
+  systemctl --user restart ollama.service shim.service warden.service warden-voice.service warden-phone.service warden-update.timer || \
+    systemctl --user start ollama.service shim.service warden.service warden-voice.service warden-phone.service warden-update.timer
+  echo "Installed and started: ollama.service, warden.service, warden-voice.service, warden-phone.service, shim.service, warden-update.timer"
 }
 
 case "${1:-}" in
@@ -258,5 +284,9 @@ esac
 
 sync_runtime
 . "$APP/warden-env.sh"
+mkdir -p "$APP/ollama-models"
+if [ -x "$USR/bin/ollama" ] && ! (exec 3<>/dev/tcp/127.0.0.1/11434) 2>/dev/null; then
+  "$USR/bin/ollama" serve >> "$WARDEN_HOME/logs/ollama.log" 2>&1 &
+fi
 cd "$APP"
 exec "$USR/bin/node" "$APP/dist/index.js" "$@"

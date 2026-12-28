@@ -1781,6 +1781,97 @@ async function readToolPool(): Promise<string[]> {
   return cachedToolPool;
 }
 
+
+// ── First-run setup: small Ollama models + OpenCode free cloud helper ──────
+const SETUP_OLLAMA_MODELS = [
+    { model: 'qwen3.5:0.8b', label: 'Small local model (fast chat / Mercury fallback)' },
+    { model: 'qwen3-embedding:0.6b', label: 'Embeddings — semantic recall + tool selection' },
+    { model: 'granite4.2:3b', label: 'Mercury — rolling conversation memory / compaction' },
+];
+const SETUP_CLOUD_BASE = 'https://opencode.ai/zen/v1';
+const SETUP_CLOUD_FALLBACK_MODELS = [
+    'big-pickle', 'deepseek-v4.1-flash-free', 'mimo-v2.6-flash-free',
+    'flint-v1.1-free', 'iceman-free', 'nemotron-3.5-lightning-free',
+    'nemotron-3.5-super-vl-free', 'hy4-flash-free',
+];
+
+function setupOllamaBase(): string {
+    return (process.env.OLLAMA_NATIVE_URL || 'http://127.0.0.1:11434').replace(/\/+$/, '');
+}
+
+function setupStrataInstalled(): boolean {
+    const home = os.homedir();
+    return fs.existsSync(path.join(home, '.local', 'share', 'strata', 'terminal'))
+        || fs.existsSync(path.join(home, '.local', 'share', 'strata', 'Strata-data'))
+        || fs.existsSync(path.join(home, '.local', 'bin', 'strata'));
+}
+
+function setupEndpointsFile(): string {
+    return path.resolve(process.env.WARDEN_ENDPOINTS_FILE || path.join(process.cwd(), 'data', 'llm-endpoints.json'));
+}
+
+async function setupFetchJson(url: string, opts: RequestInit = {}, timeoutMs = 8000): Promise<{ ok: boolean; status: number; data: any; text: string }> {
+    try {
+        const r = await fetch(url, { ...opts, signal: AbortSignal.timeout(timeoutMs) });
+        const text = await r.text();
+        let data: any = null;
+        try { data = JSON.parse(text); } catch { /* non-json */ }
+        return { ok: r.ok, status: r.status, data, text };
+    } catch (e: any) {
+        return { ok: false, status: 0, data: null, text: String(e?.message || e) };
+    }
+}
+
+async function setupOllamaInstalled(): Promise<{ up: boolean; installed: Set<string> }> {
+    const installed = new Set<string>();
+    const r = await setupFetchJson(`${setupOllamaBase()}/api/tags`, {}, 3000);
+    if (r.ok && r.data && Array.isArray(r.data.models)) {
+        for (const m of r.data.models) {
+            const n = String(m?.name || '').trim();
+            if (!n) continue;
+            installed.add(n);
+            if (!n.includes(':')) installed.add(n + ':latest');
+        }
+        return { up: true, installed };
+    }
+    return { up: false, installed };
+}
+
+async function setupCloudModelRefs(): Promise<string[]> {
+    const out: string[] = [];
+    const base = `http://127.0.0.1:${process.env.SHIM_PORT || 11435}`;
+    const r = await setupFetchJson(`${base}/api/tags`, {}, 3000);
+    if (r.ok && r.data && Array.isArray(r.data.models)) {
+        for (const m of r.data.models) {
+            const n = String(m?.name || '');
+            if (n.startsWith('cloud/opencode/')) out.push(n);
+        }
+    }
+    return out;
+}
+
+async function setupDiscoverOpencodeModels(): Promise<string[]> {
+    const refs = await setupCloudModelRefs();
+    if (refs.length) return refs.map((x) => x.replace(/^cloud\/opencode\//, ''));
+    const r = await setupFetchJson(`${SETUP_CLOUD_BASE}/models`, {
+        headers: { 'User-Agent': 'opencode/latest/1.0/cli', 'x-opencode-client': 'cli' },
+    }, 8000);
+    const models: string[] = [];
+    if (r.ok && r.data && Array.isArray(r.data.data)) {
+        for (const m of r.data.data) {
+            const cost = (m?.cost?.text) || {};
+            const inp = cost?.input?.price;
+            const outp = cost?.output?.price;
+            const apis = m?.api || {};
+            if (inp === 0 && outp === 0 && (apis['chat-completions'] || apis.responses)) {
+                const id = String(m?.id || '').trim();
+                if (id && !models.includes(id)) models.push(id);
+            }
+        }
+    }
+    return models.length ? models : SETUP_CLOUD_FALLBACK_MODELS.slice();
+}
+
 async function handleSettings(res: http.ServerResponse): Promise<void> {
   const envVals = readEnvFile([
     'CALENDAR_TOKEN',
@@ -4741,6 +4832,101 @@ export function startStatusServer(d: StatusDeps): void {
         const a = (req.socket.remoteAddress || '').replace(/^::ffff:/, '');
         const viewerLocal = a === '127.0.0.1' || a === '::1' || a === 'localhost';
         return json(res, { ok: true, up, viewerLocal, url: consoleUrl });
+      }
+      if (pathname === '/api/setup/models' && req.method === 'GET') {
+        const { up, installed } = await setupOllamaInstalled();
+        const models = SETUP_OLLAMA_MODELS.map((m) => ({
+          ...m,
+          installed: installed.has(m.model) || installed.has(m.model + ':latest') || installed.has(m.model.replace(/:latest$/, '')),
+        }));
+        return json(res, {
+          ok: true,
+          ollamaUrl: setupOllamaBase(),
+          ollamaUp: up,
+          models,
+          strataInstalled: setupStrataInstalled(),
+          cloudModels: await setupCloudModelRefs(),
+          endpointsFile: setupEndpointsFile(),
+        }, 200);
+      }
+      if (pathname === '/api/setup/pull' && req.method === 'POST') {
+        try {
+          const body = parseJson(await parseBody(req)) as Record<string, unknown>;
+          const model = String(body?.model || '');
+          if (!SETUP_OLLAMA_MODELS.some((m) => m.model === model)) {
+            return json(res, { ok: false, error: 'model not allowed' }, 400);
+          }
+          const r = await fetch(`${setupOllamaBase()}/api/pull`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name: model, stream: false }),
+            signal: AbortSignal.timeout(30 * 60 * 1000),
+          });
+          const text = await r.text();
+          if (!r.ok) return json(res, { ok: false, error: `ollama pull ${model} failed: ${text.slice(0, 400)}` }, 502);
+          return json(res, { ok: true, model }, 200);
+        } catch (e: any) {
+          return json(res, { ok: false, error: String(e?.message || e) }, 502);
+        }
+      }
+      if (pathname === '/api/setup/cloud' && req.method === 'POST') {
+        try {
+          const file = setupEndpointsFile();
+          let cfg: any = {};
+          try { cfg = JSON.parse(fs.readFileSync(file, 'utf-8')); } catch { cfg = {}; }
+          if (!cfg || typeof cfg !== 'object') cfg = {};
+          if (!Array.isArray(cfg.endpoints)) cfg.endpoints = [];
+          const models = await setupDiscoverOpencodeModels();
+          const hasOc = cfg.endpoints.some((e: any) => {
+            if (!e || typeof e !== 'object') return false;
+            const proto = String(e.protocol || '').toLowerCase();
+            const id = String(e.id || '').toLowerCase();
+            return proto === 'opencode' || ['opencode', 'opencode-zen', 'opencode-free'].includes(id);
+          });
+          if (!hasOc) {
+            cfg.endpoints.push({
+              id: 'opencode',
+              name: 'OpenCode Zen (free) — cloud helper',
+              protocol: 'opencode',
+              baseUrl: SETUP_CLOUD_BASE,
+              apiKey: 'public',
+              models,
+              defaultModel: models[0],
+            });
+          } else {
+            for (const e of cfg.endpoints) {
+              if (!e || typeof e !== 'object') continue;
+              const proto = String(e.protocol || '').toLowerCase();
+              const id = String(e.id || '').toLowerCase();
+              if (proto === 'opencode' || ['opencode', 'opencode-zen', 'opencode-free'].includes(id)) {
+                if (!Array.isArray(e.models) || !e.models.length) e.models = models;
+                if (!e.defaultModel) e.defaultModel = e.models[0];
+              }
+            }
+          }
+          fs.mkdirSync(path.dirname(file), { recursive: true });
+          fs.writeFileSync(file, JSON.stringify(cfg, null, 2) + '\n', { mode: 0o600 });
+          const ref = `cloud/opencode/${models[0]}`;
+          const strataInstalled = setupStrataInstalled();
+          if (!strataInstalled) {
+            // No local Strata models on this box: wire the seats to the free cloud helper
+            // so first chat works. The shim also falls back to this endpoint for Strata names.
+            for (const key of [
+              'atlas:model', 'model:owner@local', 'vulkan:model', 'artemis:model', 'sentry:model',
+              'iris:model', 'taskmaster:model', 'task-loop:model', 'local:subagent_model',
+              'council:skeptic_model', 'council:pragmatist_model', 'council:synthesist_model',
+            ]) {
+              try { setRouterState(key, ref); } catch { /* ignore */ }
+            }
+          }
+          return json(res, {
+            ok: true, model: ref, models, strataInstalled,
+            endpoints: cfg.endpoints.map((e: any) => e?.id).filter(Boolean),
+            endpointsFile: file,
+          }, 200);
+        } catch (e: any) {
+          return json(res, { ok: false, error: String(e?.message || e) }, 500);
+        }
       }
       if (pathname === '/api/settings' && req.method === 'GET')
         return handleSettings(res);

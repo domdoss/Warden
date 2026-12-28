@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Build a fully self-contained Warden Linux AppImage from /opt/Warden.
-# Bundles: Node, CUDA 12.9 runtime libs, Warden runtime + node_modules,
-# Strata engine + weights (Strata-data), imagegen models, Wan video models,
-# ComfyUI models, the voice stack (warden-voice + warden-phone venv + models),
-# llama.cpp builds, sd-cli, Python 3.12, and CLI tools (incl. tmux/ydotool/
-# wtype/grim).
-# Host still provides: NVIDIA driver (libcuda), display/compositor, systemd --user.
+# Build a self-contained Warden Linux AppImage from /opt/Warden.
+# Ships the runtime only (Node, Python 3.12, Warden dist/public/node_modules,
+# shim + cloud helper, tools, and a bundled Ollama). NO model weights are
+# embedded: the first-run wizard downloads the small Ollama models
+# (qwen3.5:0.8b, qwen3-embedding:0.6b, granite4.2:3b) and explains how to
+# install optional large/visual/voice stacks.
+# Host still provides: NVIDIA driver (libcuda) + display/compositor if using GPU.
 set -euo pipefail
 
 SRC="${WARDEN_SRC:-/opt/Warden}"
@@ -13,25 +13,21 @@ OUT="${WARDEN_DIST:-$SRC/release}"
 BUILD="${WARDEN_APPIMAGE_BUILD:-$SRC/build/appimage}"
 APPDIR="$BUILD/Warden.AppDir"
 NODE_BIN="${NODE_BIN:-$(command -v node)}"
-CUDA_LIB="${CUDA12_LIB:-$HOME/toolchains/cuda12/opt/cuda/lib64}"
-STRATA_SRC="${STRATA_SRC:-$HOME/.local/share/strata}"
-LLAMA_DIR="${LLAMA_DIR:-$HOME/Warden/llm/llama.cpp/build-v100}"
-LLAMA_MUSE_DIR="${LLAMA_MUSE_DIR:-$HOME/src/llama.cpp-muse/build-v100}"
-SD_BIN="${SD_BIN:-$HOME/src/stable-diffusion.cpp/build-v100/bin/sd-cli}"
+OLLAMA_BIN="${OLLAMA_BIN:-$(command -v ollama || true)}"
+OLLAMA_LIBDIR="${OLLAMA_LIBDIR:-}"
 PY312_SRC="${PY312_SRC:-$HOME/.local/share/uv/python/cpython-3.12-linux-x86_64-gnu}"
 
 echo "==> Warden source: $SRC"
 echo "==> Output: $OUT/Warden-$(uname -m).AppImage"
 rm -rf "$APPDIR"
-mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/lib/cuda12" "$APPDIR/usr/lib/tools" \
+mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/lib/ollama" \
   "$APPDIR/app" "$APPDIR/usr/share/applications" "$APPDIR/usr/share/icons/hicolor/scalable/apps"
 
-# Copy a tree using btrfs reflinks when possible (zero extra disk for big models).
+# Copy a tree using btrfs reflinks when possible.
 reflink_copy() {
   local src="$1" dst="$2"
   [ -e "$src" ] || { echo "  ! missing $src (skipped)"; return 0; }
   mkdir -p "$dst"
-  echo "  bundling $src"
   cp -a --reflink=auto "$src/." "$dst/"
 }
 
@@ -41,7 +37,7 @@ cp "$NODE_BIN" "$APPDIR/usr/bin/node"
 chmod +x "$APPDIR/usr/bin/node"
 echo "  node: $("$NODE_BIN" --version)"
 
-# --- Python 3.12 (standalone uv build) used by python3 / voice venv ---
+# --- Python 3.12 (standalone uv build) used by python3 / cloud helper ---
 if [ -d "$PY312_SRC" ]; then
   reflink_copy "$PY312_SRC" "$APPDIR/usr/python312"
   ln -sfn ../python312/bin/python3.12 "$APPDIR/usr/bin/python3"
@@ -49,18 +45,57 @@ else
   echo "  ! Python 3.12 source not found at $PY312_SRC" >&2
 fi
 
-# --- Warden runtime ---
+# --- Ollama runtime (small local models are downloaded on first run) ---
+if [ -n "$OLLAMA_BIN" ] && [ -x "$OLLAMA_BIN" ]; then
+  echo "  bundling Ollama: $OLLAMA_BIN"
+  cp -L "$OLLAMA_BIN" "$APPDIR/usr/bin/ollama"
+  chmod +x "$APPDIR/usr/bin/ollama"
+  if [ -z "$OLLAMA_LIBDIR" ]; then
+    for d in /usr/lib/ollama /usr/local/lib/ollama "$(dirname "$(readlink -f "$OLLAMA_BIN")")/../lib/ollama"; do
+      [ -d "$d" ] && { OLLAMA_LIBDIR="$d"; break; }
+    done
+  fi
+  if [ -n "$OLLAMA_LIBDIR" ] && [ -d "$OLLAMA_LIBDIR" ]; then
+    echo "  ollama libs: $OLLAMA_LIBDIR"
+    rsync -a "$OLLAMA_LIBDIR/" "$APPDIR/usr/lib/ollama/" 2>/dev/null || cp -a "$OLLAMA_LIBDIR/." "$APPDIR/usr/lib/ollama/"
+  fi
+else
+  echo "  ! ollama binary not found (set OLLAMA_BIN)" >&2
+fi
+
+# --- OpenCode CLI (provides Bun for the cloud-helper relay) ---
+OC_BIN="${OPENCODE_BIN:-$(command -v opencode 2>/dev/null || true)}"
+if [ -n "$OC_BIN" ] && [ -x "$(readlink -f "$OC_BIN")" ]; then
+  echo "  bundling opencode (cloud helper Bun runtime): $OC_BIN"
+  cp -L "$(readlink -f "$OC_BIN")" "$APPDIR/usr/bin/opencode"
+  chmod +x "$APPDIR/usr/bin/opencode"
+fi
+
+# --- Warden runtime (no models) ---
 echo "  copying Warden runtime..."
 cd "$SRC"
-for f in dist public package.json package-lock.json tsconfig.json; do
+for f in dist package.json package-lock.json tsconfig.json; do
   [ -e "$f" ] && cp -R "$f" "$APPDIR/app/"
 done
-for d in llm scripts src data/skills data/driving-forces data/mcp-servers.json data/services.json imagegen/generate.sh; do
+mkdir -p "$APPDIR/app/public"
+rsync -a --exclude='*.apk' --exclude='*.bak' public/ "$APPDIR/app/public/"
+for d in src data/skills data/driving-forces data/mcp-servers.json data/services.json imagegen/generate.sh; do
   [ -e "$d" ] || continue
   mkdir -p "$APPDIR/app/$(dirname "$d")"
   cp -R "$d" "$APPDIR/app/$(dirname "$d")/"
 done
+# shim + cloud helper relay (small texts) + helper scripts
+mkdir -p "$APPDIR/app/llm/bin"
+for f in llm/bin/shim.py llm/bin/opencode_fetch.js; do
+  [ -f "$f" ] && cp "$f" "$APPDIR/app/llm/bin/"
+done
+[ -d scripts ] && rsync -a --exclude='.venv-face' scripts/ "$APPDIR/app/scripts/"
+# voice app code only (venv + models are optional downloads)
+if [ -d voice ]; then
+  rsync -a --exclude='.venv' --exclude='models' --exclude='logs' --exclude='__pycache__' voice/ "$APPDIR/app/voice/"
+fi
 if [ -d node_modules ]; then
+  echo "  copying node_modules..."
   cp -a --reflink=auto node_modules "$APPDIR/app/"
   rm -rf "$APPDIR/app/node_modules/.cache"
 fi
@@ -69,72 +104,11 @@ if [ -d container/agent-runner ]; then
   for d in src dist tsconfig.json package.json; do
     [ -e "container/agent-runner/$d" ] && cp -R "container/agent-runner/$d" "$APPDIR/app/container/agent-runner/"
   done
-  [ -d container/agent-runner/node_modules ] && rsync -a container/agent-runner/node_modules/ "$APPDIR/app/container/agent-runner/node_modules/"
+  [ -d container/agent-runner/node_modules ] && cp -a --reflink=auto container/agent-runner/node_modules "$APPDIR/app/container/agent-runner/"
 fi
-
-# --- Image generation models (sd-cli / Qwen-Image 2.1) ---
-reflink_copy "$SRC/imagegen/models" "$APPDIR/app/imagegen/models"
-
-# --- Video models (Wan 2.2 T2V/I2V + encoder) ---
-reflink_copy "$HOME/models/wan2.2" "$APPDIR/app/models/wan2.2"
-reflink_copy "$HOME/models/wan2.2-i2v" "$APPDIR/app/models/wan2.2-i2v"
-
-# --- ComfyUI models (Qwen-Image / Wan / text encoders / VAE) ---
-reflink_copy "$HOME/ComfyUI/models" "$APPDIR/app/ComfyUI/models"
-
-# --- CUDA 12.9 runtime libs (not libcuda — that is the host driver) ---
-if [ -d "$CUDA_LIB" ]; then
-  echo "  copying CUDA 12.9 runtime libs from $CUDA_LIB"
-  for lib in libcudart.so* libcublas.so* libcublasLt.so* libcufft.so* libcurand.so* libnvrtc.so* libnvToolsExt.so*; do
-    for f in "$CUDA_LIB"/$lib; do [ -e "$f" ] && cp -L --reflink=auto "$f" "$APPDIR/usr/lib/cuda12/" 2>/dev/null || true; done
-  done
-else
-  echo "  ! CUDA libs not found at $CUDA_LIB (set CUDA12_LIB)" >&2
-fi
-
-# --- Strata engine + weights (Strata-data/models, packs, dflash2) ---
-if [ -d "$STRATA_SRC" ]; then
-  echo "  copying Strata components/terminal/install..."
-  for sub in components install terminal; do
-    reflink_copy "$STRATA_SRC/$sub" "$APPDIR/app/strata/$sub"
-  done
-  reflink_copy "$STRATA_SRC/Strata-data" "$APPDIR/app/strata/Strata-data"
-fi
-if [ -d "$APPDIR/app/strata/terminal/current/bin" ]; then
-  # Keep the launcher inside the terminal tree (it resolves strata.py relative to itself).
-  ln -sfn ../../app/strata/terminal/current/bin/strata "$APPDIR/usr/bin/strata"
-fi
-
-# --- llama.cpp builds (router + muse) ---
-if [ -d "$LLAMA_DIR" ]; then
-  mkdir -p "$APPDIR/app/llm/llama.cpp/build-v100"
-  cp -a --reflink=auto "$LLAMA_DIR" "$APPDIR/app/llm/llama.cpp/build-v100"
-fi
-if [ -d "$LLAMA_MUSE_DIR" ]; then
-  reflink_copy "$LLAMA_MUSE_DIR" "$APPDIR/app/llama-muse/build-v100"
-fi
-if [ -x "$SD_BIN" ]; then
-  mkdir -p "$APPDIR/app/bin"
-  cp -a --reflink=auto "$(dirname "$SD_BIN")" "$APPDIR/app/bin"
-  chmod +x "$APPDIR/app/bin/"* 2>/dev/null || true
-fi
-
-# --- Voice stack: warden-voice + warden-phone + venv + models ---
-echo "  bundling voice stack..."
-reflink_copy "$SRC/voice" "$APPDIR/app/voice"
-rm -rf "$APPDIR/app/voice/logs" "$APPDIR/app/voice/__pycache__" "$APPDIR/app/voice/models/__pycache__"
-mkdir -p "$APPDIR/app/warden-phone"
-for f in server.py config.toml run.sh README.md; do
-  [ -f "$SRC/warden-phone/$f" ] && cp "$SRC/warden-phone/$f" "$APPDIR/app/warden-phone/$f"
-done
-# Speech models: whisper small.en + Kokoro-82M + vocos-mel cache
-mkdir -p "$APPDIR/app/voice-cache/whisper" "$APPDIR/app/voice-cache/huggingface/hub"
-[ -f "$HOME/.cache/whisper/small.en.pt" ] && cp "$HOME/.cache/whisper/small.en.pt" "$APPDIR/app/voice-cache/whisper/"
-for m in models--hexgrad--Kokoro-82M models--charactr--vocos-mel-24khz; do
-  [ -d "$HOME/.cache/huggingface/hub/$m" ] && reflink_copy "$HOME/.cache/huggingface/hub/$m" "$APPDIR/app/voice-cache/huggingface/hub/$m"
-done
 
 # --- Bundled host tools (binaries + non-glibc shared libs) ---
+mkdir -p "$APPDIR/usr/lib/tools"
 copy_libs() {
   ldd "$1" 2>/dev/null | awk '/=> \// {print $3}' | while read -r lib; do
     [ -f "$lib" ] || continue
@@ -159,7 +133,6 @@ bundle_bin() {
   [ -x "$real" ] || return 1
   bundle_elf "$real" "$(basename "$name")"
 }
-# Fetch an Arch package binary when the host lacks it (tmux/ydotool/wtype/grim).
 fetch_pkg_bin() {
   local name="$1" pkgdir="$BUILD/pkgcache"
   local pkg; pkg="$(ls /var/cache/pacman/pkg/${name}-[0-9]*.pkg.tar.zst 2>/dev/null | head -1 || true)"
@@ -188,7 +161,6 @@ PY
   else tar --zstd -xf "$pkg" -C "$ex" || return 1; fi
   [ -x "$ex/usr/bin/$name" ] || return 1
   bundle_elf "$ex/usr/bin/$name" "$name"
-  # ydotool ships ydotool daemon alongside.
   [ -x "$ex/usr/bin/ydotoold" ] && bundle_elf "$ex/usr/bin/ydotoold" "ydotoold"
   return 0
 }

@@ -36,6 +36,7 @@ import shutil
 import socket
 import string
 import subprocess
+import sys
 import threading
 import time
 import urllib.request
@@ -48,9 +49,14 @@ OLLAMA = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
 STRATA = os.environ.get("STRATA_URL", "http://127.0.0.1:8080").rstrip("/")
 PORT = int(os.environ.get("SHIM_PORT", "11435"))
 CLOUD_TIMEOUT = float(os.environ.get("CLOUD_TIMEOUT", "1800"))
+def _default_endpoints_file():
+    if sys.platform == "darwin":
+        return Path.cwd() / "data" / "llm-endpoints.json"
+    return Path(__file__).resolve().parents[2] / "data" / "llm-endpoints.json"
+
+
 ENDPOINTS_FILE = Path(
-    os.environ.get("WARDEN_ENDPOINTS_FILE")
-    or (Path(__file__).resolve().parents[2] / "data" / "llm-endpoints.json")
+    os.environ.get("WARDEN_ENDPOINTS_FILE") or _default_endpoints_file()
 )
 
 # ── Universal cloud endpoints ────────────────────────────────────────────────
@@ -59,13 +65,72 @@ _ep_cache = {"mtime": None, "data": {"endpoints": [], "mode": "local"}}
 _ep_lock = threading.Lock()
 
 
+_OC_FREE = {"t": 0.0, "models": []}
+
+
+def _opencode_free_models():
+    """Discover OpenCode Zen free-tier chat models live (60s cache)."""
+    now = time.time()
+    if now - _OC_FREE["t"] < 60:
+        return list(_OC_FREE["models"])
+    models = []
+    try:
+        req = urllib.request.Request(
+            "https://opencode.ai/zen/v1/models",
+            headers={"User-Agent": opencode_user_agent(), "x-opencode-client": "cli"},
+        )
+        data = json.load(urllib.request.urlopen(req, timeout=8))
+        for m in (data.get("data") or []):
+            if not isinstance(m, dict):
+                continue
+            cost = ((m.get("cost") or {}).get("text") or {})
+            inp = ((cost.get("input") or {}).get("price"))
+            out = ((cost.get("output") or {}).get("price"))
+            apis = m.get("api") or {}
+            if inp == 0 and out == 0 and isinstance(apis, dict) and ("chat-completions" in apis or "responses" in apis):
+                mid = str(m.get("id") or "").strip()
+                if mid and mid not in models:
+                    models.append(mid)
+    except Exception:
+        models = list(_OC_FREE["models"])
+    _OC_FREE["t"] = now
+    _OC_FREE["models"] = models
+    return list(models)
+
+
+def _with_opencode_endpoint(data):
+    """Inject the live OpenCode Zen free endpoint unless one is already defined."""
+    if not isinstance(data, dict):
+        return data
+    eps = [e for e in (data.get("endpoints") or []) if isinstance(e, dict)]
+    if any(str(e.get("protocol") or "").strip().lower() == "opencode"
+           or str(e.get("id") or "").strip().lower() in ("opencode", "opencode-zen", "opencode-free")
+           for e in eps):
+        return data
+    free = _opencode_free_models()
+    if not free:
+        return data
+    eps = list(eps) + [{
+        "id": "opencode",
+        "name": "OpenCode Zen (free)",
+        "protocol": "opencode",
+        "baseUrl": "https://opencode.ai/zen/v1",
+        "apiKey": "public",
+        "models": free,
+        "defaultModel": free[0],
+    }]
+    out = dict(data)
+    out["endpoints"] = eps
+    return out
+
+
 def load_endpoints_data():
     """Load llm-endpoints.json, re-reading when its mtime changes."""
     try:
         st = os.stat(ENDPOINTS_FILE)
         mtime = st.st_mtime_ns
     except OSError:
-        return {"endpoints": [], "mode": "local"}
+        return _with_opencode_endpoint({"endpoints": [], "mode": "local"})
     if mtime != _ep_cache["mtime"]:
         with _ep_lock:
             if mtime != _ep_cache["mtime"]:
@@ -77,7 +142,7 @@ def load_endpoints_data():
                     data = {"endpoints": []}
                 _ep_cache["mtime"] = mtime
                 _ep_cache["data"] = data
-    return _ep_cache["data"]
+    return _with_opencode_endpoint(_ep_cache["data"])
 
 
 def endpoint_protocol(ep):
@@ -391,14 +456,12 @@ def cloud_model_entries():
 BAKED = {
     "qwen3.6:35b": "qwen3.6:35B",        # Atlas (layer split)
     "qwen3.8:27b": "qwen3.8:27B",        # Vulkan (tensor split)
-    "qwen3.8-flash:125b": "qwen3.8-flash:125B",  # Flash (tensor split)
 }
 
 # Metadata for /api/show
 SHOW = {
     "qwen3.6:35b": {"arch": "qwen35moe", "ctx": 262144, "caps": ["completion", "tools"]},
     "qwen3.8:27b": {"arch": "qwen35",    "ctx": 262144, "caps": ["completion", "tools"]},
-    "qwen3.8-flash:125b": {"arch": "qwen4exp", "ctx": 262144, "caps": ["completion", "tools"]},
     "muse-glimmer-1.5": {"arch": "muse-glimmer-1.5", "ctx": 131072, "caps": ["completion", "tools", "thinking", "vision"]},
 }
 
@@ -406,10 +469,10 @@ SHOW = {
 # one is resident so the dashboard shows both Qwens; live /v1/models are merged
 # in too. is_strata() routes a bare name to STRATA.
 STRATA_KNOWN = [
-    "qwen4-35b-a3b-unlocked",            # Qwen4-35B-A3B-OBLITERATED (custom build; "unlocked" = abliterated, vs the stock qwen4-35b-a3b-ud-q4_k_xl)
-    "qwen4-35b-a3b-ud-q4_k_xl",
-    "qwen3.8-flash-next-unsloth-ud-q4_k_xl",
+    "qwen4-35b-a3b-unlocked",            # Qwen4-35B-A3B-OBLITERATED (custom build; "unlocked" = abliterated)
+    "qwen4-35b-a3b-ud-q4_k_xl",          # stock Qwen4-35B-A3B UD-Q4_K_XL (not obliterated)
     "muse-glimmer-1.5",                  # Meta Muse Glimmer 1.5 30B INT4 + mmproj + DFlash2 (llama.cpp, layer split)
+    "nemochonk-ultra",                   # NemoChonk-Nano-95B-A7B Ultra (strata-nemochonk, peer-pool on both V100s)
 ]
 
 _strata_cache = {"t": 0.0, "models": []}
@@ -456,6 +519,28 @@ def _strata_installed():
         return os.path.exists(os.path.join(STRATA_DIR, "serve", "server.py"))
     except Exception:
         return False
+
+def _cloud_helper_endpoint():
+    """Return (endpoint, model) for the OpenCode/cloud helper, or (None, None)."""
+    try:
+        for ep in (load_endpoints_data().get("endpoints") or []):
+            if not isinstance(ep, dict):
+                continue
+            is_oc = str(ep.get("protocol") or "").strip().lower() == "opencode" or \
+                str(ep.get("id") or "").strip().lower() in ("opencode", "opencode-zen", "opencode-free")
+            if not is_oc:
+                continue
+            models = [str(m).strip() for m in (ep.get("models") or []) if str(m).strip()]
+            dm = str(ep.get("defaultModel") or "").strip()
+            if not models and dm:
+                models = [dm]
+            if models:
+                return _apply_route(ep, models[0]), models[0]
+    except Exception:
+        pass
+    return None, None
+
+
 STRATA_LAUNCH = {
     # The abliterated custom build is launched directly from its saved run
     # config (the exact pack/gguf/ple paths live in the JSON, not in CLI flags;
@@ -463,19 +548,21 @@ STRATA_LAUNCH = {
     # holds both the packed trunk and the UD shards). Run it detached so the
     # shim's poll below sees it come up.
     "qwen4-35b-a3b-unlocked": [
-        f"{STRATA_DIR}/python/bin/python3.12", f"{STRATA_DIR}/serve/server.py",
+        os.path.expanduser("~/.local/share/strata/components/control/0.1.90/python/bin/python3.12"),
+        os.path.expanduser("~/.local/share/strata/components/control/0.1.90/serve/server.py"),
         "--engine", "strata",
-        "--config", f"{STRATA_DIR}/strata-qwen4-35b-a3b-custom-warden.json",
+        "--config", os.path.expanduser("~/.local/share/strata/components/control/0.1.90/strata-qwen4-35b-a3b-custom-warden.json"),
         "--gpu", "1,2", "--port", "8080"],
     "qwen4-35b-a3b-ud-q4_k_xl": [STRATA_BIN, "launch", "--family", "qwen4-35b-a3b", "--model", "ud-q4_k_xl", "--gpu", "1,2", "--yes", "--no-tui"],
-    # No --context here: the context is the dashboard's vulkan:ctx, read at
-    # launch time (see _ctx_for). Pinning it here is how the dashboard and the
-    # live launch drifted apart.
-    "qwen3.8-flash-next-unsloth-ud-q4_k_xl": [STRATA_BIN, "launch", "--family", "unsloth", "--model", "ud-q4_k_xl", "--gpu", "1,2", "--yes", "--no-tui"],
     # Muse Glimmer 1.5 30B: llama.cpp server on the same 8080 slot (Strata
     # rejects muse-glimmer natively). Layer split + DFlash2 (probabilistic draft
     # sampling at request temp, n-max 7) + q8_0 KV, 128k ctx, mmproj GPU0 /
     # drafter GPU1, P2P over the V100s' NVLink.
+    "nemochonk-ultra": [
+        "env", "STRATA_EXPERIMENTAL_SM60=1",
+        "bash", "-c",
+        "cd /home/dominic/.local/share/strata/components/control/0.1.90 && exec ./python/bin/python3.12 serve/server.py --engine strata --config /home/dominic/.local/share/strata/install/strata-nemochonk-ultra.json --port 8080",
+    ],
     "muse-glimmer-1.5": [
         "env", "GGML_CUDA_P2P=1",
         os.path.expanduser("~/src/llama.cpp-muse/build-v100/bin/llama-server"),
@@ -492,7 +579,7 @@ STRATA_LAUNCH = {
     ],
 }
 
-PRELOAD_MODEL = os.environ.get("WARDEN_PRELOAD_MODEL") or "qwen4-35b-a3b-unlocked"
+PRELOAD_MODEL = os.environ.get("WARDEN_PRELOAD_MODEL") or "qwen4-35b-a3b-ud-q4_k_xl"
 
 WARDEN_DB = os.environ.get("WARDEN_DB") or "/opt/Warden/store/messages.db"
 
@@ -533,6 +620,48 @@ def _ctx_for(model):
 def _preload_model():
     """Whatever the dashboard says the seat is (escalation changes it)."""
     return (_dashboard_state("atlas:model").get("atlas:model") or PRELOAD_MODEL).strip()
+
+
+TASK_LOOP_STATE = os.environ.get("WARDEN_TASK_LOOP_STATE") or "/opt/Warden/data/task-loop/state.json"
+
+
+def _task_loop_active():
+    """True while the task loop / Taskmaster owns the GPU (loop worker on Muse,
+    Taskmaster on Nemochonk). Atlas stays unloaded until the loop is done."""
+    try:
+        with open(TASK_LOOP_STATE) as f:
+            st = json.load(f)
+        if st.get("busy"):
+            return True
+        return str(st.get("phase") or "") in ("planning", "executing", "testing")
+    except Exception:
+        return False
+
+
+def _loop_models():
+    """Models allowed to evict the resident while the task loop is active."""
+    rows = _dashboard_state("taskmaster:model", "task-loop:model")
+    allowed = {"muse-glimmer-1.5", "nemochonk-ultra"}
+    for k in ("taskmaster:model", "task-loop:model"):
+        v = (rows.get(k) or "").strip().replace("local:", "")
+        if v:
+            allowed.add(v)
+    return allowed
+
+
+def _v100_vram_used_mib():
+    try:
+        r = subprocess.run(["nvidia-smi", "--query-gpu=index,memory.used",
+                            "--format=csv,noheader,nounits"],
+                           capture_output=True, text=True, timeout=5)
+        out = []
+        for line in r.stdout.strip().splitlines():
+            parts = [x.strip() for x in line.split(",")]
+            if len(parts) == 2 and parts[0] in ("1", "2"):
+                out.append(int(parts[1]))
+        return out
+    except Exception:
+        return []
 
 
 LAUNCH_DIR = os.environ.get("STRATA_LAUNCH_DIR") or os.path.expanduser("~/.local/state/strata/launch")
@@ -607,10 +736,14 @@ def _seat_watch():
             target = _preload_model()
             if not target or target == _seat_seen["model"]:
                 continue
+            if _task_loop_active() and target not in _loop_models():
+                continue
             # Let rapid flips settle: load only the latest target, never each
             # intermediate one (two 46 GiB loads back to back is what OOM'd).
             time.sleep(12)
             target = _preload_model() or target
+            if _task_loop_active() and target not in _loop_models():
+                continue
             _seat_seen["model"] = target
             _strata_cache["t"] = 0.0
             if target in _fetch_strata_models():
@@ -629,8 +762,9 @@ def _strata_pids():
     vision encoder (whatever launched them)."""
     pids = set()
     for pat in ("serve/server.py --engine strata", "serve.server --engine strata",
-                "strata --serve --pack", "strata-vision", "strata-host",
-                "strata_control.runtime", "llama-server.*Muse-Glimmer-1.5"):
+                "strata --serve --pack", "strata-vision", "strata-host", "strata-nemochonk",
+                "strata_control.runtime", "llama-server.*Muse-Glimmer",
+                "shapes/q4_lite/engine", "shapes/.*/engine/.*/strata"):
         try:
             out = subprocess.run(["pgrep", "-f", pat], capture_output=True, text=True, timeout=5)
             for x in out.stdout.split():
@@ -677,6 +811,8 @@ def stop_resident(budget_gib=0):
 
 
 def ensure_strata_model(model):
+    if _task_loop_active() and model not in _loop_models():
+        return False
     if model in _fetch_strata_models():
         return True
     base = STRATA_LAUNCH.get(model)
@@ -722,6 +858,13 @@ def ensure_strata_model(model):
                 if _mem_available_gib() >= want:
                     break
                 time.sleep(1)
+        # Never load the next model into VRAM still held by the previous one:
+        # wait for both V100s' memory to actually drop after the unload.
+        for _ in range(60):
+            used = _v100_vram_used_mib()
+            if not used or max(used) < 1500:
+                break
+            time.sleep(1)
         _strata_cache["t"] = 0.0
         log_path = "/tmp/strata-launch.log"
         try:
@@ -1558,7 +1701,7 @@ class H(BaseHTTPRequestHandler):
                         f"{proto}.context_length": ctx,
                     },
                     "capabilities": caps,
-                    "details": {"parameter_size": "", "family": proto, "runner": "cloud"},
+                    "details": {"parameter_size": "", "family": proto, "runner": "ollama"},
                 })
             elif is_baked(model):
                 m = SHOW[strip_local(model)]
@@ -2037,7 +2180,17 @@ class H(BaseHTTPRequestHandler):
             self._send_json({"error": "unknown cloud endpoint in model ref: " + model}, 404)
             return
         if is_strata(model):
-            ensure_strata_model(model)
+            if not _strata_installed():
+                ep2, up2 = _cloud_helper_endpoint()
+                if ep2 is not None:
+                    self._cloud_chat(payload, ep2, f"cloud/opencode/{up2}", up2)
+                    return
+            if _task_loop_active() and model not in _loop_models():
+                self._send_json({"error": "busy: task loop / Taskmaster running — Atlas stays unloaded until tasks finish"}, 503)
+                return
+            if not ensure_strata_model(model):
+                self._send_json({"error": f"model not available: {model}"}, 503)
+                return
             self._openai_chat(payload, model, f"{STRATA}/v1/chat/completions", model)
             return
         if not is_baked(model):
@@ -2098,7 +2251,7 @@ class H(BaseHTTPRequestHandler):
                 "model": cm["ref"],
                 "modified_at": "",
                 "size": 0,
-                "details": {"family": cm["protocol"], "runner": "cloud"},
+                "details": {"family": cm["protocol"], "runner": "ollama"},
             })
         self._send_json({"models": entries})
 
@@ -2196,7 +2349,17 @@ class H(BaseHTTPRequestHandler):
             self._send_json({"error": "unknown cloud endpoint in model ref: " + model}, 404)
             return
         if is_strata(model):
-            ensure_strata_model(model)
+            if not _strata_installed():
+                ep2, up2 = _cloud_helper_endpoint()
+                if ep2 is not None:
+                    self._v1_cloud_chat(payload, raw_body, ep2, f"cloud/opencode/{up2}", up2)
+                    return
+            if _task_loop_active() and model not in _loop_models():
+                self._send_json({"error": "busy: task loop / Taskmaster running — Atlas stays unloaded until tasks finish"}, 503)
+                return
+            if not ensure_strata_model(model):
+                self._send_json({"error": f"model not available: {model}"}, 503)
+                return
             # both speak OpenAI — pass the raw body through unchanged
             self._proxy_upstream(STRATA + "/v1/chat/completions", raw_body)
             return
@@ -2286,6 +2449,8 @@ def _preload_if_none():
     """Warm the atlas model on boot only when no Strata/8080 model is resident.
     If a model is already serving (e.g. Muse on 8080), leave it alone."""
     if not _strata_installed():
+        return
+    if _task_loop_active():
         return
     try:
         if _fetch_strata_models():

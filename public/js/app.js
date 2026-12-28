@@ -5538,6 +5538,35 @@
         <p>The <strong>Oversight panel</strong> above the composer shows what is running now; the Agents/Work panels show background jobs and task-loop steps. Switch chats in the sidebar when you change topic — each chat keeps separate history/context.</p>`,
     },
     {
+      id: 'setup',
+      title: 'Models & first-run setup',
+      body: `
+        <h2>Small local models + cloud helper.</h2>
+        <p>This pack ships Warden + Ollama, not the multi-GB model weights. Ollama can download the three small models Warden needs locally:</p>
+        <ul>
+          <li><code>qwen3.5:0.8b</code> — fast small local model</li>
+          <li><code>qwen3-embedding:0.6b</code> — embeddings (semantic recall + tool selection)</li>
+          <li><code>granite4.2:3b</code> — Mercury (rolling conversation memory / compaction)</li>
+        </ul>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0">
+          <button type="button" class="btn btn-primary btn-sm" onclick="runWizardOllamaPull()">Download Ollama models</button>
+          <button type="button" class="btn btn-sm" onclick="runWizardCloudHelper()">Wire cloud helper (OpenCode free)</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="refreshWizardSetup()">Refresh status</button>
+        </div>
+        <div id="wizardSetupStatus" class="dim mono" style="font-size:12px;white-space:pre-wrap;margin-bottom:6px">Checking…</div>
+        <div id="wizardSetupModels" style="font-size:12.5px;margin-bottom:8px"></div>
+        <details style="margin-top:10px">
+          <summary><strong>Optional: big local models, image/video, voice — install &amp; where to get them</strong></summary>
+          <ul style="font-size:12.5px">
+            <li><strong>Strata large text models</strong> (Qwen4 35B / NemoChonk / Muse Glimmer): install the <code>strata</code> CLI + engine and download weights into <code>~/.local/share/strata/</code> — Qwen4 UD-Q4_K_XL from <code>huggingface.co/unsloth/Qwen4-35B-A3B-GGUF</code>, Muse Glimmer from <code>huggingface.co/meta-models/Muse-Glimmer-1.5-30B-GGUF</code>. Without Strata installed the shim routes Strata model names to the cloud helper automatically.</li>
+            <li><strong>Image Gen</strong> (Qwen-Image 2.1 Turbo, <code>sd-cli</code>): put <code>Qwen-Image-2.1-Turbo-Q8_0.gguf</code>, <code>Qwen3VL-8B-Instruct-Q8_0.gguf</code> and <code>vae/qwen_image_2.1_vae_bf16.safetensors</code> in <code>imagegen/models/</code>; build <code>stable-diffusion.cpp</code> (<code>sd-cli</code>) and set <code>SD_CLI_BIN</code>.</li>
+            <li><strong>Video</strong> (Wan 2.2): <code>huggingface.co/QuantStack/Wan2.2-T2V-A14B-GGUF</code> and <code>QuantStack/Wan2.2-I2V-A14B-GGUF</code> — HighNoise/LowNoise <code>Q8_0.gguf</code> + <code>umt5-xxl-encoder-Q8_0.gguf</code> into <code>models/wan2.2/</code> and <code>models/wan2.2-i2v/</code>; VAE <code>wan_2.1_vae.safetensors</code> into <code>ComfyUI/models/vae/</code>.</li>
+            <li><strong>Voice</strong> (wake word + Whisper + Kokoro): create <code>voice/.venv</code> (uv/pip in <code>voice/</code>), download <code>small.en.pt</code> (openai-whisper), <code>hexgrad/Kokoro-82M</code> (HuggingFace), and the <code>sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01</code> wake-word model into <code>voice/models/</code>.</li>
+            <li><strong>Cloud API keys</strong>: add any provider (OpenAI / Anthropic / Google / OpenRouter) in Settings → Cloud endpoints.</li>
+          </ul>
+        </details>`,
+    },
+    {
       title: 'Models & capabilities',
       body: `
         <h2>Local models, tools, memory.</h2>
@@ -5582,7 +5611,62 @@
     // Step 0 is the risk acknowledgment — Next stays disabled until the
     // user checks the confirmation box in the step body.
     $('btnWizardNext').disabled = i === 0;
+    if (step.id === 'setup') setTimeout(() => refreshWizardSetup(), 0);
   }
+  function wizardSetupLog(msg) {
+    const el = $('wizardSetupStatus');
+    if (el) el.textContent = msg;
+  }
+  async function refreshWizardSetup() {
+    const modelsEl = $('wizardSetupModels');
+    try {
+      const d = await api('/api/setup/models');
+      const lines = (d.models || []).map(m =>
+        (m.installed ? '✓ ' : '· ') + m.model + ' — ' + m.label).join('\n');
+      if (modelsEl) modelsEl.innerHTML = (d.models || []).map(m =>
+        '<div>' + (m.installed ? '✓' : '○') + ' <code>' + esc(m.model) + '</code> ' + esc(m.label) + '</div>'
+      ).join('');
+      wizardSetupLog(
+        'Ollama: ' + (d.ollamaUp ? 'running' : 'not running') + ' (' + d.ollamaUrl + ')\n' +
+        'Strata engine: ' + (d.strataInstalled ? 'installed' : 'not installed (Strata names → cloud helper)') + '\n' +
+        'Cloud helper models: ' + ((d.cloudModels && d.cloudModels.length) ? d.cloudModels.slice(0, 4).join(', ') + (d.cloudModels.length > 4 ? ' …' : '') : 'none yet')
+      );
+      return d;
+    } catch (e) {
+      wizardSetupLog('Setup status failed: ' + (e && e.message ? e.message : e));
+      return null;
+    }
+  }
+  async function runWizardOllamaPull() {
+    wizardSetupLog('Checking models…');
+    const d = await refreshWizardSetup();
+    if (!d) return;
+    const missing = (d.models || []).filter(m => !m.installed).map(m => m.model);
+    if (!missing.length) { wizardSetupLog('All three Ollama models are already installed.'); return; }
+    for (const model of missing) {
+      wizardSetupLog('Pulling ' + model + ' via Ollama… (this can take a few minutes)');
+      try {
+        const r = await fetch('/api/setup/pull', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model }) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok || !j.ok) { wizardSetupLog('Failed pulling ' + model + ': ' + (j.error || r.status)); return; }
+      } catch (e) { wizardSetupLog('Failed pulling ' + model + ': ' + (e && e.message ? e.message : e)); return; }
+    }
+    await refreshWizardSetup();
+    wizardSetupLog('Ollama models installed: ' + missing.join(', '));
+  }
+  async function runWizardCloudHelper() {
+    wizardSetupLog('Wiring OpenCode free cloud helper…');
+    try {
+      const r = await fetch('/api/setup/cloud', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.ok) { wizardSetupLog('Cloud helper failed: ' + (j.error || r.status)); return; }
+      await refreshWizardSetup();
+      wizardSetupLog('Cloud helper wired: ' + j.model + '\n' + (j.strataInstalled ? 'Strata installed — local models unchanged.' : 'No Strata models found — seats set to the cloud helper.'));
+    } catch (e) { wizardSetupLog('Cloud helper failed: ' + (e && e.message ? e.message : e)); }
+  }
+  window.refreshWizardSetup = refreshWizardSetup;
+  window.runWizardOllamaPull = runWizardOllamaPull;
+  window.runWizardCloudHelper = runWizardCloudHelper;
   function wizardNext() {
     if (wizardStep < WIZARD_STEPS.length - 1) { showWizardStep(wizardStep + 1); return; }
     // Done
