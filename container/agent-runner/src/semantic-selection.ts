@@ -84,7 +84,7 @@ async function embed(inputs: string[], timeoutMs: number): Promise<number[][]> {
         const res = await fetch(`${OLLAMA_URL}/api/embed`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ model: MODEL, input: inputs, keep_alive: KEEP_ALIVE }),
+            body: JSON.stringify({ model: MODEL, input: inputs, keep_alive: KEEP_ALIVE, options: { num_ctx: 512 } }),
             signal: ctrl.signal,
         });
         if (!res.ok) throw new Error(`embed HTTP ${res.status}`);

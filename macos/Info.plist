@@ -15,5 +15,12 @@
   <key>NSMicrophoneUsageDescription</key><string>Warden uses the microphone for voice chat and wake word.</string>
   <key>NSCameraUsageDescription</key><string>Warden uses the camera for vision when you ask.</string>
   <key>NSAppleEventsUsageDescription</key><string>Warden controls apps and Calendar on your behalf.</string>
+  <key>NSCalendarsUsageDescription</key><string>Warden reads and creates calendar events when you ask.</string>
+  <key>NSCalendarsFullAccessUsageDescription</key><string>Warden reads and creates calendar events when you ask.</string>
+  <key>NSRemindersUsageDescription</key><string>Warden reads and creates reminders when you ask.</string>
+  <key>NSRemindersFullAccessUsageDescription</key><string>Warden reads and creates reminders when you ask.</string>
+  <key>NSContactsUsageDescription</key><string>Warden looks up contacts when you ask.</string>
+  <key>NSPhotoLibraryUsageDescription</key><string>Warden accesses your photo library when you ask.</string>
+  <key>NSPhotoLibraryAddUsageDescription</key><string>Warden saves generated images to your photo library when you ask.</string>
 </dict>
 </plist>

@@ -1,14 +1,23 @@
 import Cocoa
 import WebKit
 import Darwin
+import AVFoundation
+import EventKit
+import Contacts
+import Photos
+import UserNotifications
+import ApplicationServices
 
 class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate {
     var window: NSWindow!
     var webView: WKWebView!
     var statusItem: NSStatusItem!
     var serverProcess: Process?
+    var shimProcess: Process?
     var attached = false
+    var intentionallyStopped = false
     let port = 3200
+    let shimPort = 11435
     let base = URL(string: "http://127.0.0.1:3200")!
     let fm = FileManager.default
 
@@ -19,6 +28,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
         return dir
     }
     var logFile: URL { supportDir.appendingPathComponent("logs/warden-stdout.log") }
+    var shimLogFile: URL { supportDir.appendingPathComponent("logs/shim-stdout.log") }
 
     func portFree(_ port: Int) -> Bool {
         let fd = socket(AF_INET, SOCK_STREAM, 0)
@@ -30,19 +40,59 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
         addr.sin_addr.s_addr = inet_addr("127.0.0.1")
         let r = withUnsafePointer(to: &addr) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+                Darwin.bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
             }
         }
         return r == 0
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Stale WebView/URL cache has served old dashboard assets after rebuilds.
+        URLCache.shared.removeAllCachedResponses()
+        WKWebsiteDataStore.default().removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) {}
+        grantPermissions()
         buildMenu()
         buildWindow()
         ensureServer()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    // MARK: Permissions
+    func grantPermissions() {
+        // Accessibility (prompts System Settings → Privacy → Accessibility).
+        let axKey = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
+        _ = AXIsProcessTrustedWithOptions([axKey: true] as CFDictionary)
+        // Screen Recording.
+        if !CGPreflightScreenCaptureAccess() { _ = CGRequestScreenCaptureAccess() }
+        // Microphone + Camera.
+        AVCaptureDevice.requestAccess(for: .audio) { _ in }
+        AVCaptureDevice.requestAccess(for: .video) { _ in }
+        // Calendar + Reminders.
+        let ek = EKEventStore()
+        if #available(macOS 14.0, *) {
+            ek.requestFullAccessToEvents { _, _ in }
+            ek.requestFullAccessToReminders { _, _ in }
+        } else {
+            ek.requestAccess(to: .event) { _, _ in }
+            ek.requestAccess(to: .reminder) { _, _ in }
+        }
+        // Contacts.
+        CNContactStore().requestAccess(for: .contacts) { _, _ in }
+        // Photos.
+        PHPhotoLibrary.requestAuthorization { _ in }
+        // Notifications.
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
+        // Apple Events (touching System Events triggers the Automation prompt).
+        DispatchQueue.global().async {
+            if let script = NSAppleScript(source: "tell application \"System Events\" to count processes") {
+                var err: NSDictionary?
+                script.executeAndReturnError(&err)
+            }
+        }
+    }
+
+    @objc func grantPermissionsMenu() { grantPermissions() }
 
     // MARK: UI
     func buildWindow() {
@@ -75,7 +125,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
         viewMenu.addItem(withTitle: "Show Window", action: #selector(showWindow), keyEquivalent: "0")
         viewMenu.addItem(withTitle: "Reload", action: #selector(reload), keyEquivalent: "r")
         viewMenu.addItem(withTitle: "Restart Server", action: #selector(restartServer), keyEquivalent: "")
+        viewMenu.addItem(withTitle: "Grant Permissions…", action: #selector(grantPermissionsMenu), keyEquivalent: "")
         viewMenu.addItem(withTitle: "Open Logs Folder", action: #selector(openLogs), keyEquivalent: "")
+        for it in viewMenu.items { it.target = self }
         viewItem.submenu = viewMenu
         NSApp.mainMenu = main
 
@@ -85,6 +137,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
         sm.addItem(withTitle: "Show Warden", action: #selector(showWindow), keyEquivalent: "")
         sm.addItem(withTitle: "Reload", action: #selector(reload), keyEquivalent: "")
         sm.addItem(withTitle: "Restart Server", action: #selector(restartServer), keyEquivalent: "")
+        sm.addItem(withTitle: "Grant Permissions…", action: #selector(grantPermissionsMenu), keyEquivalent: "")
         sm.addItem(withTitle: "Open Logs Folder", action: #selector(openLogs), keyEquivalent: "")
         sm.addItem(.separator())
         sm.addItem(withTitle: "Quit", action: #selector(quitApp), keyEquivalent: "q")
@@ -93,7 +146,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
     }
 
     @objc func showWindow() { window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true) }
-    @objc func reload() { webView.reload() }
+    @objc func reload() { webView.reloadFromOrigin() }
     @objc func openLogs() { NSWorkspace.shared.open(supportDir.appendingPathComponent("logs")) }
     @objc func quitApp() { terminateServer(); NSApp.terminate(nil) }
 
@@ -105,28 +158,52 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
             p.arguments = ["kickstart", "-k", "gui/\(uid)/com.warden.warden"]
             try? p.run(); p.waitUntilExit()
         } else {
-            terminateServer()
-            ensureServer()
+            DispatchQueue.global().async {
+                self.terminateServer()
+                DispatchQueue.main.async { self.ensureServer() }
+            }
         }
     }
 
     func terminateServer() {
-        if let p = serverProcess, p.isRunning { p.terminate() }
+        intentionallyStopped = true
+        let procs = [serverProcess, shimProcess].compactMap { $0 }
         serverProcess = nil
+        shimProcess = nil
+        for p in procs where p.isRunning { p.terminate() }
+        let deadline = Date().addingTimeInterval(5)
+        while Date() < deadline {
+            let anyAlive = procs.contains { $0.isRunning }
+            if !anyAlive && portFree(port) && portFree(shimPort) { break }
+            usleep(100_000)
+        }
+        for p in procs where p.isRunning { _ = kill(p.processIdentifier, SIGKILL) }
+        let killDeadline = Date().addingTimeInterval(2)
+        while Date() < killDeadline && (!portFree(port) || !portFree(shimPort)) {
+            usleep(100_000)
+        }
     }
 
     // MARK: Server
-    func nodePath() -> String? {
-        for c in ["/opt/homebrew/bin/node", "/usr/local/bin/node", "/usr/bin/node"] {
+    func findExecutable(_ name: String, candidates: [String]) -> String? {
+        for c in candidates {
             if fm.isExecutableFile(atPath: c) { return c }
         }
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/zsh")
-        p.arguments = ["-lc", "command -v node"]
+        p.arguments = ["-lc", "command -v \(name)"]
         let pipe = Pipe(); p.standardOutput = pipe
         try? p.run(); p.waitUntilExit()
         let out = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return out.isEmpty ? nil : out
+    }
+
+    func nodePath() -> String? {
+        findExecutable("node", candidates: ["/opt/homebrew/bin/node", "/usr/local/bin/node", "/usr/bin/node"])
+    }
+
+    func pythonPath() -> String? {
+        findExecutable("python3", candidates: ["/opt/homebrew/bin/python3", "/usr/local/bin/python3", "/usr/bin/python3"])
     }
 
     func isServerUp() -> Bool {
@@ -155,15 +232,29 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
         for d in ["data/env", "store", "logs", "groups", "workspace"] {
             try? fm.createDirectory(at: supportDir.appendingPathComponent(d), withIntermediateDirectories: true)
         }
-        // Seed packaged default data (services manifest etc.) without overwriting user data.
-        let bundledData = res.appendingPathComponent("data")
-        if fm.fileExists(atPath: bundledData.path), let items = try? fm.contentsOfDirectory(atPath: bundledData.path) {
-            let supportData = supportDir.appendingPathComponent("data")
-            try? fm.createDirectory(at: supportData, withIntermediateDirectories: true)
-            for item in items {
-                let dst = supportData.appendingPathComponent(item)
-                if !fm.fileExists(atPath: dst.path) {
-                    try? fm.copyItem(at: bundledData.appendingPathComponent(item), to: dst)
+        let supportData = supportDir.appendingPathComponent("data")
+        try? fm.createDirectory(at: supportData, withIntermediateDirectories: true)
+        // Sync bundled services manifest into the support dir.
+        let svcSrc = res.appendingPathComponent("data/services.json")
+        let svcDst = supportData.appendingPathComponent("services.json")
+        if fm.fileExists(atPath: svcSrc.path) {
+            if fm.fileExists(atPath: svcDst.path) { try? fm.removeItem(at: svcDst) }
+            try? fm.copyItem(at: svcSrc, to: svcDst)
+        }
+        // Sync bundled skills into the support dir (copy missing files, keep user edits).
+        let skillsSrc = res.appendingPathComponent("data/skills")
+        let skillsDst = supportData.appendingPathComponent("skills")
+        if let enumerator = fm.enumerator(at: skillsSrc, includingPropertiesForKeys: [.isDirectoryKey]) {
+            for case let url as URL in enumerator {
+                let rel = String(url.path.dropFirst(skillsSrc.path.count).drop(while: { $0 == "/" }))
+                if rel.isEmpty { continue }
+                let dst = skillsDst.appendingPathComponent(rel)
+                var isDir: ObjCBool = false
+                if fm.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue {
+                    try? fm.createDirectory(at: dst, withIntermediateDirectories: true)
+                } else {
+                    try? fm.createDirectory(at: dst.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    if !fm.fileExists(atPath: dst.path) { try? fm.copyItem(at: url, to: dst) }
                 }
             }
         }
@@ -172,7 +263,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
             let content = """
             ASSISTANT_NAME=Warden
             WORKSPACE_ROOT=\(supportDir.appendingPathComponent("workspace").path)
-            OLLAMA_URL=http://127.0.0.1:11434
+            OLLAMA_URL=http://127.0.0.1:11435
             SHIM_PORT=11435
             STATUS_PORT=3200
             BIND_HOST=127.0.0.1
@@ -182,12 +273,51 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
         }
     }
 
+    func spawnShim() {
+        if let p = shimProcess, p.isRunning { return }
+        if !portFree(shimPort) { return }
+        guard let python = pythonPath() else { return }
+        let res = Bundle.main.resourceURL!
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: python)
+        p.arguments = [res.appendingPathComponent("llm/bin/shim.py").path]
+        p.currentDirectoryURL = supportDir
+        var env = ProcessInfo.processInfo.environment
+        let home = fm.homeDirectoryForCurrentUser.path
+        env["SHIM_PORT"] = "\(shimPort)"
+        env["OLLAMA_URL"] = "http://127.0.0.1:11434"
+        env["WARDEN_ENDPOINTS_FILE"] = supportDir.appendingPathComponent("data/llm-endpoints.json").path
+        env["WARDEN_DB"] = supportDir.appendingPathComponent("store/messages.db").path
+        env["PYTHONUNBUFFERED"] = "1"
+        env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:\(home)/.local/bin:\(home)/.opencode/bin:" + (env["PATH"] ?? "/usr/bin:/bin")
+        p.environment = env
+        fm.createFile(atPath: shimLogFile.path, contents: nil)
+        if let fh = try? FileHandle(forWritingTo: shimLogFile) {
+            p.standardOutput = fh
+            p.standardError = fh
+        }
+        p.terminationHandler = { [weak self] proc in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                if self.shimProcess === proc { self.shimProcess = nil }
+            }
+        }
+        do {
+            try p.run()
+            shimProcess = p
+        } catch {
+            // Shim failure is non-fatal: Warden can still talk to Ollama directly.
+        }
+    }
+
     func spawnServer() {
         guard let node = nodePath() else {
             showError("Node.js not found", "Install Node >= 20 with: brew install node")
             return
         }
         prepareSupportDir()
+        spawnShim()
+        intentionallyStopped = false
         let p = Process()
         p.executableURL = URL(fileURLWithPath: node)
         // Real path (not the supportDir/dist symlink): dist/index.js only boots when
@@ -199,8 +329,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
         env["BIND_HOST"] = "127.0.0.1"
         env["CLOUD_BOT_GATEWAY_PORT"] = env["CLOUD_BOT_GATEWAY_PORT"] ?? (portFree(3201) ? "3201" : "3211")
         env["WORKSPACE_ROOT"] = supportDir.appendingPathComponent("workspace").path
-        env["OLLAMA_URL"] = env["OLLAMA_URL"] ?? "http://127.0.0.1:11434"
-        env["SHIM_PORT"] = "11435"
+        env["OLLAMA_URL"] = env["OLLAMA_URL"] ?? "http://127.0.0.1:11435"
+        env["SHIM_PORT"] = "\(shimPort)"
         env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:" + (env["PATH"] ?? "/usr/bin:/bin")
         p.environment = env
         fm.createFile(atPath: logFile.path, contents: nil)
@@ -211,8 +341,22 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
         p.terminationHandler = { [weak self] proc in
             DispatchQueue.main.async {
                 guard let self = self else { return }
-                if self.serverProcess === proc && proc.terminationStatus != 0 {
+                guard self.serverProcess === proc else { return }
+                self.serverProcess = nil
+                if self.intentionallyStopped { return }
+                if proc.terminationStatus != 0 {
                     self.showError("Warden server exited", "Exit \(proc.terminationStatus)\n\n" + self.logTail())
+                }
+                // Supervise: respawn after 0.5s (also makes /api/server/restart exit-0 work).
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                    guard !self.intentionallyStopped, self.serverProcess == nil else { return }
+                    if self.isServerUp() {
+                        self.attached = true
+                        self.loadDashboard()
+                        return
+                    }
+                    self.spawnServer()
+                    self.pollUntilUp(tries: 45)
                 }
             }
         }
@@ -231,6 +375,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
             return
         }
         attached = false
+        prepareSupportDir()
+        spawnShim()
         showMessage("Starting Warden…", "Waiting for http://127.0.0.1:\(port)")
         spawnServer()
         pollUntilUp(tries: 45) // ~90s
@@ -245,10 +391,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
             DispatchQueue.main.async { self.showError("Warden did not answer", "Timed out waiting for http://127.0.0.1:\(self.port)\n\n" + self.logTail()) }
             return
         }
-        if let p = serverProcess, !p.isRunning {
-            DispatchQueue.main.async { self.showError("Warden server exited", "Exit \(p.terminationStatus)\n\n" + self.logTail()) }
-            return
-        }
         DispatchQueue.global().asyncAfter(deadline: .now() + 2) { self.pollUntilUp(tries: tries - 1) }
     }
 
@@ -258,7 +400,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
     }
 
     func loadDashboard() {
-        webView.load(URLRequest(url: base))
+        var req = URLRequest(url: base)
+        req.cachePolicy = .reloadIgnoringLocalCacheData
+        webView.load(req)
     }
 
     func showMessage(_ title: String, _ body: String) {

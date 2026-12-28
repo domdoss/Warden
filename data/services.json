@@ -1,58 +1,11 @@
 {
-  "groups": [
-    {
-      "id": "core",
-      "title": "Warden core"
-    },
-    {
-      "id": "voice",
-      "title": "Voice"
-    }
-  ],
-  "services": [
-    {
-      "id": "warden",
-      "name": "Warden orchestrator",
-      "group": "core",
-      "kind": "systemd",
-      "unit": "warden.service",
-      "ports": [
-        3200,
-        3201,
-        3202
-      ],
-      "description": "Warden host (macOS launchd com.warden.warden) — dashboard :3200, cloud-bot gateway :3201, BC-AI wrapper :3202",
-      "healthPort": 3200,
-      "healthPath": "/api/status",
-      "actions": [
-        "restart"
-      ]
-    },
-    {
-      "id": "marm-memory",
-      "name": "MARM memory",
-      "group": "core",
-      "kind": "systemd",
-      "unit": "marm-memory.service",
-      "description": "Persistent memory service (macOS launchd com.warden.marm-memory)",
-      "actions": [
-        "start",
-        "stop",
-        "restart"
-      ]
-    },
-    {
-      "id": "voice",
-      "name": "Warden Voice",
-      "group": "voice",
-      "kind": "systemd",
-      "unit": "voice.service",
-      "description": "Wake word + local STT/TTS companion (macOS launchd com.warden.voice)",
-      "actions": [
-        "start",
-        "stop",
-        "restart"
-      ]
-    }
-  ]
+  "groups": [{ "id": "memory", "title": "Memory" }],
+  "services": [{
+    "id": "marm-memory", "name": "MARM Memory", "group": "memory",
+    "kind": "systemd",
+    "description": "MARM persistent memory MCP server (loopback :8001)",
+    "unit": "com.paramdhaliwal.marm-memory.service",
+    "ports": [8001], "healthPort": 8001, "healthPath": "/mcp",
+    "actions": ["start", "stop", "restart", "enable", "disable"]
+  }]
 }

@@ -49,9 +49,14 @@ OLLAMA = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
 STRATA = os.environ.get("STRATA_URL", "http://127.0.0.1:8080").rstrip("/")
 PORT = int(os.environ.get("SHIM_PORT", "11435"))
 CLOUD_TIMEOUT = float(os.environ.get("CLOUD_TIMEOUT", "1800"))
+def _default_endpoints_file():
+    if sys.platform == "darwin":
+        return Path.cwd() / "data" / "llm-endpoints.json"
+    return Path(__file__).resolve().parents[2] / "data" / "llm-endpoints.json"
+
+
 ENDPOINTS_FILE = Path(
-    os.environ.get("WARDEN_ENDPOINTS_FILE")
-    or (Path(__file__).resolve().parents[2] / "data" / "llm-endpoints.json")
+    os.environ.get("WARDEN_ENDPOINTS_FILE") or _default_endpoints_file()
 )
 
 # ── Universal cloud endpoints ────────────────────────────────────────────────
@@ -60,13 +65,72 @@ _ep_cache = {"mtime": None, "data": {"endpoints": [], "mode": "local"}}
 _ep_lock = threading.Lock()
 
 
+_OC_FREE = {"t": 0.0, "models": []}
+
+
+def _opencode_free_models():
+    """Discover OpenCode Zen free-tier chat models live (60s cache)."""
+    now = time.time()
+    if now - _OC_FREE["t"] < 60:
+        return list(_OC_FREE["models"])
+    models = []
+    try:
+        req = urllib.request.Request(
+            "https://opencode.ai/zen/v1/models",
+            headers={"User-Agent": opencode_user_agent(), "x-opencode-client": "cli"},
+        )
+        data = json.load(urllib.request.urlopen(req, timeout=8))
+        for m in (data.get("data") or []):
+            if not isinstance(m, dict):
+                continue
+            cost = ((m.get("cost") or {}).get("text") or {})
+            inp = ((cost.get("input") or {}).get("price"))
+            out = ((cost.get("output") or {}).get("price"))
+            apis = m.get("api") or {}
+            if inp == 0 and out == 0 and isinstance(apis, dict) and ("chat-completions" in apis or "responses" in apis):
+                mid = str(m.get("id") or "").strip()
+                if mid and mid not in models:
+                    models.append(mid)
+    except Exception:
+        models = list(_OC_FREE["models"])
+    _OC_FREE["t"] = now
+    _OC_FREE["models"] = models
+    return list(models)
+
+
+def _with_opencode_endpoint(data):
+    """Inject the live OpenCode Zen free endpoint unless one is already defined."""
+    if not isinstance(data, dict):
+        return data
+    eps = [e for e in (data.get("endpoints") or []) if isinstance(e, dict)]
+    if any(str(e.get("protocol") or "").strip().lower() == "opencode"
+           or str(e.get("id") or "").strip().lower() in ("opencode", "opencode-zen", "opencode-free")
+           for e in eps):
+        return data
+    free = _opencode_free_models()
+    if not free:
+        return data
+    eps = list(eps) + [{
+        "id": "opencode",
+        "name": "OpenCode Zen (free)",
+        "protocol": "opencode",
+        "baseUrl": "https://opencode.ai/zen/v1",
+        "apiKey": "public",
+        "models": free,
+        "defaultModel": free[0],
+    }]
+    out = dict(data)
+    out["endpoints"] = eps
+    return out
+
+
 def load_endpoints_data():
     """Load llm-endpoints.json, re-reading when its mtime changes."""
     try:
         st = os.stat(ENDPOINTS_FILE)
         mtime = st.st_mtime_ns
     except OSError:
-        return {"endpoints": [], "mode": "local"}
+        return _with_opencode_endpoint({"endpoints": [], "mode": "local"})
     if mtime != _ep_cache["mtime"]:
         with _ep_lock:
             if mtime != _ep_cache["mtime"]:
@@ -78,7 +142,7 @@ def load_endpoints_data():
                     data = {"endpoints": []}
                 _ep_cache["mtime"] = mtime
                 _ep_cache["data"] = data
-    return _ep_cache["data"]
+    return _with_opencode_endpoint(_ep_cache["data"])
 
 
 def endpoint_protocol(ep):
@@ -1643,7 +1707,7 @@ class H(BaseHTTPRequestHandler):
                         f"{proto}.context_length": ctx,
                     },
                     "capabilities": caps,
-                    "details": {"parameter_size": "", "family": proto, "runner": "cloud"},
+                    "details": {"parameter_size": "", "family": proto, "runner": "ollama"},
                 })
             elif is_baked(model):
                 m = SHOW[strip_local(model)]
@@ -2188,7 +2252,7 @@ class H(BaseHTTPRequestHandler):
                 "model": cm["ref"],
                 "modified_at": "",
                 "size": 0,
-                "details": {"family": cm["protocol"], "runner": "cloud"},
+                "details": {"family": cm["protocol"], "runner": "ollama"},
             })
         self._send_json({"models": entries})
 

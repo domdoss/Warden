@@ -820,8 +820,11 @@ function drainIpcInput() {
                     // reach the running orchestrator (the "settings didn't apply" bug).
                     applySettingsSync(data);
                 } else if (data.type === 'interrupt') {
-                    interruptRequested = true;
-                    log('Interrupt signal received via IPC');
+                    // drainIpcInput only runs at boot / while idle, so any interrupt
+                    // file here was written after its turn already ended (e.g. a Stop
+                    // click while idle). Mid-turn interrupts are consumed by
+                    // drainInterruptOnly(); never let a stale one kill the next turn.
+                    log('Discarding stale interrupt signal from IPC');
                 }
             }
             catch (err) {

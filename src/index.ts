@@ -265,7 +265,7 @@ async function embedTexts(texts: string[]): Promise<number[][] | null> {
       const res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model: RECALL_EMBED_MODEL, input: texts }),
+        body: JSON.stringify({ model: RECALL_EMBED_MODEL, input: texts, options: { num_ctx: 512 } }),
         signal: ctrl.signal,
       });
       if (!res.ok) return null;
