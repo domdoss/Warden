@@ -50,9 +50,9 @@
 #view-android .pair-card {margin:0 0 18px!important}
 #view-android .view-body-padded {flex:auto;overflow:visible;min-height:auto;grid-template-columns:minmax(240px,1fr) minmax(310px,1.5fr) minmax(260px,1fr)!important}
 #view-android :is(select,input) {min-width:0}
-#view-bugloop .chat-meta-row select,#view-android :is(select,input),#android-chat,#view-android [style*="background:#0d1015"] {background:var(--surface)!important;color:var(--text)!important;border-color:var(--border)!important}
-#view-android [style*="border:1px"],#view-bugloop .chat-meta-row {border-color:var(--border)!important}
-#view-android [style*="color:#"],#view-bugloop .chat-meta-row span[style*="color:"] {color:var(--text-dim)!important}
+#view-android :is(select,input),#android-chat,#view-android [style*="background:#0d1015"] {background:var(--surface)!important;color:var(--text)!important;border-color:var(--border)!important}
+#view-android [style*="border:1px"] {border-color:var(--border)!important}
+#view-android [style*="color:#"] {color:var(--text-dim)!important}
 #mobile-status-pill,#phone-status-pill {color:#fff}
 #view-alphastack>.chat-meta-row {padding-left:var(--padding);padding-right:var(--padding)}
 #processLogsContent {margin:0!important}
