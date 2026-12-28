@@ -114,6 +114,9 @@ if [ -x "$HOME/.local/bin/marm-memory" ]; then
   mkdir -p "$HOME/.local/share/warden"
   write_plist "com.warden.marm-memory" "$HOME/.local/bin/marm-memory" "<string>http</string><string>--profile</string><string>trusted</string>" "$HOME"
   ok "LaunchAgent com.warden.marm-memory"
+  # MARM Console web UI (loopback :8002) — the dashboard MARM tab embeds it.
+  write_plist "com.paramdhaliwal.marm-console" "$HOME/.local/bin/marm-memory" "<string>console</string><string>--no-open</string><string>--foreground</string>" "$HOME"
+  ok "LaunchAgent com.paramdhaliwal.marm-console"
 fi
 
 if [ -f "$REPO/voice/warden_voice.py" ] && [ -x "$REPO/voice/.venv/bin/python" ]; then

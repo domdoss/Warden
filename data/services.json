@@ -1,11 +1,50 @@
 {
-  "groups": [{ "id": "memory", "title": "Memory" }],
-  "services": [{
-    "id": "marm-memory", "name": "MARM Memory", "group": "memory",
-    "kind": "systemd",
-    "description": "MARM persistent memory MCP server (loopback :8001)",
-    "unit": "com.paramdhaliwal.marm-memory.service",
-    "ports": [8001], "healthPort": 8001, "healthPath": "/mcp",
-    "actions": ["start", "stop", "restart", "enable", "disable"]
-  }]
+  "groups": [
+    {
+      "id": "memory",
+      "title": "Memory"
+    }
+  ],
+  "services": [
+    {
+      "id": "marm-memory",
+      "name": "MARM Memory",
+      "group": "memory",
+      "kind": "systemd",
+      "description": "MARM persistent memory MCP server (loopback :8001)",
+      "unit": "com.paramdhaliwal.marm-memory.service",
+      "ports": [
+        8001
+      ],
+      "healthPort": 8001,
+      "healthPath": "/mcp",
+      "actions": [
+        "start",
+        "stop",
+        "restart",
+        "enable",
+        "disable"
+      ]
+    },
+    {
+      "id": "marm-console",
+      "name": "MARM Console",
+      "group": "memory",
+      "kind": "systemd",
+      "description": "MARM Console web UI (loopback :8002), embedded in the dashboard MARM tab",
+      "unit": "com.paramdhaliwal.marm-console.service",
+      "ports": [
+        8002
+      ],
+      "healthPort": 8002,
+      "healthPath": "/health",
+      "actions": [
+        "start",
+        "stop",
+        "restart",
+        "enable",
+        "disable"
+      ]
+    }
+  ]
 }
