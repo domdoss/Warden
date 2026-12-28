@@ -274,6 +274,16 @@
     qsa('.view').forEach(v => v.classList.remove('active'));
     const v = $('view-' + name);
     if (v) v.classList.add('active');
+    const workFrame = $('workFrame');
+    if (workFrame) {
+      const onWork = name === 'work';
+      workFrame.style.display = onWork ? '' : 'none';
+      workFrame.style.visibility = onWork ? '' : 'hidden';
+      if (!onWork) {
+        try { workFrame.blur(); } catch {}
+        try { if (document.activeElement === workFrame) document.activeElement.blur(); } catch {}
+      }
+    }
     qsa('.rail-btn[data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === name));
     closeDrawer();
     document.dispatchEvent(new CustomEvent('warden:view',{detail:name}));
@@ -2079,17 +2089,83 @@
   // per-chat model dropdown removed; model is only configured in Settings
 
   // ============================================================= Tasks
+  function taskClockLabel(hour, minute) {
+    const h = parseInt(hour, 10), m = parseInt(minute, 10);
+    if (isNaN(h) || isNaN(m)) return '';
+    const ampm = h >= 12 ? 'PM' : 'AM';
+    const h12 = h === 0 ? 12 : h > 12 ? h - 12 : h;
+    return h12 + ':' + (m < 10 ? '0' : '') + m + ' ' + ampm;
+  }
+  function taskOrdinal(n) {
+    if (n >= 11 && n <= 13) return 'th';
+    switch (n % 10) { case 1: return 'st'; case 2: return 'nd'; case 3: return 'rd'; default: return 'th'; }
+  }
+  function taskScheduleInfo(t) {
+    const type = t && t.schedule_type;
+    const raw = t && t.schedule_value != null ? String(t.schedule_value).trim() : '';
+    if (type === 'interval') {
+      const ms = parseInt(raw, 10) || 0;
+      if (ms >= 3600000) {
+        const h = ms / 3600000;
+        const hs = Number.isInteger(h) ? String(h) : h.toFixed(1);
+        return { text: 'Every ' + hs + (h === 1 ? ' hour' : ' hours'), badge: 'Repeats' };
+      }
+      if (ms >= 60000) {
+        const m = Math.round(ms / 60000);
+        return { text: 'Every ' + m + (m === 1 ? ' minute' : ' minutes'), badge: 'Repeats' };
+      }
+      if (ms > 0) {
+        const sec = Math.round(ms / 1000);
+        return { text: 'Every ' + sec + (sec === 1 ? ' second' : ' seconds'), badge: 'Repeats' };
+      }
+      return { text: 'Repeats', badge: 'Repeats' };
+    }
+    if (type === 'once') {
+      const d = new Date(raw);
+      if (raw && !isNaN(d.getTime())) {
+        const when = d.toLocaleString([], { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+        return { text: 'Once on ' + when, badge: 'Once' };
+      }
+      return { text: 'Once', badge: 'Once' };
+    }
+    const parts = raw.split(/\s+/);
+    if (parts.length !== 5) return { text: 'Recurring', badge: 'Scheduled' };
+    const min = parts[0], hour = parts[1], dom = parts[2], mon = parts[3], dow = parts[4];
+    const clock = taskClockLabel(hour, min);
+    if (/^\*\/\d+$/.test(min)) {
+      const n = parseInt(min.slice(2), 10);
+      return { text: 'Every ' + n + (n === 1 ? ' minute' : ' minutes'), badge: 'Repeats' };
+    }
+    if (/^\*\/\d+$/.test(hour)) {
+      const n = parseInt(hour.slice(2), 10);
+      return { text: 'Every ' + n + (n === 1 ? ' hour' : ' hours'), badge: 'Repeats' };
+    }
+    if (dom === '*' && mon === '*') {
+      if (dow === '*') return { text: clock ? 'Every day at ' + clock : 'Every day', badge: 'Daily' };
+      if (dow === '1-5') return { text: clock ? 'Weekdays at ' + clock : 'Weekdays', badge: 'Weekdays' };
+      if (dow === '0,6' || dow === '6,0') return { text: clock ? 'Weekends at ' + clock : 'Weekends', badge: 'Weekly' };
+      if (dow !== '*') {
+        const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+        const days = dow.split(',').map(d => dayNames[parseInt(d, 10) % 7]).filter(Boolean);
+        if (days.length === 1) return { text: 'Every ' + days[0] + (clock ? ' at ' + clock : ''), badge: 'Weekly' };
+        if (days.length > 1) return { text: 'Every ' + days.join(', ') + (clock ? ' at ' + clock : ''), badge: 'Weekly' };
+      }
+    }
+    if (dom !== '*' && mon === '*') {
+      const n = parseInt(dom, 10);
+      if (!isNaN(n)) return { text: 'Once a month on the ' + n + taskOrdinal(n) + (clock ? ' at ' + clock : ''), badge: 'Monthly' };
+    }
+    return { text: clock ? 'Recurring at ' + clock : 'Recurring', badge: 'Scheduled' };
+  }
+  function taskScheduleToText(t) { return taskScheduleInfo(t).text; }
+  function taskScheduleBadge(t) { return taskScheduleInfo(t).badge; }
+
   async function refreshTasks() {
     const list = $('taskList');
     list.innerHTML = '<div class="task-empty">Loading…</div>';
     try {
       const d = await api('/api/tasks');
       const tasks = d.tasks || [];
-      // populate group dropdown from /api/groups (owner stub) + web:dashboard
-      const grp = $('taskGroup');
-      if (grp) {
-        grp.innerHTML = '<option value="owner">owner</option><option value="web:dashboard">web:dashboard</option>';
-      }
       if (!tasks.length) { list.innerHTML = '<div class="task-empty">No scheduled tasks. Click "+ New Task" above.</div>'; return; }
       list.innerHTML = tasks.map(t => {
         const tid = t.id || '';
@@ -2099,13 +2175,15 @@
         const label = isDigest ? ('Iris ' + tid.replace('iris-digest-', '') + ' digest')
                     : isHeartbeat ? 'Heartbeat'
                     : (t.prompt || '');
-        const badge = t.schedule_type ? '<span class="badge ' + esc(t.schedule_type) + '">' + esc(t.schedule_type) + '</span>' : '';
+        const badgeLabel = taskScheduleBadge(t);
+        const badge = badgeLabel ? '<span class="badge scheduled">' + esc(badgeLabel) + '</span>' : '';
         const status = t.status === 'paused' ? '<span class="badge paused">paused</span>' : '<span class="badge active">active</span>';
+        const schedule = taskScheduleToText(t);
         const next = t.next_run ? fmtTime(t.next_run) : '—';
         const last = t.last_run ? fmtTime(t.last_run) : '—';
         return '<div class="task-item ' + (t.status === 'paused' ? 'paused' : '') + '">' +
           '<div class="head"><span class="prompt" title="' + escAttr(t.prompt || '') + '">' + esc(label) + '</span>' + badge + status + '</div>' +
-          '<div class="meta"><span>id: ' + esc(t.id) + '</span><span>group: ' + esc(t.group_folder || '') + '</span><span>value: ' + esc(t.schedule_value || '') + '</span><span>next: ' + next + '</span><span>last: ' + last + '</span></div>' +
+          '<div class="meta"><span>' + esc(schedule) + '</span><span>Next: ' + next + '</span><span>Last: ' + last + '</span></div>' +
           '<div class="actions">' +
             (t.status === 'paused'
               ? '<button class="btn btn-ghost btn-sm" data-task-resume="' + escAttr(t.id) + '">Resume</button>'
@@ -2122,26 +2200,65 @@
     }
   }
 
+  function nextHourLocalValue() {
+    const d = new Date();
+    d.setMinutes(0, 0, 0);
+    d.setHours(d.getHours() + 1);
+    const pad = n => String(n).padStart(2, '0');
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+  function syncTaskScheduleFields() {
+    const repeat = $('taskRepeat').value;
+    $('taskTimeRow').classList.toggle('hidden', !(repeat === 'daily' || repeat === 'weekdays' || repeat === 'weekly'));
+    $('taskWeekdayRow').classList.toggle('hidden', repeat !== 'weekly');
+    $('taskEveryRow').classList.toggle('hidden', repeat !== 'interval');
+    $('taskOnceRow').classList.toggle('hidden', repeat !== 'once');
+  }
   function showTaskForm() {
     $('taskForm').classList.remove('hidden');
+    const when = $('taskWhen');
+    if (when && !when.value) when.value = nextHourLocalValue();
+    syncTaskScheduleFields();
     $('taskPrompt').focus();
   }
   function hideTaskForm() {
     $('taskForm').classList.add('hidden');
     $('taskPrompt').value = '';
-    $('taskValue').value = '';
   }
 
   async function saveTask() {
     const prompt = $('taskPrompt').value.trim();
-    const type = $('taskType').value;
-    const value = $('taskValue').value.trim();
-    const group = $('taskGroup').value;
+    const repeat = $('taskRepeat').value;
     const ctx = $('taskCtx').value;
-    if (!prompt || !value) { toast('Prompt and schedule value required', 'warn'); return; }
+    if (!prompt) { toast('Tell Warden what to do', 'warn'); return; }
+    let type, value;
+    if (repeat === 'interval') {
+      const n = parseInt($('taskEveryN').value, 10);
+      const unit = $('taskEveryUnit').value;
+      if (!n || n < 1) { toast('Enter how often', 'warn'); return; }
+      type = 'interval';
+      value = String(n * (unit === 'hours' ? 3600000 : 60000));
+    } else if (repeat === 'once') {
+      const raw = $('taskWhen').value;
+      const whenDate = raw ? new Date(raw) : null;
+      if (!whenDate || isNaN(whenDate.getTime())) { toast('Pick a date and time', 'warn'); return; }
+      if (whenDate.getTime() <= Date.now()) { toast('Pick a time in the future', 'warn'); return; }
+      type = 'once';
+      value = whenDate.toISOString();
+    } else {
+      const timeVal = $('taskTime').value || '09:00';
+      const tp = timeVal.split(':');
+      const h = parseInt(tp[0], 10), m = parseInt(tp[1], 10);
+      if (isNaN(h) || isNaN(m)) { toast('Pick a time', 'warn'); return; }
+      type = 'cron';
+      if (repeat === 'daily') value = m + ' ' + h + ' * * *';
+      else if (repeat === 'weekdays') value = m + ' ' + h + ' * * 1-5';
+      else if (repeat === 'weekly') value = m + ' ' + h + ' * * ' + ($('taskWeekday').value || '1');
+      else { toast('Choose how often to repeat', 'warn'); return; }
+    }
     try {
       await postJson('/api/tasks', {
-        group_folder: group || 'owner',
+        group_folder: 'owner',
         prompt, schedule_type: type, schedule_value: value,
         context_mode: ctx, chat_jid: STATE.currentJid,
       });
@@ -5537,12 +5654,42 @@
         <p>The <strong>Oversight panel</strong> above the composer shows what is running now; the Agents/Work panels show background jobs and task-loop steps. Switch chats in the sidebar when you change topic — each chat keeps separate history/context.</p>`,
     },
     {
+      id: 'setup',
+      title: 'Models & first-run setup',
+      body: `
+        <h2>Small local models + cloud helper.</h2>
+        <p>This pack ships Warden + Ollama, not the multi-GB model weights. Ollama can download the three small models Warden needs locally:</p>
+        <ul>
+          <li><code>qwen3.5:0.8b</code> — fast small local model</li>
+          <li><code>qwen3-embedding:0.6b</code> — embeddings (semantic recall + tool selection)</li>
+          <li><code>granite4.2:3b</code> — Mercury (rolling conversation memory / compaction)</li>
+          <li><code>Xenova/jina-embeddings-v2-small-en</code> — MARM memory embeddings (fastembed, ~130 MB)</li>
+        </ul>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0">
+          <button type="button" class="btn btn-primary btn-sm" onclick="runWizardOllamaPull()">Download models (Ollama + MARM)</button>
+          <button type="button" class="btn btn-sm" onclick="runWizardCloudHelper()">Wire cloud helper (OpenCode free)</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="refreshWizardSetup()">Refresh status</button>
+        </div>
+        <div id="wizardSetupStatus" class="dim mono" style="font-size:12px;white-space:pre-wrap;margin-bottom:6px">Checking…</div>
+        <div id="wizardSetupModels" style="font-size:12.5px;margin-bottom:8px"></div>
+        <details style="margin-top:10px">
+          <summary><strong>Optional: big local models, image/video, voice — install &amp; where to get them</strong></summary>
+          <ul style="font-size:12.5px">
+            <li><strong>Strata large text models</strong> (Qwen4 35B / NemoChonk / Muse Glimmer): install the <code>strata</code> CLI + engine and download weights into <code>~/.local/share/strata/</code> — Qwen4 UD-Q4_K_XL from <code>huggingface.co/unsloth/Qwen4-35B-A3B-GGUF</code>, Muse Glimmer from <code>huggingface.co/meta-models/Muse-Glimmer-1.5-30B-GGUF</code>. Without Strata installed the shim routes Strata model names to the cloud helper automatically.</li>
+            <li><strong>Image Gen</strong> (Qwen-Image 2.1 Turbo, <code>sd-cli</code>): put <code>Qwen-Image-2.1-Turbo-Q8_0.gguf</code>, <code>Qwen3VL-8B-Instruct-Q8_0.gguf</code> and <code>vae/qwen_image_2.1_vae_bf16.safetensors</code> in <code>imagegen/models/</code>; build <code>stable-diffusion.cpp</code> (<code>sd-cli</code>) and set <code>SD_CLI_BIN</code>.</li>
+            <li><strong>Video</strong> (Wan 2.2): <code>huggingface.co/QuantStack/Wan2.2-T2V-A14B-GGUF</code> and <code>QuantStack/Wan2.2-I2V-A14B-GGUF</code> — HighNoise/LowNoise <code>Q8_0.gguf</code> + <code>umt5-xxl-encoder-Q8_0.gguf</code> into <code>models/wan2.2/</code> and <code>models/wan2.2-i2v/</code>; VAE <code>wan_2.1_vae.safetensors</code> into <code>models/wan2.2/</code>.</li>
+            <li><strong>Voice</strong> (wake word + Whisper + Kokoro): create <code>voice/.venv</code> (uv/pip in <code>voice/</code>), download <code>small.en.pt</code> (openai-whisper), <code>hexgrad/Kokoro-82M</code> (HuggingFace), and the <code>sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01</code> wake-word model into <code>voice/models/</code>.</li>
+            <li><strong>Cloud API keys</strong>: add any provider (OpenAI / Anthropic / Google / OpenRouter) in Settings → Cloud endpoints.</li>
+          </ul>
+        </details>`,
+    },
+    {
       title: 'Models & capabilities',
       body: `
         <h2>Local models, tools, memory.</h2>
         <ul>
           <li><strong>Models:</strong> large models can run on <strong>Strata</strong> (Metal/CUDA engine) while small models (embeddings/toolcall) stay on <strong>Ollama</strong> — Warden routes both through its shim. Set per-agent models and context in Settings/Agents.</li>
-          <li><strong>Visuals:</strong> local Image Gen (Qwen-Image via sd-cli) and video (Wan/ComfyUI) pipelines; they share the GPU with text and unload/reload as needed.</li>
+          <li><strong>Visuals:</strong> local Image Gen (Qwen-Image via sd-cli) and video (Wan 2.2 via sd-cli) pipelines; they share the GPU with text and unload/reload as needed.</li>
           <li><strong>Voice:</strong> local Whisper transcription + Kokoro TTS (Talk tab / phone line via Twilio).</li>
           <li><strong>Memory:</strong> MARM long-term memory + skills (orders of operation) that Warden can load and author.</li>
           <li><strong>Cloud bots & integrations:</strong> BC-AI / CommunityTokens (ct-agent) sharing, cloud-bot gateways, email/calendar OAuth, browser, MCP servers, messaging channels.</li>
@@ -5581,7 +5728,69 @@
     // Step 0 is the risk acknowledgment — Next stays disabled until the
     // user checks the confirmation box in the step body.
     $('btnWizardNext').disabled = i === 0;
+    if (step.id === 'setup') setTimeout(() => refreshWizardSetup(), 0);
   }
+  function wizardSetupLog(msg) {
+    const el = $('wizardSetupStatus');
+    if (el) el.textContent = msg;
+  }
+  async function refreshWizardSetup() {
+    const modelsEl = $('wizardSetupModels');
+    try {
+      const d = await api('/api/setup/models');
+      const lines = (d.models || []).map(m =>
+        (m.installed ? '✓ ' : '· ') + m.model + ' — ' + m.label).join('\n');
+      if (modelsEl) modelsEl.innerHTML = (d.models || []).map(m =>
+        '<div>' + (m.installed ? '✓' : '○') + ' <code>' + esc(m.model) + '</code> ' + esc(m.label) + '</div>'
+      ).join('') + (d.marmEmbeddings ? ('<div>' + (d.marmEmbeddings.installed ? '✓' : '○') + ' <code>' + esc(d.marmEmbeddings.model) + '</code> MARM memory embeddings (' + esc(d.marmEmbeddings.cacheDir) + ')</div>') : '');
+      wizardSetupLog(
+        'Ollama: ' + (d.ollamaUp ? 'running' : 'not running') + ' (' + d.ollamaUrl + ')\n' +
+        'Strata engine: ' + (d.strataInstalled ? 'installed' : 'not installed (Strata names → cloud helper)') + '\n' +
+        'Cloud helper models: ' + ((d.cloudModels && d.cloudModels.length) ? d.cloudModels.slice(0, 4).join(', ') + (d.cloudModels.length > 4 ? ' …' : '') : 'none yet')
+      );
+      return d;
+    } catch (e) {
+      wizardSetupLog('Setup status failed: ' + (e && e.message ? e.message : e));
+      return null;
+    }
+  }
+  async function runWizardOllamaPull() {
+    wizardSetupLog('Checking models…');
+    const d = await refreshWizardSetup();
+    if (!d) return;
+    const missing = (d.models || []).filter(m => !m.installed).map(m => m.model);
+    for (const model of missing) {
+      wizardSetupLog('Pulling ' + model + ' via Ollama… (this can take a few minutes)');
+      try {
+        const r = await fetch('/api/setup/pull', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model }) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok || !j.ok) { wizardSetupLog('Failed pulling ' + model + ': ' + (j.error || r.status)); return; }
+      } catch (e) { wizardSetupLog('Failed pulling ' + model + ': ' + (e && e.message ? e.message : e)); return; }
+    }
+    if (d.marmEmbeddings && !d.marmEmbeddings.installed) {
+      wizardSetupLog('Installing MARM embeddings (' + d.marmEmbeddings.model + ')…');
+      try {
+        const r = await fetch('/api/setup/marm-embeddings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok || !j.ok) { wizardSetupLog('MARM embeddings failed: ' + (j.error || r.status)); return; }
+      } catch (e) { wizardSetupLog('MARM embeddings failed: ' + (e && e.message ? e.message : e)); return; }
+    }
+    await refreshWizardSetup();
+    wizardSetupLog(missing.length ? ('Installed: ' + missing.join(', ') + ' + MARM embeddings') : 'Ollama models + MARM embeddings are already installed.');
+  }
+  async function runWizardCloudHelper() {
+    wizardSetupLog('Wiring OpenCode free cloud helper…');
+    try {
+      const r = await fetch('/api/setup/cloud', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.ok) { wizardSetupLog('Cloud helper failed: ' + (j.error || r.status)); return; }
+      await refreshWizardSetup();
+      wizardSetupLog('Cloud helper wired: ' + j.model + '\n' + (j.strataInstalled ? 'Strata installed — local models unchanged.' : 'No Strata models found — seats set to the cloud helper.'));
+    } catch (e) { wizardSetupLog('Cloud helper failed: ' + (e && e.message ? e.message : e)); }
+  }
+  window.refreshWizardSetup = refreshWizardSetup;
+  window.runWizardOllamaPull = runWizardOllamaPull;
+  window.runWizardCloudHelper = runWizardCloudHelper;
   function wizardNext() {
     if (wizardStep < WIZARD_STEPS.length - 1) { showWizardStep(wizardStep + 1); return; }
     // Done
@@ -5918,6 +6127,7 @@
 
     // Tasks
     $('btnNewTask').addEventListener('click', showTaskForm);
+    $('taskRepeat').addEventListener('change', syncTaskScheduleFields);
     $('btnCancelTask').addEventListener('click', hideTaskForm);
     $('btnSaveTask').addEventListener('click', saveTask);
     $('btnRefreshTasks').addEventListener('click', refreshTasks);

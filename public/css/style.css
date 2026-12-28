@@ -593,13 +593,22 @@ textarea { resize: vertical; min-height: 34px; line-height: 1.5; }
   position: fixed;
   inset: 0;
   background: var(--backdrop);
-  backdrop-filter: blur(3px);
   opacity: 0;
+  visibility: hidden;
   pointer-events: none;
-  transition: opacity 0.2s ease;
+  transition: opacity 0.2s ease, visibility 0s linear 0.2s;
   z-index: 60;
 }
-.drawer-backdrop.show { opacity: 1; pointer-events: auto; }
+/* Only create the full-screen backdrop-filter layer while the drawer is open:
+   a permanently composited blur layer over the viewport causes Chrome to leave
+   stale tiles from previous views bleeding into the active view. */
+.drawer-backdrop.show {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  backdrop-filter: blur(3px);
+  transition: opacity 0.2s ease;
+}
 
 .drawer {
   position: fixed;
@@ -612,10 +621,11 @@ textarea { resize: vertical; min-height: 34px; line-height: 1.5; }
   display: flex;
   flex-direction: column;
   transform: translateX(100%);
-  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  visibility: hidden;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), visibility 0s linear 0.22s;
   z-index: 70;
 }
-.drawer.open { transform: translateX(0); }
+.drawer.open { transform: translateX(0); visibility: visible; transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1); }
 .drawer-header {
   display: flex;
   align-items: center;

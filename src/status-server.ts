@@ -324,7 +324,6 @@ function ensureOpencodePty(): PtySession {
 import { handleMobileRequest, initMobile } from './mobile.js';
 import { handleSysRequest } from './sysview.js';
 import { handleServicesRequest } from './services.js';
-import { handleVideoRequest } from './video.js';
 import { handleVideogenRequest } from './videogen.js';
 import {
   CT_BLOCKED_ERROR,
@@ -2728,7 +2727,7 @@ async function handleExternalApi(
       return error(res, 'prompt, schedule_type and schedule_value required');
     }
     const VALID = ['cron', 'interval', 'once'];
-    if (!VALID.includes(body.schedule_type)) return error(res, 'schedule_type must be cron, interval, or once');
+    if (!VALID.includes(body.schedule_type)) return error(res, 'Invalid schedule type');
     let nextRun: string | null = null;
     try {
       if (body.schedule_type === 'cron') {
@@ -2916,7 +2915,7 @@ async function handleTasksCrud(
     }
     const VALID_SCHEDULE_TYPES = ['cron', 'interval', 'once'] as const;
     if (!VALID_SCHEDULE_TYPES.includes(body.schedule_type)) {
-      return error(res, `Invalid schedule_type: must be cron, interval, or once`);
+      return error(res, 'Invalid schedule type');
     }
     const scheduleType = body.schedule_type as 'cron' | 'interval' | 'once';
     let nextRun: string | null = null;
@@ -2928,7 +2927,7 @@ async function handleTasksCrud(
           .next()
           .toISOString();
       } catch {
-        return error(res, 'Invalid cron expression');
+        return error(res, 'Invalid schedule');
       }
     } else if (scheduleType === 'interval') {
       const ms = parseInt(body.schedule_value, 10);
@@ -2980,7 +2979,7 @@ async function handleTasksCrud(
         updates.schedule_value = sv;
         updates.next_run = CronExpressionParser.parse(sv, { tz: TIMEZONE }).next().toISOString();
       } catch {
-        return error(res, 'Invalid cron expression', 400);
+        return error(res, 'Invalid schedule', 400);
       }
     }
     if (Object.keys(updates).length > 0) updateTask(patchMatch[1], updates);
@@ -4234,8 +4233,6 @@ export function startStatusServer(d: StatusDeps): void {
         return await handleServicesRequest(req, res, pathname, (r) => parseBody(r));
       if (pathname.startsWith('/api/videogen'))
         return await handleVideogenRequest(req, res, pathname, (r) => parseBody(r));
-      if (pathname.startsWith('/api/video'))
-        return await handleVideoRequest(req, res, pathname, (r) => parseBody(r));
       if (pathname.startsWith('/api/gpt/'))
         return await handleGptBridgeRequest(req, res, pathname);
       if (pathname.startsWith('/api/cloudbot'))

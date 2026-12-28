@@ -1996,69 +1996,107 @@ window.UserDash = (() => {
       const userR = await fetch('/api/automations');
       const userData = await userR.json();
       const userTasks = (userData.tasks || []).map(t => ({ ...t, _source: 'user' }));
-      const cronTasks = (userData.scheduledTasks || []).map(t => ({
+      const scheduleTasks = (userData.scheduledTasks || []).map(t => ({
         id: t.id,
         action: t.prompt,
         time: t.schedule_value,
         enabled: t.status === 'active',
         last_run: t.last_run,
-        _source: 'cron',
+        _source: 'scheduled',
         _scheduleType: t.schedule_type,
         _group: t.group_folder,
         _nextRun: t.next_run,
       }));
-      renderAutomations(userTasks, cronTasks);
+      renderAutomations(userTasks, scheduleTasks);
     } catch (e) {
       console.error('loadAutomations error:', e);
       document.getElementById('autoList').innerHTML = '<div class="empty-state"><p class="empty-title">Unable to load automations</p></div>';
     }
   }
 
-  function cronToHuman(cron) {
-    if (!cron || typeof cron !== 'string') return cron || '--';
-    var parts = cron.trim().split(/\s+/);
-    if (parts.length < 5) return cron;
+  function scheduleClockLabel(hour, minute) {
+    var h = parseInt(hour, 10), m = parseInt(minute, 10);
+    if (isNaN(h) || isNaN(m)) return '';
+    var ampm = h >= 12 ? 'PM' : 'AM';
+    var h12 = h === 0 ? 12 : h > 12 ? h - 12 : h;
+    return h12 + ':' + (m < 10 ? '0' : '') + m + ' ' + ampm;
+  }
+
+  function scheduleLikeText(value) {
+    if (!value || typeof value !== 'string') return 'Recurring';
+    var raw = value.trim();
+    if (/^\d{1,2}:\d{2}$/.test(raw)) {
+      var tparts = raw.split(':');
+      return scheduleClockLabel(tparts[0], tparts[1]) || 'Recurring';
+    }
+    var parts = raw.split(/\s+/);
+    if (parts.length !== 5) return 'Recurring';
     var min = parts[0], hour = parts[1], dom = parts[2], mon = parts[3], dow = parts[4];
-    var dayNames = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
-    var monthNames = ['','Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    var time = (hour !== '*' && min !== '*' && !/^\*\//.test(hour) && !/^\*\//.test(min))
+      ? scheduleClockLabel(hour, min)
+      : '';
+    var dayNames = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
 
-    // Format time
-    var time = '';
-    if (hour !== '*' && min !== '*') {
-      var h = parseInt(hour), m = parseInt(min);
-      var ampm = h >= 12 ? 'PM' : 'AM';
-      var h12 = h === 0 ? 12 : h > 12 ? h - 12 : h;
-      time = h12 + ':' + (m < 10 ? '0' : '') + m + ' ' + ampm;
-    } else if (hour !== '*') {
-      var h = parseInt(hour);
-      var ampm = h >= 12 ? 'PM' : 'AM';
-      var h12 = h === 0 ? 12 : h > 12 ? h - 12 : h;
-      time = h12 + ':00 ' + ampm;
+    if (/^\*\/\d+$/.test(min)) {
+      var mn = parseInt(min.slice(2), 10);
+      return 'Every ' + mn + (mn === 1 ? ' minute' : ' minutes');
+    }
+    if (/^\*\/\d+$/.test(hour)) {
+      var hn = parseInt(hour.slice(2), 10);
+      return 'Every ' + hn + (hn === 1 ? ' hour' : ' hours');
     }
 
-    // Every N minutes
-    if (min.startsWith('*/')) return 'Every ' + min.slice(2) + ' min';
-    if (hour.startsWith('*/')) return 'Every ' + hour.slice(2) + ' hours';
-
-    // Specific days of week
-    if (dom === '*' && mon === '*' && dow !== '*') {
-      var days = dow.split(',').map(function(d) { return dayNames[parseInt(d)] || d; }).join(', ');
-      if (dow === '1-5') days = 'Weekdays';
-      if (dow === '0,6') days = 'Weekends';
-      return time ? days + ' at ' + time : days;
-    }
-
-    // Daily
     if (dom === '*' && mon === '*' && dow === '*') {
-      return time ? 'Daily at ' + time : 'Daily';
+      return time ? 'Every day at ' + time : 'Every day';
     }
-
-    // Specific day of month
+    if (dom === '*' && mon === '*' && dow !== '*') {
+      if (dow === '1-5') return time ? 'Weekdays at ' + time : 'Weekdays';
+      if (dow === '0,6' || dow === '6,0') return time ? 'Weekends at ' + time : 'Weekends';
+      var days = dow.split(',').map(function(d) {
+        var n = parseInt(d, 10);
+        return isNaN(n) ? '' : dayNames[n % 7];
+      }).filter(Boolean);
+      if (days.length === 1) return 'Every ' + days[0] + (time ? ' at ' + time : '');
+      if (days.length > 1) return 'Every ' + days.join(', ') + (time ? ' at ' + time : '');
+    }
     if (dom !== '*' && mon === '*') {
-      return time ? 'Monthly on the ' + dom + ordSuffix(parseInt(dom)) + ' at ' + time : 'Monthly on the ' + dom + ordSuffix(parseInt(dom));
+      var dn = parseInt(dom, 10);
+      if (!isNaN(dn)) {
+        return 'Once a month on the ' + dn + ordSuffix(dn) + (time ? ' at ' + time : '');
+      }
     }
+    return time ? 'Recurring at ' + time : 'Recurring';
+  }
 
-    return time || cron;
+  function scheduleText(type, value) {
+    if (type === 'interval') {
+      var ms = parseInt(value, 10) || 0;
+      if (ms >= 3600000) {
+        var hrs = ms / 3600000;
+        var hlabel = Number.isInteger(hrs) ? String(hrs) : hrs.toFixed(1);
+        return 'Every ' + hlabel + (hrs === 1 ? ' hour' : ' hours');
+      }
+      if (ms >= 60000) {
+        var mins = Math.round(ms / 60000);
+        return 'Every ' + mins + (mins === 1 ? ' minute' : ' minutes');
+      }
+      if (ms > 0) {
+        var secs = Math.round(ms / 1000);
+        return 'Every ' + secs + (secs === 1 ? ' second' : ' seconds');
+      }
+      return 'Repeats';
+    }
+    if (type === 'once') {
+      if (!value) return 'Once';
+      var d = new Date(value);
+      if (isNaN(d.getTime())) return 'Once';
+      return 'Once on ' + d.toLocaleString([], { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+    }
+    return scheduleLikeText(value);
+  }
+
+  function scheduleToText(value) {
+    return scheduleText('scheduled', value);
   }
 
   function ordSuffix(n) {
@@ -2066,32 +2104,32 @@ window.UserDash = (() => {
     switch (n % 10) { case 1: return 'st'; case 2: return 'nd'; case 3: return 'rd'; default: return 'th'; }
   }
 
-  function renderAutomations(userTasks, cronTasks) {
+  function renderAutomations(userTasks, scheduleTasks) {
     const el = document.getElementById('autoList');
-    cronTasks = cronTasks || [];
+    scheduleTasks = scheduleTasks || [];
     userTasks = userTasks || [];
-    if (userTasks.length === 0 && cronTasks.length === 0) {
+    if (userTasks.length === 0 && scheduleTasks.length === 0) {
       el.innerHTML = '<div class="empty-state"><p class="empty-title">No scheduled tasks yet</p><p class="empty-desc">Set up a daily task for your assistant to do automatically.</p></div>';
       return;
     }
     let html = '';
 
-    if (cronTasks.length > 0) {
+    if (scheduleTasks.length > 0) {
       html += '<div class="auto-section-label" style="font-size:0.8rem;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;color:var(--text-tertiary);margin-bottom:8px;">System Schedules</div>';
-      html += cronTasks.map(t => {
+      html += scheduleTasks.map(t => {
         const disabledClass = t.enabled ? '' : ' disabled';
         const lastRun = t.last_run ? 'Last: ' + new Date(t.last_run).toLocaleString() : 'Never run';
         const nextRun = t._nextRun ? 'Next: ' + new Date(t._nextRun).toLocaleString() : '';
-        const typeLabel = t._scheduleType === 'cron' ? cronToHuman(t.time) : t._scheduleType;
+        const typeLabel = scheduleText(t._scheduleType, t.time);
         return `
           <div class="auto-card${disabledClass}" style="border-left:3px solid var(--color-primary)">
-            <div class="auto-time" title="${escAttr(t._scheduleType)}">${esc(typeLabel || '--')}</div>
+            <div class="auto-time">${esc(typeLabel || 'Recurring')}</div>
             <div class="auto-action">
               <span class="auto-action-prefix">${esc(t._group || 'system')}:</span> ${esc(t.action)}
               <div class="auto-last-run">${esc(lastRun)}${nextRun ? ' &middot; ' + esc(nextRun) : ''}</div>
             </div>
             <div class="auto-controls">
-              <span class="badge" style="font-size:0.7rem;padding:2px 6px;background:var(--color-primary);color:#fff;border-radius:4px;">${esc(t._scheduleType)}</span>
+              <span class="badge" style="font-size:0.7rem;padding:2px 6px;background:var(--color-primary);color:#fff;border-radius:4px;">Scheduled</span>
               <label class="toggle">
                 <input type="checkbox" ${t.enabled ? 'checked' : ''} onchange="UserDash.toggleAutomation('${escAttr(t.id)}', this.checked)">
                 <span class="toggle-slider"></span>
@@ -2106,7 +2144,7 @@ window.UserDash = (() => {
     }
 
     if (userTasks.length > 0) {
-      if (cronTasks.length > 0) {
+      if (scheduleTasks.length > 0) {
         html += '<div class="auto-section-label" style="font-size:0.8rem;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;color:var(--text-tertiary);margin:16px 0 8px;">Your Automations</div>';
       }
       html += userTasks.map(t => {
@@ -2115,7 +2153,7 @@ window.UserDash = (() => {
         const lastRun = t.last_run ? 'Last run: ' + new Date(t.last_run).toLocaleString() : 'Never run';
         return `
           <div class="auto-card${disabledClass}">
-            <div class="auto-time">${esc(cronToHuman(t.time) || '--:--')}</div>
+            <div class="auto-time">${esc(scheduleToText(t.time) || '--:--')}</div>
             <div class="auto-action">
               <span class="auto-action-prefix">DO:</span>${esc(t.action)}
               <div class="auto-last-run">${esc(lastRun)}</div>
@@ -3302,7 +3340,7 @@ window.UserDash = (() => {
       }).join('');
     }
 
-    // ── Scheduled reminders (dexter-created tasks: once/cron/interval) ──
+    // ── Scheduled reminders (dexter-created tasks: once/scheduled/interval) ──
     // Shows every reminder the user has chambered, including fired once/timer
     // ones (which persist as 'completed' instead of auto-deleting). System
     // automations (heartbeat-, iris-digest-) are excluded — they're not
@@ -3323,12 +3361,9 @@ window.UserDash = (() => {
     }
 
     function reminderTypeLabel(t) {
-      if (t.schedule_type === 'cron') return 'cron ' + esc(String(t.schedule_value || ''));
-      if (t.schedule_type === 'interval') {
-        const mins = Math.round((parseInt(t.schedule_value, 10) || 0) / 60000);
-        return mins >= 60 ? 'every ' + (mins / 60) + 'h' : 'every ' + mins + 'm';
-      }
-      return 'once';
+      if (t.schedule_type === 'interval') return esc(scheduleText('interval', t.schedule_value));
+      if (t.schedule_type === 'once') return 'Once';
+      return esc(scheduleText(t.schedule_type, t.schedule_value));
     }
 
     function fmtReminderWhen(iso) {
@@ -3364,7 +3399,7 @@ window.UserDash = (() => {
           '<div class="alarm-cal-when">' + esc(when) + '</div>' +
           '<div class="alarm-cal-text">' +
             '<div class="alarm-cal-title-row">' + esc(t.prompt || '(no prompt)') + '</div>' +
-            '<div class="alarm-cal-sub"><span class="badge ' + esc(t.schedule_type) + '">' + reminderTypeLabel(t) + '</span>' +
+            '<div class="alarm-cal-sub"><span class="badge scheduled">' + reminderTypeLabel(t) + '</span>' +
             ' <span style="font-size:11px;font-weight:600;padding:2px 8px;border-radius:12px;background:' + statusColor + '18;color:' + statusColor + '">' + statusText + '</span></div>' +
           '</div>' +
         '</div>';
