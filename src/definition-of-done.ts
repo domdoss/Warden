@@ -47,7 +47,10 @@ function checkProof(proof: string): string | null {
   const p = cleanLine(proof);
   if (!p) return 'missing proof';
   const low = p.toLowerCase();
-  if (/^(?:n\/?a|na|none|not applicable|tbd|todo)\b/.test(low)) {
+  if (/^(?:tbd|todo)\b/.test(low)) {
+    return "proof placeholder 'tbd/todo' is not concrete proof";
+  }
+  if (/^(?:n\/?a|na|none|not applicable)\b/.test(low)) {
     const rest = p.replace(/^(?:n\/?a|na|none|not applicable)\b/i, '').replace(/^[\s:;,.()\-–—]+/, '').trim();
     if (rest.length < 3) {
       return "proof 'n/a' needs a reason, e.g. 'n/a: docs-only change'";
@@ -217,42 +220,40 @@ export function extractDoneEvidence(content: string): CompletionEvidenceItem[] |
   const starts: number[] = [];
   let m: RegExpExecArray | null;
   while ((m = re.exec(text)) !== null) starts.push(m.index + m[0].length);
-  // Prefer the LAST valid DONE_EVIDENCE line (the final message's summary),
-  // but fall back to earlier matches if the last is malformed/placeholder.
-  for (let k = starts.length - 1; k >= 0; k--) {
-    const arr = extractJsonArrayAt(text, starts[k]);
-    if (!arr) continue;
-    const out: CompletionEvidenceItem[] = [];
-    let bad = false;
-    for (const raw of arr) {
-      if (typeof raw === 'string') {
-        const line = cleanLine(raw);
-        const sep = SEPARATORS.find((s) => line.includes(s));
-        if (!sep) { bad = true; break; }
-        const idx = line.indexOf(sep);
-        const c = line.slice(0, idx).trim();
-        const e = line.slice(idx + sep.length).trim();
-        if (!c || !e) { bad = true; break; }
-        out.push({ criterion: c, evidence: e });
-      } else if (raw && typeof raw === 'object') {
-        const o = raw as Record<string, unknown>;
-        const criterion = cleanLine(o.criterion ?? o.item ?? o.check ?? '');
-        const evidence = cleanLine(o.evidence ?? o.proof ?? o.result ?? o.observed ?? o.status ?? '');
-        if (!criterion || !evidence) { bad = true; break; }
-        out.push({ criterion, evidence });
-      } else {
-        bad = true; break;
-      }
+  // Only the final DONE_EVIDENCE record counts. A malformed final claim is
+  // missing evidence — never fall back to an earlier claim from the transcript.
+  if (!starts.length) return null;
+  const arr = extractJsonArrayAt(text, starts[starts.length - 1]);
+  if (!arr) return null;
+  const out: CompletionEvidenceItem[] = [];
+  for (const raw of arr) {
+    if (typeof raw === 'string') {
+      const line = cleanLine(raw);
+      const sep = SEPARATORS.find((s) => line.includes(s));
+      if (!sep) return null;
+      const idx = line.indexOf(sep);
+      const c = line.slice(0, idx).trim();
+      const e = line.slice(idx + sep.length).trim();
+      if (!c || !e) return null;
+      out.push({ criterion: c, evidence: e });
+    } else if (raw && typeof raw === 'object') {
+      const o = raw as Record<string, unknown>;
+      const criterion = cleanLine(o.criterion ?? o.item ?? o.check ?? '');
+      const evidence = cleanLine(o.evidence ?? o.proof ?? o.result ?? o.observed ?? o.status ?? '');
+      if (!criterion || !evidence) return null;
+      out.push({ criterion, evidence });
+    } else {
+      return null;
     }
-    if (!bad && out.length > 0) return out;
   }
-  return null;
+  return out.length > 0 ? out : null;
 }
 
 function evidenceValueError(evidence: string): string | null {
   const e = cleanLine(evidence);
   if (!e) return 'missing evidence';
   const low = e.toLowerCase();
+  if (/^(?:tbd|todo)\b/.test(low)) return "evidence placeholder 'tbd/todo' is not concrete evidence";
   if (/^(?:n\/?a|na|none|not applicable)\b/.test(low)) {
     const rest = e.replace(/^(?:n\/?a|na|none|not applicable)\b/i, '').replace(/^[\s:;,.()\-–—]+/, '').trim();
     if (rest.length < 3) return "evidence 'n/a' needs a reason";
@@ -274,11 +275,21 @@ export function verifyDoneEvidence(
   }
   const norm = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
   const byCriterion = new Map<string, string>();
-  for (const e of evidence) byCriterion.set(norm(e.criterion), e.evidence);
+  for (const e of evidence) {
+    const key = norm(e.criterion);
+    if (!key) continue;
+    const prior = byCriterion.get(key);
+    if (prior !== undefined && prior.trim() !== e.evidence.trim()) {
+      return { ok: false, error: `conflicting duplicate evidence for item "${e.criterion.slice(0, 80)}"` };
+    }
+    byCriterion.set(key, e.evidence);
+  }
   const matched: CompletionEvidenceItem[] = [];
-  for (let i = 0; i < items.length; i++) {
-    const it = items[i];
-    const ev = byCriterion.get(norm(it.criterion)) ?? (evidence[i] ? evidence[i].evidence : '');
+  for (const it of items) {
+    const ev = byCriterion.get(norm(it.criterion));
+    if (ev === undefined) {
+      return { ok: false, error: `missing evidence for item "${it.criterion.slice(0, 80)}" (criterion text must match exactly)` };
+    }
     const err = evidenceValueError(ev);
     if (err) {
       return { ok: false, error: `item "${it.criterion.slice(0, 80)}": ${err}` };

@@ -81,6 +81,20 @@
   const $ = (id) => document.getElementById(id);
   const qs = (sel, root) => (root || document).querySelector(sel);
   const qsa = (sel, root) => Array.from((root || document).querySelectorAll(sel));
+  function setText(el, text) {
+    if (!el) return false;
+    const v = String(text == null ? '' : text);
+    if (el.textContent === v) return false;
+    el.textContent = v;
+    return true;
+  }
+  function setHtml(el, html) {
+    if (!el) return false;
+    if (el._wardenHtml === html) return false;
+    el._wardenHtml = html;
+    el.innerHTML = html;
+    return true;
+  }
 
   function esc(s) {
     return String(s == null ? '' : s)
@@ -346,23 +360,24 @@
       const d = await api('/api/status');
       if (!d || typeof d !== 'object') throw new Error('Warden unavailable');
       STATE.cachedStatus = d;
-      if (d.assistant) { STATE.assistantName = d.assistant; $('assistantName').textContent = d.assistant.toUpperCase(); }
+      if (d.assistant) { STATE.assistantName = d.assistant; setText($('assistantName'), d.assistant.toUpperCase()); }
       if (d.localAssistant) STATE.localAssistantName = d.localAssistant;
       if (d.timezone) STATE.timezone = d.timezone;
 
-      // topbar stats
-      $('statUptime').textContent = fmtUptime(d.uptime);
+      // topbar stats (only mutate when the value actually changed)
+      setText($('statUptime'), fmtUptime(d.uptime));
       if (d.system) {
-        $('statCpu').textContent = d.system.cpuPercent + '%';
-        $('statMem').textContent = d.system.memPercent + '%';
+        setText($('statCpu'), d.system.cpuPercent + '%');
+        setText($('statMem'), d.system.memPercent + '%');
       }
-      $('statTasks').textContent = d.runningJobs != null ? d.runningJobs : '--';
+      setText($('statTasks'), d.runningJobs != null ? d.runningJobs : '--');
 
-      // dot
+      // dot — compare before assigning so the pulse animation doesn't restart
       const dot = $('statusDot');
       const groups = (d.groups || []);
       const active = groups.some(g => g.active && !g.idle);
-      dot.className = 'dot' + (active ? ' busy' : '');
+      const dotClass = 'dot' + (active ? ' busy' : '');
+      if (dot.className !== dotClass) dot.className = dotClass;
 
       // Chat lock — heavy job (Stonks) holding chat turns.
       updateChatLockBanner(d.chatLocked);
@@ -381,22 +396,24 @@
       renderStreamingReply();
 
       // stop button enable/disable
-      $('btnStop').disabled = !active;
+      const stopBtn = $('btnStop');
+      if (stopBtn && stopBtn.disabled === active) stopBtn.disabled = !active;
     } catch (e) {
-      $('statusDot').className = 'dot dead';
-      if (STATE.currentView === 'activity') $('activityStatusPill').textContent = 'Disconnected';
+      const deadDot = $('statusDot');
+      if (deadDot && deadDot.className !== 'dot dead') deadDot.className = 'dot dead';
+      if (STATE.currentView === 'activity') setText($('activityStatusPill'), 'Disconnected');
     }
   }
 
   function updateChatLockBanner(lock) {
     const el = $('chatLockBanner');
     if (!el) return;
-    if (lock && lock.locked) {
-      $('chatLockBannerText').textContent = 'Chat is paused — ' + (lock.reason || 'a background job is running') + '. Messages will be answered when it finishes.';
-      el.style.display = '';
-    } else {
-      el.style.display = 'none';
+    const locked = !!(lock && lock.locked);
+    if (locked) {
+      setText($('chatLockBannerText'), 'Chat is paused — ' + (lock.reason || 'a background job is running') + '. Messages will be answered when it finishes.');
     }
+    const next = locked ? '' : 'none';
+    if (el.style.display !== next) el.style.display = next;
   }
 
   // ── Oversight window ──
@@ -406,13 +423,11 @@
   // a user turn runs, and the supervisor's latest note. Nothing spews raw
   // "iteration N — thinking" events; when nothing runs it's a single quiet
   // line. Poll-driven (pollStatus every 5s).
-  function ovRow(agent, main, action, meta, kind, taskTitle, metaClass) {
-    return `<div class="ov-row ${kind || ''}" data-agent="${esc(agent)}"${taskTitle ? ` title="${esc(taskTitle)}"` : ''}>` +
-      `<span class="ov-name">${esc(agent)}</span>` +
+  function ovRowHtml(agent, main, action, meta, metaClass) {
+    return `<span class="ov-name">${esc(agent)}</span>` +
       (main ? `<span class="ov-task">${esc(main)}</span>` : '') +
       `<span class="ov-action">${esc(action)}</span>` +
-      (meta ? `<span class="ov-meta ${metaClass || ''}">${esc(meta)}</span>` : '') +
-      `</div>`;
+      (meta ? `<span class="ov-meta ${metaClass || ''}">${esc(meta)}</span>` : '');
   }
   function ovDur(s) {
     if (s == null) return '';
@@ -424,51 +439,88 @@
     const panel = $('oversight'), rowsEl = $('oversightRows'),
       dot = $('oversightDot'), countEl = $('oversightCount');
     if (!panel || !rowsEl) return;
-    const rows = [];
+    const items = [];
     // Foreground: the seat working on a user message right now.
     const fg = (d.groups || []).find(g => g.active && !g.idle);
     if (fg) {
       const label = (fg.liveLabel || fg.livePhase || 'working on your message').replace(/^Warden is (generating|thinking)[.…]*$/i, 'composing a reply…');
-      rows.push(ovRow('Warden', '', label, '', 'fg'));
+      items.push({ key: 'fg', cls: 'ov-row fg', agent: 'Warden', title: '', html: ovRowHtml('Warden', '', label, '', '') });
     }
-    // One row per running background job — factual reporting only. The only
-    // reliable signals are calls, elapsed time, and seconds since the last tool
-    // call. Avoid invented categories like "stalled" or "waiting on model"; just
-    // state the idle duration and let the user interpret it.
-    for (const j of d.jobs || []) {
-      const idle = Number(j.idle) || 0;
-      const elapsed = Number(j.elapsed) || 0;
-      const calls = Number(j.calls) || 0;
-      // Live output scrollby: the runner streams a capped tail of the job's
-      // thinking/content, refreshed ~2.5x/s during generation. "streaming"
-      // (a chunk in the last 15s) means the model is actively producing
-      // tokens even with 0 tool calls — a long think pass used to read as
-      // "idle Ns / stalled" while it was writing.
+    // One row per running background job — factual reporting only.
+    const jobs = d.jobs || [];
+    for (let i = 0; i < jobs.length; i++) {
+      const j = jobs[i];
+      const idle = j.idle == null ? null : Number(j.idle);
+      const elapsed = j.elapsed == null ? null : Number(j.elapsed);
+      const calls = j.calls == null ? null : Number(j.calls);
       const streamTail = String(j.streamContent || j.streamThinking || '').replace(/\s+/g, ' ').trim();
       const streaming = Number(j.streamAt) > 0 && (Date.now() - Number(j.streamAt) < 15000);
-      const meta = [calls + ' call' + (calls === 1 ? '' : 's'), ovDur(elapsed),
-        streaming ? 'streaming' : (idle > 0 ? 'idle ' + ovDur(idle) : '')].filter(Boolean).join(' · ');
-      rows.push(ovRow(j.agent, j.task, j.lastAction || 'starting…', meta, 'job', j.task,
-        !streaming && idle > 300 ? 'stalled' : ''));
+      const callsLabel = calls != null && Number.isFinite(calls)
+        ? calls + ' call' + (calls === 1 ? '' : 's') : 'calls unknown';
+      const elapsedLabel = elapsed != null && Number.isFinite(elapsed) ? ovDur(elapsed) : 'elapsed unknown';
+      const idleLabel = idle != null && Number.isFinite(idle) && idle > 0 ? 'idle ' + ovDur(idle) : '';
+      const meta = [callsLabel, elapsedLabel,
+        streaming ? 'streaming' : idleLabel].filter(Boolean).join(' · ');
+      const metaClass = !streaming && idle != null && idle > 300 ? 'stalled' : '';
+      items.push({
+        key: 'job:' + i, cls: 'ov-row job', agent: j.agent || '', title: j.task || '',
+        html: ovRowHtml(j.agent, j.task, j.lastAction || 'starting…', meta, metaClass),
+      });
       if (streamTail) {
         const mode = j.streamContent ? 'writing' : 'thinking';
-        rows.push('<div class="ov-stream' + (streaming ? ' live' : '') + '" title="' + esc(streamTail) + '">' +
-          '<span class="ov-stream-mode">' + mode + '</span>' + esc(streamTail.slice(-160)) + '</div>');
+        items.push({
+          key: 'stream:' + i, cls: 'ov-stream' + (streaming ? ' live' : ''), agent: '', title: streamTail,
+          html: '<span class="ov-stream-mode">' + mode + '</span>' + esc(streamTail.slice(-160)),
+        });
       }
     }
     // Supervisor's latest monitor-tick note (prose, routed here instead of chat).
     const sups = (d.progress || []).filter(e => e.kind === 'supervisor' && e.label);
     const sup = sups[sups.length - 1];
     if (sup && Date.now() - sup.ts < 2 * 60 * 60 * 1000) {
-      rows.push(ovRow('supervisor', '', sup.label, fmtTime(sup.ts), 'sup'));
+      items.push({ key: 'sup', cls: 'ov-row sup', agent: 'supervisor', title: '', html: ovRowHtml('supervisor', '', sup.label, fmtTime(sup.ts), '') });
+    }
+    if (!items.length) {
+      items.push({ key: 'quiet', cls: 'ov-row quiet', agent: 'quiet', title: '', html: ovRowHtml('quiet', '', 'nothing running right now', '', '') });
     }
     // Busy state: a foreground turn or any running job.
-    const jobCount = (d.jobs || []).length;
+    const jobCount = jobs.length;
     panel.classList.toggle('busy', !!fg || jobCount > 0);
-    countEl.textContent = jobCount
+    setText(countEl, jobCount
       ? `${jobCount} job${jobCount > 1 ? 's' : ''}${fg ? ' · reply in progress' : ''}`
-      : (fg ? 'reply in progress' : '');
-    rowsEl.innerHTML = rows.length ? rows.join('') : ovRow('quiet', '', 'nothing running right now', '', 'quiet');
+      : (fg ? 'reply in progress' : ''));
+
+    // Reconcile keyed row nodes in place: identical rows are never replaced,
+    // and changing text only touches that node (no container re-render/reflow).
+    const cache = rowsEl._ovCache || (rowsEl._ovCache = new Map());
+    const keep = new Set();
+    const ordered = [];
+    for (const it of items) {
+      keep.add(it.key);
+      let rec = cache.get(it.key);
+      if (!rec) {
+        rec = { node: document.createElement('div'), sig: '' };
+        cache.set(it.key, rec);
+      }
+      const sig = it.cls + '|' + it.agent + '|' + it.title + '|' + it.html;
+      if (rec.sig !== sig) {
+        rec.node.className = it.cls;
+        if (it.agent) rec.node.setAttribute('data-agent', it.agent);
+        else rec.node.removeAttribute('data-agent');
+        if (it.title) rec.node.title = it.title;
+        else rec.node.removeAttribute('title');
+        rec.node.innerHTML = it.html;
+        rec.sig = sig;
+      }
+      ordered.push(rec.node);
+    }
+    for (const [key, rec] of cache) {
+      if (!keep.has(key)) { rec.node.remove(); cache.delete(key); }
+    }
+    for (let i = 0; i < ordered.length; i++) {
+      if (rowsEl.children[i] !== ordered[i]) rowsEl.insertBefore(ordered[i], rowsEl.children[i] || null);
+    }
+    while (rowsEl.children.length > ordered.length) rowsEl.removeChild(rowsEl.lastElementChild);
   }
 
   function startStatusPolling() {
@@ -589,8 +641,11 @@
         el.appendChild(bubble);
       }
       const text = qs('.msg-text', bubble);
-      if (text) text.innerHTML = renderMarkdown(live);
-      el.scrollTop = el.scrollHeight;
+      if (text && text._renderedMd !== live) {
+        text._renderedMd = live;
+        text.innerHTML = renderMarkdown(live);
+        el.scrollTop = el.scrollHeight;
+      }
     } else if (bubble && !live) {
       bubble.remove();
     }
@@ -1555,28 +1610,28 @@
           const cur = d.inProgress || d.nextTask;
           card.classList.toggle('loop-on', !!d.enabled);
           card.classList.toggle('needs-input', !!(d.awaitingInput || d.phase === 'awaiting_input'));
-          stateEl.textContent = label;
-          currentEl.textContent = (d.awaitingInput || d.phase === 'awaiting_input')
+          setText(stateEl, label);
+          setText(currentEl, (d.awaitingInput || d.phase === 'awaiting_input')
             ? 'reply in chat'
             : (Number(d.openCount) === 0
               ? 'no open tasks'
-              : (cur && cur.title ? String(cur.title) : ((Number(d.openCount) || 0) + ' open')));
-          currentEl.title = currentEl.textContent;
+              : (cur && cur.title ? String(cur.title) : ((Number(d.openCount) || 0) + ' open'))));
+          if (currentEl.title !== currentEl.textContent) currentEl.title = currentEl.textContent;
           const bits = [];
           bits.push((Number(d.openCount) || 0) + ' open');
           if (Number(d.deferredCount)) bits.push(d.deferredCount + ' need input');
           if (d.jobId) bits.push('job ' + d.jobId);
           if (d.model) bits.push(String(d.model));
           if (d.lastCompletedAt) bits.push('last done ' + fmtTime(d.lastCompletedAt));
-          metaEl.textContent = bits.join('  ·  ');
-          toggleBtn.textContent = d.enabled ? 'STOP' : 'START';
+          setText(metaEl, bits.join('  ·  '));
+          setText(toggleBtn, d.enabled ? 'STOP' : 'START');
           toggleBtn.classList.toggle('btn-primary', !d.enabled);
           toggleBtn.classList.toggle('btn-danger', !!d.enabled);
           if (d.lastSummary) {
-            summaryEl.style.display = '';
-            summaryEl.textContent = 'Last: ' + d.lastSummary;
+            if (summaryEl.style.display !== '') summaryEl.style.display = '';
+            setText(summaryEl, 'Last: ' + d.lastSummary);
           } else {
-            summaryEl.style.display = 'none';
+            if (summaryEl.style.display !== 'none') summaryEl.style.display = 'none';
           }
         };
 
@@ -1602,7 +1657,7 @@
             if (!shown.length) html = '<div class="dim mono" style="font-size:11px">no open work tasks</div>';
             if (open.length > shown.length) html += '<div class="tl-more">+' + (open.length - shown.length) + ' more in project tasks</div>';
             if (!open.length && done > 0) html += '<div class="tl-more">' + done + ' completed</div>';
-            tasksEl.innerHTML = html;
+            setHtml(tasksEl, html);
           } catch (e) {
             currentEl.textContent = 'Failed to load: ' + (e && e.message ? e.message : e);
           }
@@ -4795,51 +4850,51 @@
         ['ollama', status.ollamaEnabled ? 'enabled' : 'disabled'],
         ['model mode', status.defaultModelMode || '—'],
       ];
-      kv.innerHTML = kvRows.map(([k, v]) => '<div class="k">' + esc(k) + '</div><div class="v mono">' + esc(v) + '</div>').join('');
+      setHtml(kv, kvRows.map(([k, v]) => '<div class="k">' + esc(k) + '</div><div class="v mono">' + esc(v) + '</div>').join(''));
 
       // Active agents
       const active = groups.filter(g => g.active && !g.idle);
       const jobs = status.jobs || [];
-      $('activeAgentCount').textContent = active.length;
-      $('bgJobCount').textContent = status.runningJobs ?? jobs.length;
-      $('activityStatusPill').textContent = active.length || jobs.length || status.runningJobs ? 'Working' : 'Idle';
-      $('bgJobsList').innerHTML = jobs.map(job =>
+      setText($('activeAgentCount'), active.length);
+      setText($('bgJobCount'), status.runningJobs ?? jobs.length);
+      setText($('activityStatusPill'), active.length || jobs.length || status.runningJobs ? 'Working' : 'Idle');
+      setHtml($('bgJobsList'), jobs.map(job =>
         '<div class="activity-item"><div class="row1"><span class="name">' +
         esc(job.agent || 'Warden') + '</span><span class="label">' + esc(job.task) +
         '</span><span class="ts">' + esc(ovDur(job.elapsed)) + '</span></div><div class="tools">' +
         esc(job.lastAction) + '</div></div>').join('') ||
-        '<div class="task-empty">' + (status.runningJobs ? 'Job details unavailable.' : 'No background jobs.') + '</div>';
+        '<div class="task-empty">' + (status.runningJobs ? 'Job details unavailable.' : 'No background jobs.') + '</div>');
       if (!active.length) {
-        al.innerHTML = '<div class="task-empty">No agents running.</div>';
+        setHtml(al, '<div class="task-empty">No agents running.</div>');
       } else {
-        al.innerHTML = active.map(g =>
+        setHtml(al, active.map(g =>
           '<div class="activity-item active"><div class="row1">' +
           '<span class="name">' + esc(g.name || g.jid) + '</span>' +
           '<span class="label">' + esc(g.liveLabel || g.livePhase || '') + '</span>' +
           '<span class="ts">' + fmtTime(g.liveTs) + '</span></div>' +
           (g.liveTools && g.liveTools.length ? '<div class="tools">tools: ' + esc(g.liveTools.join(', ')) + '</div>' : '') +
           '</div>'
-        ).join('');
+        ).join(''));
       }
 
       // Recent activity
       try {
         const ad = await api('/api/activity?limit=20');
         const items = ad.items || [];
-        $('recentActivityCount').textContent = items.length;
-        if (!items.length) rl.innerHTML = '<div class="task-empty">No recent activity.</div>';
-        else rl.innerHTML = items.map(it =>
+        setText($('recentActivityCount'), items.length);
+        if (!items.length) setHtml(rl, '<div class="task-empty">No recent activity.</div>');
+        else setHtml(rl, items.map(it =>
           '<div class="activity-item"><div class="row1">' +
           '<span class="name">' + esc(it.title || it.type) + '</span>' +
           '<span class="ts">' + fmtTime(it.timestamp) + '</span></div>' +
           '<div class="tools">' + esc((it.detail || '').slice(0, 200)) + '</div></div>'
-        ).join('');
+        ).join(''));
       } catch (e) {
-        rl.innerHTML = '<div class="task-empty">activity endpoint unavailable</div>';
+        setHtml(rl, '<div class="task-empty">activity endpoint unavailable</div>');
       }
     } catch (e) {
-      $('activityStatusPill').textContent = 'Unavailable';
-      kv.innerHTML = ''; al.innerHTML = '<div class="task-empty">' + esc(e.message) + '</div>'; rl.innerHTML = '';
+      setText($('activityStatusPill'), 'Unavailable');
+      setHtml(kv, ''); setHtml(al, '<div class="task-empty">' + esc(e.message) + '</div>'); setHtml(rl, '');
     }
   }
 
@@ -5839,11 +5894,11 @@
             '<div class="service-meta dim mono">' + apps.map(a => esc(String(a.name || '').split(/\s+/)[0].split('/').pop() + ' (pid ' + a.pid + ', ' + a.usedMiB + ' MiB)')).join(' · ') + '</div></div>';
         }
       }
-      gpusEl.innerHTML = html;
+      setHtml(gpusEl, html);
     }
     if (groupsEl) {
       const groups = Array.isArray(d.groups) ? d.groups : [];
-      groupsEl.innerHTML = groups.length ? groups.map(g => {
+      const groupsHtml = groups.length ? groups.map(g => {
         const rows = (g.services || []).map(s => {
           const ports = (s.ports || []).length ? ' · :' + s.ports.join(', :') : '';
           const meta = esc(s.kind || '') + (s.unit ? ' · ' + esc(s.unit) : '') + esc(ports);
@@ -5868,9 +5923,10 @@
         }).join('');
         return '<div class="services-group"><div class="services-group-title">' + esc(g.title || g.id) + '</div>' + rows + '</div>';
       }).join('') : '<p class="dim">No services declared in data/services.json.</p>';
+      setHtml(groupsEl, groupsHtml);
     }
     const upd = $('servicesUpdated');
-    if (upd && d.updatedAt) upd.textContent = 'updated ' + fmtTime(d.updatedAt);
+    if (upd && d.updatedAt) setText(upd, 'updated ' + fmtTime(d.updatedAt));
   }
   async function refreshServices() {
     try {

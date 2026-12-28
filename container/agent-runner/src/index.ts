@@ -44,7 +44,7 @@ import {
 } from './skills.js';
 import { ExternalMcpClient } from './mcp-client.js';
 import { buildTaskBriefingPrompt, buildTaskActivePrompt } from './plan-mode.js';
-import { setTaskPhase } from './mode-state.js';
+import { setTaskPhase, setTaskLoopWorker } from './mode-state.js';
 // Spawn guard: only the Warden host may start an agent-runner. The host
 // injects a one-shot WARDEN_SPAWN_TOKEN env var per spawn; consume and remove
 // it immediately so no tool child inherits it. Direct invocations (benchmark
@@ -73,7 +73,7 @@ let TASK_PHASE = '';
 let lastTaskLoopGuardAt = 0;
 const TASK_LOOP_GUARD_TEXT =
     '[AUTO NUDGE] Are you on track? Finish this task to its fullest and move on. If you have a question that requires human intervention, move on and mention it at the end. Do not ask whether to proceed — do it. Do not edit tests, evals, or tasks.json to make a check pass — fix the deliverable.';
-const TASK_LOOP_GUARD_INTERVAL_MS = 120_000;
+const TASK_LOOP_GUARD_INTERVAL_MS = 0; // disabled: Mercury 5-min health check is out-of-band
 
 function sanitizeControlChars(s: string): string {
     return String(s ?? '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '');
@@ -3144,8 +3144,11 @@ function truncateToolResult(toolName: string, result: string, maxChars: number =
     if (typeof result !== 'string') result = String(result ?? '');
     if (TOOL_RESULT_MAX_CHARS[toolName]) maxChars = TOOL_RESULT_MAX_CHARS[toolName];
     if (result.length <= maxChars) return result;
-    const head = result.slice(0, maxChars - 400);
-    return `${head}\n\n[…truncated ${result.length - maxChars + 400} chars by context budget…]`;
+    const note = `\n\n[…truncated ${result.length - maxChars + 80} chars by context budget…]\n\n`;
+    const keep = Math.max(0, maxChars - note.length);
+    const headLen = Math.floor(keep * 0.45);
+    const tailLen = keep - headLen;
+    return `${result.slice(0, headLen)}${note}${tailLen > 0 ? result.slice(-tailLen) : ''}`;
 }
 
 // Image payloads (base64 in `images`, queued by Read/webcam_capture) count
@@ -3583,6 +3586,10 @@ async function runSubAgentInner(
     let subIntentNudges = 0;   // announced-tool-action-without-call nudges (SUB_INTENT_RE), per run
     let narrationNudges = 0;   // content-only-stream narration aborts (NARRATION_MAX_CHARS), per run
     const toolsRun: string[] = [];  // tools the sub-agent actually executed (fallback summary if it goes silent)
+    const recentToolSigs: string[] = [];  // cross-iteration duplicate-loop guard
+    let researchStreak = 0;          // consecutive read/search calls with no write/action
+    let researchNudges = 0;
+    let researchNudgeDue = 12;
 
     // Keep the FULL catalogue here. Tools are re-ranked per iteration inside the
     // loop, so a long chain re-selects for the CURRENT step instead of freezing
@@ -3656,12 +3663,12 @@ async function runSubAgentInner(
             log(`[${agentName}] injected ${drained.length} orchestrator nudge(s)`);
         }
         // Task-loop guard nudge (rare, own worker only).
-        if (taskLoopWorkerMode && Date.now() - lastTaskLoopGuardAt >= TASK_LOOP_GUARD_INTERVAL_MS) {
+        if (taskLoopWorkerMode && TASK_LOOP_GUARD_INTERVAL_MS > 0 && Date.now() - lastTaskLoopGuardAt >= TASK_LOOP_GUARD_INTERVAL_MS) {
             lastTaskLoopGuardAt = Date.now();
             messages.push({ role: 'user', content: TASK_LOOP_GUARD_TEXT });
             log(`[task-loop] injected guard nudge`);
         }
-        writeStatus({ phase: agentName, label: `${agentName}: iteration ${i + 1} — thinking`, ts: Date.now() });
+        writeStatus({ phase: agentName, label: `${agentName}: iteration ${i + 1} — thinking`, ts: Date.now(), calls: toolsRun.length });
 
         // ── Streaming ── Sub-agents stream (stream:true) like the orchestrator
         // so a long file-write generation keeps bytes flowing — the connection
@@ -3793,7 +3800,7 @@ async function runSubAgentInner(
                 const label = contentPreview
                     ? `${agentName}: iteration ${i + 1} — generating ${contentPreview}`
                     : `${agentName}: iteration ${i + 1} — thinking…`;
-                writeStatus({ phase: agentName, label, ts: now, jobsList: currentJobsList() });
+                writeStatus({ phase: agentName, label, ts: now, jobsList: currentJobsList(), calls: toolsRun.length });
             }
         };
         try {
@@ -3833,7 +3840,7 @@ async function runSubAgentInner(
                     : forcedFirstThink;
                 // "Max" thinking on Qwen maps to xhigh — the benchmark-best effort —
                 // instead of a bare boolean (which the Qwen4 template reads as high).
-                const subThinkValue = subThink
+                let subThinkValue = subThink
                     ? ((TURN_THINK_MODE === 'max' && /^qwen/i.test(String(model || ''))) ? 'xhigh' : true)
                     : false;
             // Re-rank the tool catalogue for THIS step of a long chain. The seat
@@ -3852,6 +3859,19 @@ async function runSubAgentInner(
                     iterTools = sel;
                 }
             }
+            // Context accounting: trim stale tool chatter before each request
+            // so repeated reads/results cannot overflow the model window.
+            try {
+                const subBudget = subAgentMsgBudgetChars(model, ctxOverride, estimateMessagesChars([messages[0]!]), JSON.stringify(tools).length);
+                if (subBudget > 0) {
+                    const beforeLen = messages.length;
+                    const trimmedSub = trimMessagesToBudget(messages, subBudget);
+                    if (trimmedSub !== messages && trimmedSub.length < beforeLen) {
+                        messages.length = 0; messages.push(...trimmedSub);
+                        log(`[${agentName}] context trimmed ${beforeLen} -> ${messages.length} message(s)`);
+                    }
+                }
+            } catch { /* advisory */ }
             const subAgentChatBody = () => ({
                 model,
                 messages,
@@ -3890,6 +3910,7 @@ async function runSubAgentInner(
                     log(`[${agentName}] ${model} rejected think:true — retrying without the think parameter`);
                     MODEL_THINKING_CACHE.set(model, false);
                     subThink = false;
+                    subThinkValue = false;
                     chatResult = await provider.chatStream(subAgentChatBody(), onChunk);
                 } else {
                     throw err;
@@ -3932,7 +3953,58 @@ async function runSubAgentInner(
                         messages.push({ role: 'tool', content: 'Error: no tool name' });
                         continue;
                     }
+                    const sig = `${name}|${JSON.stringify(args)}`;
+                    const sigCount = recentToolSigs.filter(x => x === sig).length;
+                    if (sigCount >= 3) {
+                        log(`[${agentName}] Duplicate-loop guard: skipped repeated ${name} (${sigCount}x)`);
+                        messages.push({ role: 'tool', content: `Error: this exact ${name} call has already been executed ${sigCount} times and its output is above. Do NOT call it again. Take the next step or finish with your final answer.` });
+                        continue;
+                    }
+                    recentToolSigs.push(sig);
+                    if (recentToolSigs.length > 30) recentToolSigs.shift();
                     toolsRun.push(name);
+                    // Read-only churn guard: a worker that probes files for
+                    // dozens of turns without writing/acting is circling.
+                    if (name === 'Write' || name === 'Edit' || name === 'HostCheck') {
+                        researchStreak = 0;
+                        researchNudgeDue = 12;
+                    } else if (name === 'Read' || name === 'Grep' || name === 'Glob' || name === 'Bash'
+                        || name === 'WebSearch' || name === 'WebFetch' || name.startsWith('mcp__marm__marm_')) {
+                        researchStreak++;
+                        if (researchStreak >= researchNudgeDue) {
+                            researchNudges++;
+                            researchNudgeDue = 12 + 10 * researchNudges;
+                            messages.push({
+                                role: 'user',
+                                content: `NUDGE: You have made ${researchStreak} consecutive read/search calls with no write or deliverable. Act now: write/edit the deliverable or finish with your final answer. Do not keep probing.`,
+                            });
+                            log(`[${agentName}] churn nudge ${researchNudges}: ${researchStreak} consecutive read/search calls — nudging to act`);
+                        }
+                        if (taskLoopWorkerMode && researchStreak >= 60) {
+                            log(`[${agentName}] read-only loop stop at ${researchStreak} consecutive calls`);
+                            return {
+                                content: `${agentName} stopped: ${researchStreak} consecutive read/search calls with no write or deliverable — read-only loop detected. Inspect what exists, make the concrete change, and finish.`,
+                                modifiedFiles: [...modifiedFiles],
+                            };
+                        }
+                    } else {
+                        researchStreak = 0;
+                        researchNudgeDue = 12;
+                    }
+                    // Structured progress for standalone workers (task-loop):
+                    // the host surfaces calls + current action in Oversight.
+                    const briefAction = (() => {
+                        try {
+                            const a: any = args || {};
+                            if (name === 'Bash') return `Bash(${String(a.command || '').replace(/\s+/g, ' ').slice(0, 100)})`;
+                            if (name === 'Read' || name === 'read_file') return `Read(${String(a.file_path || a.path || '').slice(0, 120)})`;
+                            if (name === 'Write' || name === 'write_file') return `Write(${String(a.file_path || a.path || '').slice(0, 120)})`;
+                            if (name === 'Edit') return `Edit(${String(a.file_path || '').slice(0, 120)})`;
+                            if (name === 'Grep' || name === 'Glob') return `${name}(${String(a.pattern || a.path || '').slice(0, 80)})`;
+                            return `${name}(${JSON.stringify(args).slice(0, 80)})`;
+                        } catch { return String(name); }
+                    })();
+                    writeStatus({ phase: agentName, label: `${agentName}: ${briefAction}`, ts: Date.now(), calls: toolsRun.length, lastAction: briefAction });
                     log(`[${agentName}] Tool: ${name}(${JSON.stringify(args).slice(0, 100)})`);
                     if (name === 'Edit') log(`[${agentName}] Edit sizes: old_string=${(args.old_string||'').length} new_string=${(args.new_string||'').length}`);
                     if (onToolCall) {
@@ -3956,8 +4028,10 @@ async function runSubAgentInner(
                             const toolMsg: any = { role: 'tool', content: untrustedContextMessage(truncated) };
                             if (BROWSER_SNAPSHOT_RESULT_TOOLS.has(name)) BROWSER_SNAPSHOT_MSGS.add(toolMsg);
                             messages.push(toolMsg);
-                            if ((name === 'Write' || name === 'Edit') && args.file_path && !result.startsWith('Error'))
+                            if ((name === 'Write' || name === 'Edit') && args.file_path && !result.startsWith('Error')) {
                                 modifiedFiles.add(args.file_path);
+                                recentToolSigs.length = 0;
+                            }
                             onToolCall(name, argSummary, truncated.slice(0, 200));
                         } catch (err: any) {
                             lastToolResult = `Error: ${err.message}`;
@@ -3972,8 +4046,10 @@ async function runSubAgentInner(
                             const toolMsg: any = { role: 'tool', content: untrustedContextMessage(truncated) };
                             if (BROWSER_SNAPSHOT_RESULT_TOOLS.has(name)) BROWSER_SNAPSHOT_MSGS.add(toolMsg);
                             messages.push(toolMsg);
-                            if ((name === 'Write' || name === 'Edit') && args.file_path && !result.startsWith('Error'))
+                            if ((name === 'Write' || name === 'Edit') && args.file_path && !result.startsWith('Error')) {
                                 modifiedFiles.add(args.file_path);
+                                recentToolSigs.length = 0;
+                            }
                         } catch (err: any) {
                             lastToolResult = `Error: ${err.message}`;
                             messages.push({ role: 'tool', content: `Error: ${err.message}` });
@@ -4135,6 +4211,12 @@ async function runSubAgentInner(
             // — one 500 during a qwen reload cost a whole job plus ~2 min of
             // orchestrator failure-report/re-delegate churn (2026-08-21). Retry
             // the same iteration with backoff instead.
+            const contextOverflow = /upstream 400|invalid_request_error/i.test(errMsg)
+                && /context|token|length|maximum|too long|exceed/i.test(errMsg);
+            if (contextOverflow) {
+                log(`[${agentName}] Context overflow (400) — not retrying identical request`);
+                return { content: `${agentName} stopped: context window exceeded. The task's history was too large for the model. Do not retry the same request; checkpoint and continue in a fresh context.`, modifiedFiles: [...modifiedFiles] };
+            }
             const transient = /overloaded|rate.?limit|Service Unavailable|HTTP 5\d\d|\b50[023]\b|fetch failed|ECONNRESET|ECONNREFUSED|ETIMEDOUT|timeout|Stream silent|terminated|abort/i.test(errMsg);
             if (transient && transientRetries < 3) {
                 transientRetries++;
@@ -7278,6 +7360,7 @@ You have real tools (shell, files, browser) and full access to the machine. Fini
 
 # MEMORY (MARM)
 - Before guessing missing Warden facts/decisions, recall from MARM: call mcp__marm__marm_smart_recall (include_logs:true, search_all:true when needed).
+- For code in an indexed repo (Warden-Kingdom, /opt/Warden), use mcp__marm__marm_code_context / mcp__marm__marm_code_lookup (and graph_trace / graph_impact) to find symbols instead of broad greps or reading whole files.
 - After finishing, log durable facts/decisions you learned once with mcp__marm__marm_log_entry.
 
 # RULES
@@ -7288,7 +7371,10 @@ You have real tools (shell, files, browser) and full access to the machine. Fini
   NEEDS_INPUT: ["question one", "question two"]
   — a valid JSON array of plain questions. The loop will defer this task to the end and ask all its questions at once.
 - Otherwise end with a short summary of what you did and the verification result (include the command output / file path / observation that proves it). The host runs any test command; a task whose proof is its build/artifact completes on that, so a missing DONE_EVIDENCE line is not itself a failure.
-- Be efficient: act on the first turn; don't narrate plans without doing them.`;
+- Be efficient: act on the first turn; don't narrate plans without doing them.
+- Do not run git init, commits, or git-dependent checks unless the project already has a .git directory.
+- Run the task's declared Host check with the HostCheck tool (reuse the same request_id on a retry to retrieve the existing job result instead of relaunching). Use Bash for exploratory commands and non-declared checks; never use sleep to poll/wait for a test or background command.
+- Use the task's own check command; do not assume another project's test runner. Full suite only when the task's test_command or the finished feature requires it.`;
 
 const RESEARCH_SYSTEM_PROMPT = `You are Warden's deep-research worker — a standalone, unattended researcher investigating ONE subtopic of a larger research question.
 
@@ -7308,6 +7394,9 @@ You have real web tools: WebSearch, WebFetch, browser_navigate, browser_snapshot
 Be efficient: act on the first turn; don't narrate a plan without doing it.`;
 
 const TASKMASTER_PLAN_PROMPT = `You are Warden's Taskmaster — the prompt + goal pass for task mode.
+
+GIT RULE: Only mention git, commit, tags, or git-based checks/fixes if the project already has a .git directory. Never require git init, commits, or git-dependent acceptance criteria when the project is not already a git repo; work directly on files instead.
+TEST RULE: Do not require full npm test after every unit. Put full-suite tests only on feature-complete or final verification tasks; incremental tasks use targeted test files, and read-only/documentation tasks require no test gate (verify the artifact exists).
 
 You are given a complete project handover: the target project, its current
 open/review tasks, the owner-confirmed briefing, and the grounded context
@@ -7341,6 +7430,9 @@ Your FINAL message must be the JSON object and nothing else.`;
 
 const TASKMASTER_TASKS_PROMPT = `You are Warden's Taskmaster — the task queue pass for task mode.
 
+GIT RULE: Only mention git, commit, tags, or git-based checks/fixes if the project already has a .git directory. Never require git init, commits, or git-dependent acceptance criteria when the project is not already a git repo; work directly on files instead.
+TEST RULE: Do not require full npm test after every unit. Put full-suite tests only on feature-complete or final verification tasks; incremental tasks use targeted test files, and read-only/documentation tasks require no test gate (verify the artifact exists).
+
 You are given the task loop prompt, the task loop goal, and the full project
 handover (the project, its existing open/review tasks, and the grounded context
 Atlas gathered). You have a large context window — think it through and inspect
@@ -7348,11 +7440,14 @@ the handover closely before writing the queue. You have no tools; everything
 you need is inline.
 
 Break the goal into a complete ordered task queue with nested subtasks.
+Existing open tasks are preserved by default when omitted. To revise an existing task, return it with "existing_id": "<id>" (keeps its ID). To retire one, return it with "existing_id": "<id>" and "disposition": "retire". Do not duplicate an existing task under a new title.
 Return ONE JSON object and NOTHING else (no markdown fences, no commentary):
 {
   "tasks": [
     {
       "ref": "t1",
+      "existing_id": "optional existing task id when revising/retiring",
+      "disposition": "optional: revise | retire (only with existing_id)",
       "title": "...",
       "description": "...",
       "position": 1,
@@ -7502,7 +7597,9 @@ async function main() {
                 skillState = { skills, active: initiallyActive, clients };
                 const marmExtra = mcpToolDefsForServers(['marm']).filter((t: any) => {
                     const n = String(t?.function?.name || '');
-                    return n === 'mcp__marm__marm_smart_recall' || n === 'mcp__marm__marm_log_entry';
+                    return n === 'mcp__marm__marm_smart_recall' || n === 'mcp__marm__marm_log_entry'
+                        || n === 'mcp__marm__marm_code_context' || n === 'mcp__marm__marm_code_lookup'
+                        || n === 'mcp__marm__marm_graph_trace' || n === 'mcp__marm__marm_graph_impact';
                 });
                 if (marmExtra.length > 0) {
                     const seen = new Set(tools.map((t: any) => t?.function?.name));
@@ -7514,6 +7611,15 @@ async function main() {
             } catch (err: any) {
                 log(`[task-loop] MARM injection unavailable: ${err?.message ?? err}`);
             }
+            // Task-loop workers get the host-owned declared check tool even
+            // when the task's own tool subset did not name it.
+            const hostCheckDefs = stripTier(registry.getDefinitions(['HostCheck']));
+            if (hostCheckDefs.length) {
+                tools = [
+                    ...tools.filter((t: any) => String(t?.function?.name || '') !== 'HostCheck'),
+                    ...hostCheckDefs,
+                ];
+            }
             const model = (containerInput.model || '').replace(/^local:/, '');
             if (!model) {
                 writeOutput({ status: 'error', result: null, error: 'No task-loop model configured' });
@@ -7522,6 +7628,7 @@ async function main() {
             }
             ATLAS_MODEL = model;
             taskLoopWorkerMode = true;
+            setTaskLoopWorker(true);
             lastTaskLoopGuardAt = Date.now();
             const ctx = {
                 chatJid: containerInput.chatJid || 'owner@local',
@@ -7529,8 +7636,13 @@ async function main() {
                 isMain: containerInput.isMain ?? true,
                 userId: process.env.WARDEN_USER_ID || '',
             };
+            if ((containerInput as any).atlasCtx) process.env.ATLAS_NUM_CTX = String((containerInput as any).atlasCtx);
+            if ((containerInput as any).maxOutputTokens) {
+                const mo = parseInt(String((containerInput as any).maxOutputTokens), 10);
+                if (Number.isFinite(mo) && mo > 0) MAX_OUTPUT_SETTING = mo;
+            }
             log(`[task-loop] starting worker: model=${model}, tools=${tools.length}`);
-            const sa = await runSubAgent('atlas', model, TASK_LOOP_SYSTEM_PROMPT, tools, containerInput.prompt || '', ctx, 200, undefined, undefined, 0.3);
+            const sa = await runSubAgent('atlas', model, TASK_LOOP_SYSTEM_PROMPT, tools, containerInput.prompt || '', ctx, 0, undefined, undefined, 0.3);
             writeOutput({ status: 'success', result: sanitizeControlChars(sa.content || ''), error: null });
         } catch (err: any) {
             log(`[task-loop] error: ${err?.message || err}`);

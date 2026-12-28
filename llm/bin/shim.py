@@ -735,6 +735,8 @@ def _seat_watch():
                 continue
             if _task_loop_active() and target not in _loop_models():
                 continue
+            if _taskmaster_planning():
+                continue
             # Let rapid flips settle: load only the latest target, never each
             # intermediate one (two 46 GiB loads back to back is what OOM'd).
             time.sleep(12)
@@ -855,13 +857,22 @@ def ensure_strata_model(model):
                 if _mem_available_gib() >= want:
                     break
                 time.sleep(1)
-        # Never load the next model into VRAM still held by the previous one:
-        # wait for both V100s' memory to actually drop after the unload.
-        for _ in range(60):
+        # Wait briefly for the previous engine's VRAM to drop. Persistent
+        # services (voice) keep ~2 GiB on a V100, so a flat 1500 MiB floor
+        # burned the full 60 s on every swap. Wait only for a real drop/stability.
+        prev = None
+        for _ in range(10):
             used = _v100_vram_used_mib()
-            if not used or max(used) < 1500:
+            if not used:
                 break
-            time.sleep(1)
+            if prev is not None and max(used) < max(prev) - 200:
+                prev = used
+                time.sleep(0.5)
+                continue
+            if prev is not None and abs(max(used) - max(prev)) <= 50:
+                break
+            prev = used
+            time.sleep(0.5)
         _strata_cache["t"] = 0.0
         log_path = "/tmp/strata-launch.log"
         try:
@@ -2443,12 +2454,23 @@ class H(BaseHTTPRequestHandler):
                              headers=endpoint_headers(ep), timeout=CLOUD_TIMEOUT)
 
 
+def _taskmaster_planning():
+    """True while task-mode planning owns the GPU (Taskmaster on nemochonk)."""
+    try:
+        rows = _dashboard_state('task:mode', 'task:phase', 'task:plan_requested')
+        if rows.get('task:plan_requested') == '1':
+            return True
+        return rows.get('task:mode') == '1' and rows.get('task:phase') in ('planning', 'executing')
+    except Exception:
+        return False
+
+
 def _preload_if_none():
     """Warm the atlas model on boot only when no Strata/8080 model is resident.
     If a model is already serving (e.g. Muse on 8080), leave it alone."""
     if not _strata_installed():
         return
-    if _task_loop_active():
+    if _task_loop_active() or _taskmaster_planning():
         return
     try:
         if _fetch_strata_models():
