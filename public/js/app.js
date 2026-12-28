@@ -274,6 +274,16 @@
     qsa('.view').forEach(v => v.classList.remove('active'));
     const v = $('view-' + name);
     if (v) v.classList.add('active');
+    const workFrame = $('workFrame');
+    if (workFrame) {
+      const onWork = name === 'work';
+      workFrame.style.display = onWork ? '' : 'none';
+      workFrame.style.visibility = onWork ? '' : 'hidden';
+      if (!onWork) {
+        try { workFrame.blur(); } catch {}
+        try { if (document.activeElement === workFrame) document.activeElement.blur(); } catch {}
+      }
+    }
     qsa('.rail-btn[data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === name));
     closeDrawer();
     document.dispatchEvent(new CustomEvent('warden:view',{detail:name}));

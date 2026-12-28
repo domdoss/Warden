@@ -1,6 +1,10 @@
 /* Work tab in the main Warden dashboard — hosts the Work surface (business.html)
    in an iframe themed to the dashboard's own light/dark theme. */
 #view-work { padding: 0; }
+/* Force the embedded Work iframe out of the compositor when its view is
+   inactive — Chrome otherwise leaves stale iframe tiles bleeding over the
+   view you switch to. */
+#view-work:not(.active), #view-work:not(.active) #workFrame { display: none !important; visibility: hidden !important; }
 #workFrame.work-frame {
   flex: 1 1 auto;
   display: block;
