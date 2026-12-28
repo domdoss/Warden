@@ -1024,3 +1024,9 @@ body.is-embed .workspace {padding:0;gap:0;height:calc(100dvh - 68px)}
   .stat-label {font-size:10px}
   .filters {max-width:100%;overflow:auto}
 }
+
+/* Work plan-only: chat pane removed, plan pane takes the full width. */
+.workspace { grid-template-columns: minmax(0, 1fr) !important; }
+.chat-pane { display: none !important; }
+#planModeBadge { cursor: pointer; }
+#planModeBadge.is-on { border-color: var(--accent); color: var(--accent); background: var(--accent-weak, var(--surface-2)); }
