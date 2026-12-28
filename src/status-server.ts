@@ -104,18 +104,6 @@ import {
   isCustomApiAllowed,
   WORKSPACE_ROOT,
 } from './config.js';
-// The blog-autoposter module is gone; these keep the call sites and the
-// startup task inert instead of failing the build. Restore the real module
-// (readBlogConfig, writeBlogConfig, getBlogQueue, getBlogHistory,
-// runBlogAutoposter, publishDraftById, dismissDraft, research) to re-enable.
-const readBlogConfig = (): { enabled: boolean; cron: string } => ({ enabled: false, cron: '' });
-const writeBlogConfig = (body: unknown): { enabled: boolean; cron: string } => ({ enabled: false, cron: '' });
-const getBlogQueue = (): unknown[] => [];
-const getBlogHistory = (): unknown[] => [];
-const runBlogAutoposter = async (): Promise<null> => null;
-const publishDraftById = async (_id: unknown): Promise<null> => null;
-const dismissDraft = (_id: unknown): null => null;
-const researchBlog = async (_topicsHint: string): Promise<null> => null;
 import { readGoalHeartbeatConfig, writeGoalHeartbeatConfig, type GoalHeartbeatConfig } from './goal-heartbeat.js';
 import { syncTaskLoopTask, getTaskLoopStatus, ensureTaskLoopTask, stopTaskLoop } from './task-loop.js';
 import { getDeepResearchStatus, startDeepResearch, resetDeepResearchStatus } from './deep-research.js';
@@ -3348,45 +3336,6 @@ function ensureHeartbeatTask(): void {
 // Config + loop logic live in goal-heartbeat.ts / task-loop.ts so the status
 // API, the scheduler, and the agent-runner all share one definition.
 
-// ── Scheduled task ──────────────────────────────────────────────────────────
-// The blog autoposter is a SKILL (data/skills/blog-autoposter/SKILL.md), not
-// this file. The scheduled task's prompt points the agent at the skill; the
-// scheduler injects it into chat like any other automation and the agent runs
-// it end to end (research, write, queue, publish). What lives here is only the
-// publisher half the agent calls: renderPost/wire/deploy, reached through
-// publishDraftById from the dashboard or the agent's curl.
-
-const BLOG_TASK_ID = 'blog-autoposter';
-const DEFAULT_BLOG_CRON = '0 2 * * *';
-const BLOG_TASK_PROMPT =
-  'Run the blog-autoposter skill (data/skills/blog-autoposter/SKILL.md): ' +
-  'research one genuinely interesting story, write the post yourself, ' +
-  'queue it in /home/dominic/Warden/blog-queue.json, publish it through ' +
-  'http://127.0.0.1:3200/api/blog/publish, and verify the live URL returns 200.';
-
-function syncBlogAutoposterTask(cfg: { enabled: boolean; cron: string }): void {
-  const cron = cfg.cron || DEFAULT_BLOG_CRON;
-  let nextRun: string | null = null;
-  try { nextRun = CronExpressionParser.parse(cron, { tz: TIMEZONE }).next().toISOString(); } catch {}
-  const status: 'active' | 'paused' = cfg.enabled ? 'active' : 'paused';
-  const existing = getTaskById(BLOG_TASK_ID);
-  if (existing) {
-    updateTask(BLOG_TASK_ID, {
-      schedule_type: 'cron', schedule_value: cron, status, prompt: BLOG_TASK_PROMPT,
-      ...(nextRun ? { next_run: nextRun } : {}),
-    });
-  } else {
-    createTask({
-      id: BLOG_TASK_ID, chat_jid: OWNER_JID, prompt: BLOG_TASK_PROMPT,
-      schedule_type: 'cron', schedule_value: cron, context_mode: 'isolated', kind: 'automation',
-      next_run: nextRun ?? new Date().toISOString(), status, created_at: new Date().toISOString(),
-    });
-  }
-}
-function ensureBlogAutoposterTask(): void {
-  if (getRouterState('tasks:no_seed') === '1') return;
-  syncBlogAutoposterTask(readBlogConfig());
-}
 
 export function startStatusServer(d: StatusDeps): void {
   deps = d;
@@ -4440,47 +4389,6 @@ export function startStatusServer(d: StatusDeps): void {
           return json(res, { ok: true });
         } catch (err: any) {
           return error(res, String(err?.message ?? err), 400);
-        }
-      }
-
-      // --- Blog Autoposter ---
-      if (pathname.startsWith('/api/blog/')) {
-        try {
-          if (pathname === '/api/blog/config' && req.method === 'GET') {
-            return json(res, readBlogConfig());
-          }
-          if (pathname === '/api/blog/config' && req.method === 'POST') {
-            const body = JSON.parse((await parseBody(req)).toString() || '{}');
-            const cfg = writeBlogConfig(body);
-            syncBlogAutoposterTask(cfg);
-            return json(res, cfg);
-          }
-          if (pathname === '/api/blog/queue' && req.method === 'GET') {
-            return json(res, { queue: getBlogQueue() });
-          }
-          // Quick RSS research for the agent (the skill uses this as one fast
-          // news sweep; deep reading is still WebFetch). Query is a topics hint.
-          if (pathname === '/api/blog/research' && req.method === 'POST') {
-            const body = JSON.parse((await parseBody(req)).toString() || '{}');
-            return json(res, await researchBlog(String(body.topicsHint || '')));
-          }
-          if (pathname === '/api/blog/history' && req.method === 'GET') {
-            return json(res, { history: getBlogHistory() });
-          }
-          if (pathname === '/api/blog/run' && req.method === 'POST') {
-            return json(res, await runBlogAutoposter());
-          }
-          if (pathname === '/api/blog/publish' && req.method === 'POST') {
-            const body = JSON.parse((await parseBody(req)).toString() || '{}');
-            return json(res, await publishDraftById(body.id));
-          }
-          if (pathname === '/api/blog/dismiss' && req.method === 'POST') {
-            const body = JSON.parse((await parseBody(req)).toString() || '{}');
-            return json(res, dismissDraft(body.id));
-          }
-          return error(res, 'not found', 404);
-        } catch (e) {
-          return error(res, String((e as Error)?.message || e), 500);
         }
       }
 
@@ -6955,7 +6863,6 @@ export function startStatusServer(d: StatusDeps): void {
     logger.info({ port: STATUS_PORT, host: bindHost }, 'Warden Dashboard started');
     try { ensureHeartbeatTask(); } catch (e) { logger.warn({ err: e }, 'Heartbeat seed failed'); }
     try { ensureTaskLoopTask(); } catch (e) { logger.warn({ err: e }, 'Task loop seed failed'); }
-    try { ensureBlogAutoposterTask(); } catch (e) { logger.warn({ err: e }, 'Blog autoposter seed failed'); }
     try { initMobile(); } catch (e) { logger.warn({ err: e }, 'mobile init failed'); }
   });
 

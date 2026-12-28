@@ -302,7 +302,6 @@
       else if (name === 'apikeys' && UD.loadUsageDashboard) UD.loadUsageDashboard();
       else if (name === 'actions' && UD.renderActions) UD.renderActions();
       else if (name === 'talk' && UD.initTalkView) UD.initTalkView();
-      else if (name === 'blog' && UD.loadBlog) UD.loadBlog();
     }
   }
   window.__localSwitchView = switchView;
