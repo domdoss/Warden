@@ -26,6 +26,7 @@ import {
   stripDoneEvidenceLine,
 } from './definition-of-done.js';
 import { parsePlanContract, resolveWorkingDirectory } from './plan-contract.js';
+import { getSyncAgentActivity, sendSyncAgentNudge } from './agent-spawn.js';
 
 export const TASK_LOOP_TASK_ID = 'task-loop-owner';
 
@@ -35,6 +36,7 @@ const CHECK_TIMEOUT_MS = 180_000;
 const MAX_GOAL_ROUNDS = 2;
 const REVIEW_TIMEOUT_MS = 90_000;
 const CHECK_IN_MS = 5 * 60_000;
+const WATCHDOG_POLL_MS = 5_000;
 const DATA_DIR = path.resolve(process.env.WARDEN_DATA_DIR || path.join(process.cwd(), 'data'));
 const LOOP_DIR = path.join(DATA_DIR, 'task-loop');
 const PLANS_DIR = path.join(LOOP_DIR, 'plans');
@@ -1092,21 +1094,41 @@ interface WorkerResult {
 async function executeWorker(run: Run, task: WorkTask, checklist: string): Promise<WorkerResult> {
   const { state, cfg, controller } = run;
   let healthBusy = false;
-  const watchdog = setInterval(() => {
+  let lastWatchAt = 0;
+  let lastWatchStreak = 0;
+  const runWatchdog = () => {
     if (healthBusy) return;
+    const act = state.jobId ? getSyncAgentActivity(state.jobId) : null;
+    const now = Date.now();
+    const streak = act?.researchStreak || 0;
+    const dueFallback = now - lastWatchAt >= CHECK_IN_MS;
+    // Start Mercury once when the read streak reaches 10; do not re-fire while
+    // the same streak keeps climbing (the worker moves several calls/second).
+    const dueChurn = !!act && streak >= 10 && lastWatchStreak < 10;
+    if (!dueFallback && !dueChurn) { lastWatchStreak = streak; return; }
     healthBusy = true;
+    lastWatchAt = now;
+    lastWatchStreak = streak;
     void (async () => {
-      const mins = Math.round((Date.now() - (state.startedAt ?? Date.now())) / 60_000);
+      const mins = Math.round((now - (state.startedAt ?? now)) / 60_000);
+      const secs = Math.round((now - (state.startedAt ?? now)) / 1000);
       try {
         const model = (getRouterState('mercury:model') || 'qwen3.5:0.8b').replace(/^local:/, '').trim();
+        const recent = act?.recent?.slice(-12) || [];
         const resp = await fetch(`${OLLAMA_URL}/api/chat`, {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           signal: AbortSignal.timeout(20_000),
           body: JSON.stringify({
-            model, stream: false, format: 'json', options: { temperature: 0, num_predict: 96 },
+            model, stream: false, format: 'json', options: { temperature: 0, num_predict: 160 },
             messages: [
-              { role: 'system', content: 'You are a task-loop watchdog. Reply only JSON {"ok":true|false,"note":"<=12 words"}. ok=false only if the worker looks stalled, looping, or failed.' },
-              { role: 'user', content: `task="${oneLine(task.title, 80)}" phase=${state.phase} elapsedMin=${mins} attempts=${Number(task.attempts) || 0} failures=${state.consecutiveFailures || 0}` },
+              {
+                role: 'system',
+                content: 'You are a task-loop watchdog observing a live worker. Return only JSON {"ok":true|false,"looping":true|false,"note":"<=12 words","nudge":"optional <=25 word instruction to worker"}. Set ok=false and looping=true when the recent tool calls are repeated read/search/inspection calls with no write or deliverable, or the worker is stalled/failed. When looping, give a concrete nudge telling it to stop probing, try a different concrete approach, or make the change now. Be concise.',
+              },
+              {
+                role: 'user',
+                content: `task="${oneLine(task.title, 80)}" job=${state.jobId || ''} phase=${state.phase} elapsed=${secs}s attempts=${Number(task.attempts) || 0} failures=${state.consecutiveFailures || 0} calls=${act?.calls ?? 'unknown'} readStreak=${act?.researchStreak ?? 'unknown'} idleSec=${act?.idle ?? 'unknown'} lastAction=${act?.lastAction || '(none)'} recentCalls=${JSON.stringify(recent)}`,
+              },
             ],
           }),
         });
@@ -1115,13 +1137,22 @@ async function executeWorker(run: Run, task: WorkTask, checklist: string): Promi
         let raw = String(body?.message?.content || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
         let verdict: any = null;
         try { verdict = JSON.parse(raw); } catch { const m = raw.match(/\{[\s\S]*\}/); if (m) try { verdict = JSON.parse(m[0]); } catch { /* ignore */ } }
-        if (verdict && verdict.ok === false) {
-          notify(run, `⚠ [${task.id}] health check: ${oneLine(verdict.note || 'not ok', 160)} (${mins}m, ${state.phase})`);
+        if (verdict && (verdict.ok === false || verdict.looping === true)) {
+          const note = oneLine(verdict.note || (verdict.looping ? 'worker appears to be looping' : 'not ok'), 160);
+          const nudge = oneLine(
+            typeof verdict.nudge === 'string' && verdict.nudge.trim()
+              ? verdict.nudge
+              : `Stop repeating reads/search probes — ${note}. Take a different concrete approach or make the change now.`,
+            260,
+          );
+          const sent = state.jobId ? sendSyncAgentNudge(state.jobId, nudge) : false;
+          notify(run, `⚠ [${task.id}] Mercury health check: ${note}${sent ? ' — nudged worker' : ''} (${mins}m, ${state.phase}, readStreak=${act?.researchStreak ?? '?'})`);
         }
       } catch { /* health check is advisory only */ }
       finally { healthBusy = false; }
     })();
-  }, CHECK_IN_MS);
+  };
+  const watchdog = setInterval(runWatchdog, WATCHDOG_POLL_MS);
   watchdog.unref();
   const clear = () => clearInterval(watchdog);
   controller.signal.addEventListener('abort', clear, { once: true });
