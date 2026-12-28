@@ -5,7 +5,7 @@
 (() => {
   'use strict';
 
-  const FRAME_SRC = 'business.html?embed=1';
+  const FRAME_SRC = 'business.html?embed=1&v=2';
 
   function currentTheme() {
     return document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
