@@ -43,6 +43,7 @@ function createSchema(database: Database.Database): void {
       idea TEXT DEFAULT '',
       attachment TEXT DEFAULT '',
       channel TEXT,
+      conversation_id TEXT DEFAULT 'main',
       PRIMARY KEY (id, chat_jid),
       FOREIGN KEY (chat_jid) REFERENCES chats(jid)
     );
@@ -598,6 +599,7 @@ export function initDatabase(): void {
   // throw "no such column: channel" before the post-createSchema migration
   // could add it. ALTER fails harmlessly if the column already exists.
   try { db.exec(`ALTER TABLE messages ADD COLUMN channel TEXT`); } catch { /* already exists */ }
+  try { db.exec(`ALTER TABLE messages ADD COLUMN conversation_id TEXT DEFAULT 'main'`); } catch { /* already exists */ }
 
   createSchema(db);
 
@@ -995,7 +997,7 @@ export function clearChatMessages(chatJid: string): void {
  */
 export function storeMessage(msg: NewMessage): void {
   db.prepare(
-    `INSERT OR REPLACE INTO messages (id, chat_jid, sender, sender_name, content, timestamp, is_from_me, is_bot_message, idea, attachment, channel) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT OR REPLACE INTO messages (id, chat_jid, sender, sender_name, content, timestamp, is_from_me, is_bot_message, idea, attachment, channel, conversation_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     msg.id,
     OWNER_JID,
@@ -1008,6 +1010,7 @@ export function storeMessage(msg: NewMessage): void {
     msg.idea || '',
     msg.attachment || '',
     msg.channel || null,
+    msg.conversation_id || 'main',
   );
 }
 
@@ -1069,7 +1072,7 @@ export function getNewMessages(
   // Subquery takes the N most recent, outer query re-sorts chronologically.
   const sql = `
     SELECT * FROM (
-      SELECT id, chat_jid, sender, sender_name, content, timestamp, is_from_me
+      SELECT id, chat_jid, sender, sender_name, content, timestamp, is_from_me, conversation_id
       FROM messages
       WHERE timestamp > ? AND chat_jid IN (${placeholders})
         AND is_bot_message = 0 AND content NOT LIKE ?
@@ -1187,7 +1190,7 @@ export function getMessagesSince(
   const placeholders = jids.map(() => '?').join(',');
   const sql = `
     SELECT * FROM (
-      SELECT id, chat_jid, sender, sender_name, content, timestamp, is_from_me, idea
+      SELECT id, chat_jid, sender, sender_name, content, timestamp, is_from_me, idea, conversation_id
       FROM messages
       WHERE chat_jid IN (${placeholders}) AND timestamp > ?
         AND is_bot_message = 0 AND content NOT LIKE ?
@@ -1212,6 +1215,7 @@ export function getMessagesForDashboard(
   sinceTimestamp: string,
   limit: number = 200,
   idea?: string,
+  conversationId: string = 'main',
 ): NewMessage[] {
   const jids = [OWNER_JID];
   const placeholders = jids.map(() => '?').join(',');
@@ -1220,18 +1224,19 @@ export function getMessagesForDashboard(
     : `AND (idea = '' OR idea IS NULL)`;
   const sql = `
     SELECT * FROM (
-      SELECT id, chat_jid, sender, sender_name, content, timestamp, is_from_me, is_bot_message, attachment, channel
+      SELECT id, chat_jid, sender, sender_name, content, timestamp, is_from_me, is_bot_message, attachment, channel, conversation_id
       FROM messages
       WHERE chat_jid IN (${placeholders}) AND timestamp > ?
         AND content != '' AND content IS NOT NULL
+        AND COALESCE(conversation_id, 'main') = ?
         ${ideaFilter}
       ORDER BY timestamp DESC
       LIMIT ?
     ) ORDER BY timestamp
   `;
   const params = idea !== undefined && idea !== ''
-    ? [...jids, sinceTimestamp, idea, limit]
-    : [...jids, sinceTimestamp, limit];
+    ? [...jids, sinceTimestamp, conversationId, idea, limit]
+    : [...jids, sinceTimestamp, conversationId, limit];
   const rows = db.prepare(sql).all(...params) as NewMessage[];
   // Display-only: strip prompt blocks wrapped in <!--hidden--> ... <!--/hidden-->
   // — per-turn context a channel injects into the message text for the

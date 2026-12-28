@@ -7,8 +7,8 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="manifest" href="/manifest.json">
-<link rel="icon" type="image/png" href="/warden-logo.png">
-<link rel="apple-touch-icon" href="/warden-logo.png">
+<link rel="icon" type="image/png" href="/dockbox-logo.png">
+<link rel="apple-touch-icon" href="/dockbox-logo.png">
 <title>Warden - Dashboard</title>
 <meta name="description" content="Warden Dashboard - Chat, tasks, files, email, vault, and settings.">
 <meta name="robots" content="noindex, nofollow">
@@ -19,8 +19,8 @@
 /* Meridian: light theme is the default. Applied before first paint
    to avoid a theme flash; app.js initTheme() re-applies the same. */
 (function(){
-  var t = localStorage.getItem('warden-theme');
-  if (!t) { t = 'light'; try { localStorage.setItem('warden-theme', 'light'); } catch(e){} }
+  var t = localStorage.getItem('dockbox-theme');
+  if (!t) { t = 'light'; try { localStorage.setItem('dockbox-theme', 'light'); } catch(e){} }
   if (t === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
 })();
 </script>
@@ -89,7 +89,7 @@
   <!-- Sidebar -->
   <aside class="sidebar" id="sidebar">
     <div class="sidebar-logo">
-      <img src="/warden-logo.png" alt="Warden" class="sidebar-logo-img">
+      <img src="/dockbox-logo.png" alt="Warden" class="sidebar-logo-img">
       <button id="btnSidebarToggle" onclick="UserDash.toggleSidebar()" aria-label="Toggle sidebar">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
       </button>
@@ -1397,7 +1397,7 @@ In parallel, delegate to Atlas: (1) screenshot example.com, AND (2) fetch the ti
       </ul>
 
       <h4 style="margin:18px 0 8px;font-size:1rem">Audit</h4>
-      <p style="margin:0 0 4px">The sidebar button "Run audit" kicks off 100 scenarios against Warden through the chat API. It takes 15–45 minutes, and Warden is busy the whole time. When it's done, the log is at <code>/tmp/audit-100-run.log</code> — paste it back into Warden and ask it to fix any failures. If Warden itself is broken, run it from a console agent runner (Claude Code) in the warden directory.</p>
+      <p style="margin:0 0 4px">The sidebar button "Run audit" kicks off 100 scenarios against Warden through the chat API. It takes 15–45 minutes, and Warden is busy the whole time. When it's done, the log is at <code>/tmp/audit-100-run.log</code> — paste it back into Warden and ask it to fix any failures. If Warden itself is broken, run it from a console agent runner (Claude Code) in the dockbox directory.</p>
     </div>
     <div style="padding:10px 22px;border-top:1px solid var(--border);display:flex;justify-content:flex-end">
       <button class="btn btn-primary btn-sm" onclick="closeHelpModal()">Got it</button>
@@ -1417,7 +1417,7 @@ In parallel, delegate to Atlas: (1) screenshot example.com, AND (2) fetch the ti
       <p style="margin:0 0 12px;font-size:.9rem">When the audit is done, the log is at <code style="background:var(--input-bg);padding:2px 6px;border-radius:4px">/tmp/audit-100-run.log</code>. To fix any failures:</p>
       <ol style="margin:0 0 12px 18px;font-size:.9rem;line-height:1.5">
         <li>Open Warden chat and paste: <code style="background:var(--input-bg);padding:2px 6px;border-radius:4px">cat /tmp/audit-100-run.log</code> — then ask Warden to go through it, fix any glaring issues, and report back.</li>
-        <li>If Warden itself is broken, open a terminal and run your favourite console-based agent runner (Claude Code) in the warden directory, then paste the audit log and ask it to fix the issues.</li>
+        <li>If Warden itself is broken, open a terminal and run your favourite console-based agent runner (Claude Code) in the dockbox directory, then paste the audit log and ask it to fix the issues.</li>
       </ol>
       <div style="display:flex;align-items:center;gap:10px;margin-top:14px">
         <button class="btn btn-primary btn-sm" onclick="startAudit()">Start audit</button>

@@ -1,5 +1,5 @@
 /* ============================================================
-   WARDEN — MERIDIAN EXTRAS (premium interaction/motion layer)
+   DOCKBOX — MERIDIAN EXTRAS (premium interaction/motion layer)
    Loaded AFTER app.js. Never edits app.js; talks to it only via
    the UserDash export (guarded), the DOM, and localStorage.
    Companion CSS lives in css/harbor.css §22 "MERIDIAN MOTION".
@@ -417,7 +417,7 @@
       el.dataset.crew = m[1];
       el.dataset.crewInitial = CREW_INITIALS[m[1]];
     } else {
-      el.dataset.crew = 'warden';            // generic assistant → Warden mark
+      el.dataset.crew = 'dockbox';            // generic assistant → Warden mark
       el.dataset.crewInitial = 'D';
     }
   }

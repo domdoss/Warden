@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Warden — Safety &amp; Guardrails</title>
-<link rel="stylesheet" href="/css/style.css">
+<link rel="stylesheet" href="../css/style.css?v=4">
 <style>
   .help-page { background: var(--bg); }
   .help-shell { max-width: 880px; margin: 0 auto; padding: 28px 28px 80px; }
@@ -42,10 +42,25 @@
   .see-also-grid a strong { font-size: 13px; font-weight: 600; }
   .see-also-grid a small { color: var(--text-faint); font-family: var(--font-mono); font-size: 10px; }
 </style>
-</head>
+<script>
+  try {document.documentElement.dataset.theme=localStorage.getItem('dockbox-theme')==='light'?'light':'dark'} catch {}
+</script>
+<style>
+  body.help-page {overflow:auto;height:auto}
+  .help-page .help-hero-icon {box-shadow:none;background:var(--accent-soft);border:1px solid var(--line-accent)}
+  .help-page .help-hero h1 {font:700 32px/1.15 var(--display);letter-spacing:-.035em}
+  .help-page .help-shell {padding:clamp(16px,4vw,40px) clamp(15px,4vw,32px) 60px;overflow-wrap:anywhere}
+  .help-page .help-nav {flex-wrap:wrap;gap:7px;font-family:var(--font)}
+  .help-page .help-nav a {font-weight:600;color:var(--accent)}
+  @media(max-width:630px){
+    .help-page .help-hero {display:flex;flex-direction:column;align-items:start}
+    .help-page .help-shell [class*="-grid"] {grid-template-columns:minmax(0,1fr)}
+    .help-page pre {overflow:auto;max-width:100%}
+  }
+</style></head>
 <body class="help-page">
 <div class="help-shell">
-  <nav class="help-nav"><a href="/index.html">← Dashboard</a><span class="crumb">/ help / safety</span></nav>
+  <nav class="help-nav"><a href="../index.html">← Dashboard</a><span class="crumb">/ help / safety</span></nav>
   <header class="help-hero">
     <div class="help-hero-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg></div>
     <div><h1>Safety &amp; guardrails</h1><p>Warden has full filesystem, network, email, and scheduling powers on the machine it runs on. It can do a lot — including damage. This page is the short list of rules that keep you from getting burned.</p></div>
@@ -99,12 +114,12 @@
 
   <div class="help-section-label"><span>↗</span> See also</div>
   <div class="see-also-grid">
-    <a href="/help/not-a-chatbot.html"><strong>Not a chatbot</strong><small>mental model</small></a>
-    <a href="/help/agents.html"><strong>Agents</strong><small>what each can do</small></a>
-    <a href="/help/settings.html"><strong>Settings</strong><small>model + tool config</small></a>
-    <a href="/help/skills.html"><strong>Skills</strong><small>workflow capture</small></a>
-    <a href="/help/council.html"><strong>The Council</strong><small>high-stakes decisions</small></a>
-    <a href="/help/atlas.html"><strong>Asking Atlas</strong><small>browser patterns</small></a>
+    <a href="../help/not-a-chatbot.html"><strong>Not a chatbot</strong><small>mental model</small></a>
+    <a href="../help/agents.html"><strong>Agents</strong><small>what each can do</small></a>
+    <a href="../help/settings.html"><strong>Settings</strong><small>model + tool config</small></a>
+    <a href="../help/skills.html"><strong>Skills</strong><small>workflow capture</small></a>
+    <a href="../help/council.html"><strong>The Council</strong><small>high-stakes decisions</small></a>
+    <a href="../help/atlas.html"><strong>Asking Atlas</strong><small>browser patterns</small></a>
   </div>
 </div>
 </body>

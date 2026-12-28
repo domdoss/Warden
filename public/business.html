@@ -1,131 +1,66 @@
 <!doctype html>
-<html lang="en" data-theme="light">
+<html lang="en" data-theme="warden-dark">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Warden — Work</title>
-  <meta name="description" content="Warden for business: chat, plan, and let the task loop do the work.">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='2' y='2' width='20' height='20' rx='6' fill='%232f5fe0'/%3E%3Cpath d='M6.5 8l2.2 7 3.3-5.2L15.3 15l2.2-7' fill='none' stroke='white' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="/css/business.css?v=5">
+  <meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Work · Warden OS</title>
+  <link rel="stylesheet" href="css/business.css?v=4">
+  <script src="js/business.js?v=4" defer></script>
 </head>
 <body>
   <header class="topbar">
-    <div class="brand">
-      <span class="brand-mark" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none"><path d="M5.5 7.5 8 16l4-6.2L16 16l2.5-8.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      </span>
-      <span class="brand-name">Warden</span>
-      <span class="brand-tag">Work</span>
+    <div class="brand"><img src="icons/warden.svg" width="30" alt=""><strong class="brand-name">Warden Work</strong></div>
+    <div class="model-pickers">
+      <label class="model-pick"><span class="model-pick-label">Warden</span><span class="select-wrap"><select id="pickWarden"><option>Default</option></select></span></label>
+      <label class="model-pick"><span class="model-pick-label">Taskmaster</span><span class="select-wrap"><select id="pickTaskmaster"><option>Default</option></select></span></label>
     </div>
     <div class="topbar-right">
-      <div class="model-pickers">
-        <label class="model-pick">
-          <span class="model-pick-label">Warden</span>
-          <span class="select-wrap"><select id="pickWarden" aria-label="Warden chat model"></select><span class="select-chevron" aria-hidden="true"></span></span>
-        </label>
-        <label class="model-pick">
-          <span class="model-pick-label">Taskmaster</span>
-          <span class="select-wrap"><select id="pickTaskmaster" aria-label="Taskmaster execution model"></select><span class="select-chevron" aria-hidden="true"></span></span>
-        </label>
-      </div>
-      <span class="conn" id="conn" title="Connection to the local Warden service"><span class="conn-dot"></span><span class="conn-text" id="connText">Connecting</span></span>
-      <button class="icon-btn" id="themeToggle" type="button" title="Toggle light / dark" aria-label="Toggle light or dark theme"></button>
+      <span id="conn" class="conn"><span class="conn-dot"></span><span class="conn-text" id="connText">Connecting</span></span>
+      <button class="icon-btn" id="refreshBtn" aria-label="Refresh work" title="Refresh"><svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round"><path d="M21 3v6h-6M3 21v-6h6M4 9a8.5 8.5 0 0115-3l2 3M3 15l2 3a8.5 8.5 0 0015-3"/></svg></button>
+      <button class="icon-btn" id="themeToggle" aria-label="Change theme"></button>
     </div>
   </header>
-
   <main class="workspace">
-    <!-- Chat with Warden (Atlas) -->
-    <section class="pane chat-pane" aria-label="Chat with Warden">
-      <header class="pane-head">
-        <div class="pane-title">
-          <span class="avatar avatar-warden" aria-hidden="true">W</span>
-          <div>
-            <h1>Warden</h1>
-            <p class="pane-sub" id="wardenSub">Plan mode · off</p>
-          </div>
-        </div>
-        <span class="chip-btn chip-static" id="planModeBadge" title="Plan mode turns on when you send a message in this tab">
-          <span class="chip-dot" aria-hidden="true"></span>Plan mode
-        </span>
-      </header>
-      <div class="messages" id="messages" role="log" aria-live="polite" aria-label="Conversation">
-        <div class="empty">Connecting to Warden…</div>
+    <section class="pane chat-pane" aria-label="Planning conversation">
+      <div class="pane-head">
+        <div class="pane-title"><h1>Work chat</h1></div>
+        <div class="chip-btn chip-static" id="planModeBadge"><span id="wardenSub">Plan mode</span></div>
       </div>
+      <div class="messages" id="messages"><div class="empty"><strong>Start a plan</strong>Describe what you want to accomplish.</div></div>
       <div class="composer">
         <div class="composer-box">
-          <textarea id="chatInput" rows="1" placeholder="Message Warden…" autocomplete="off" spellcheck="true" aria-label="Message Warden"></textarea>
-          <button id="sendBtn" class="send-btn" type="button" aria-label="Send message" title="Send">
-            <svg viewBox="0 0 24 24" fill="none"><path d="M12 19V5M12 5l-6 6M12 5l6 6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          </button>
+          <textarea rows="2" id="chatInput" aria-label="Message Warden" placeholder="Describe the work to plan…"></textarea>
+          <button class="send-btn" id="sendBtn" aria-label="Send" title="Send"><svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
         </div>
-        <div class="composer-hint">
-          <span>Enter to send · Shift+Enter for a new line</span>
-          <span class="typing" id="typingHint"></span>
-        </div>
+        <div class="composer-hint"><span>Sending here enables plan mode.</span><span id="typingHint" role="status"></span></div>
       </div>
     </section>
-
-    <!-- Work plan + task loop (front and center) -->
-    <section class="pane plan-pane" aria-label="Work plan and task loop">
-      <header class="pane-head plan-head">
-        <div class="pane-title">
-          <div>
-            <h1>Work plan</h1>
-            <p class="pane-sub">Task mode</p>
-          </div>
-        </div>
-        <div class="plan-controls">
-          <span class="select-wrap select-wrap--md">
-            <select id="projectSelect" aria-label="Project"></select>
-            <span class="select-chevron" aria-hidden="true"></span>
-          </span>
-          <button class="icon-btn" id="refreshBtn" type="button" title="Refresh" aria-label="Refresh">
-            <svg viewBox="0 0 24 24" fill="none"><path d="M20 11a8 8 0 1 0-.6 4M20 5v6h-6" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          </button>
-        </div>
-      </header>
-      <div class="plan-scroll" id="planScroll">
-        <section class="loop-card" id="loopCard">
-          <div class="loop-top">
-            <div class="loop-status">
-              <span class="pulse-dot" aria-hidden="true"></span>
-              <div>
-                <div class="loop-title">Task loop</div>
-                <div class="loop-sub">Loading loop status…</div>
-              </div>
-            </div>
-          </div>
-        </section>
-        <section class="stats" id="stats" aria-label="Task counts"></section>
-        <section class="plan-desc" id="planDesc"></section>
-        <section class="tasks-section">
+    <section class="pane plan-pane" aria-label="Project and tasks">
+      <div class="pane-head plan-head">
+        <h1>Project plan</h1>
+        <div class="plan-controls"><span class="select-wrap select-wrap--md"><select aria-label="Project" id="projectSelect"><option>No projects</option></select></span></div>
+      </div>
+      <div class="plan-scroll">
+        <div id="planDesc" class="plan-desc"></div>
+        <div id="loopCard" class="loop-card"></div>
+        <div id="stats" class="stats"></div>
+        <div class="tasks-section">
           <div class="tasks-head">
             <h2>Tasks <span class="count" id="taskCount">0</span></h2>
-            <div class="filters" id="filters" role="tablist" aria-label="Filter tasks">
-              <button type="button" data-filter="all" class="is-active">All</button>
-              <button type="button" data-filter="open">Open</button>
-              <button type="button" data-filter="review">Review</button>
-              <button type="button" data-filter="done">Done</button>
+            <div class="filters" id="filters">
+              <button data-filter="all" class="is-active">All</button>
+              <button data-filter="open">Open</button>
+              <button data-filter="review">Review</button>
+              <button data-filter="done">Done</button>
             </div>
           </div>
-          <div class="task-list" id="taskList">
-            <div class="empty">Loading plan…</div>
-          </div>
-        </section>
+          <div class="task-list" id="taskList"></div>
+        </div>
       </div>
     </section>
   </main>
-
-  <div class="busy-overlay" id="busyOverlay" hidden aria-live="polite">
-    <div class="busy-card" role="status">
-      <div class="busy-spinner" aria-hidden="true"></div>
-      <div class="busy-title">Someone else is generating a response</div>
-      <div class="busy-text">You can respond when this is done.</div>
-    </div>
-  </div>
-
-  <div class="toast" id="toast" role="status" aria-live="polite"></div>
-
-  <script src="/js/business.js?v=6"></script>
+  <div class="busy-overlay" id="busyOverlay" hidden><div class="busy-card" role="status"><span class="busy-spinner"></span><strong class="busy-title">Warden is handling another request</strong></div></div>
+  <div id="toast" class="toast" role="status"></div>
 </body>
 </html>

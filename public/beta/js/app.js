@@ -1042,9 +1042,9 @@
       const d = await api('/api/process-logs?lines=1');
       const sizes = d.sizes || {};
       el.innerHTML = `
-        <div class="setting-row"><label>Stdout</label><span class="mono"><code>logs/warden.log</code> · ${esc(fmtBytes(sizes.stdout))}</span></div>
-        <div class="setting-row"><label>Stderr</label><span class="mono"><code>logs/warden.error.log</code> · ${esc(fmtBytes(sizes.stderr))}</span></div>
-        <div class="setting-row"><label>Access</label><span class="dim">Process Logs tab · shell: <code>tail -f logs/warden.log</code></span></div>
+        <div class="setting-row"><label>Stdout</label><span class="mono"><code>logs/dockbox.log</code> · ${esc(fmtBytes(sizes.stdout))}</span></div>
+        <div class="setting-row"><label>Stderr</label><span class="mono"><code>logs/dockbox.error.log</code> · ${esc(fmtBytes(sizes.stderr))}</span></div>
+        <div class="setting-row"><label>Access</label><span class="dim">Process Logs tab · shell: <code>tail -f logs/dockbox.log</code></span></div>
         <div class="setting-row"><label>Retention</label><span class="dim">No automatic rotation. Delete manually with the button below when size grows.</span></div>
         <div class="setting-row"><label>Delete</label><span class="dim">Truncates both log files to 0 bytes. Irreversible.</span></div>
       `;
@@ -1054,7 +1054,7 @@
   }
 
   async function truncateLogs() {
-    if (!confirm('Delete both warden.log and warden.error.log? This cannot be undone.')) return;
+    if (!confirm('Delete both dockbox.log and dockbox.error.log? This cannot be undone.')) return;
     try {
       await postJson('/api/process-logs', { action: 'truncate' });
       toast('Logs truncated', 'success');
@@ -2195,7 +2195,7 @@
     const cur = document.documentElement.getAttribute('data-theme') || 'dark';
     const next = cur === 'dark' ? 'light' : 'dark';
     document.documentElement.setAttribute('data-theme', next);
-    try { localStorage.setItem('warden-theme', next); } catch {}
+    try { localStorage.setItem('dockbox-theme', next); } catch {}
   }
 
   // ============================================================= Notifications (SSE + polling)

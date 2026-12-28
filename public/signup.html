@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Sign Up — Warden</title>
 <meta name="description" content="Start your 7-day free trial of Warden. No credit card required.">
-<link rel="icon" type="image/png" href="/warden-logo.png">
+<link rel="icon" type="image/png" href="/dockbox-logo.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=GFS+Didot&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -392,7 +392,7 @@ nav .container {
 <!-- == Navigation == -->
 <nav>
   <div class="container">
-    <a href="/" class="logo"><img src="/warden-logo.png" alt="" class="logo-icon"><span class="logo-text">Warden</span></a>
+    <a href="/" class="logo"><img src="/dockbox-logo.png" alt="" class="logo-icon"><span class="logo-text">Warden</span></a>
     <div class="nav-links">
       <a href="/pages/pricing.html">Pricing</a>
       <a href="/pages/product.html">Product</a>
@@ -406,7 +406,7 @@ nav .container {
 <div class="signup-wrapper">
   <div class="signup-card">
     <div class="card-header">
-      <img src="/warden-logo.png" alt="Warden">
+      <img src="/dockbox-logo.png" alt="Warden">
       <h1>Start your free trial</h1>
       <p>7 days free. No credit card required.</p>
     </div>
@@ -489,7 +489,7 @@ function updateSlug() {
   var slug = val.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
   var preview = document.getElementById('slugPreview');
   if (slug) {
-    preview.innerHTML = 'Your login URL: <span>warden.dev/' + slug + '</span>';
+    preview.innerHTML = 'Your login URL: <span>dockbox.dev/' + slug + '</span>';
   } else {
     preview.textContent = '';
   }

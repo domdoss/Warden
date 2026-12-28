@@ -16,3 +16,5 @@ results/
 *.jsonl
 node_modules
 container/agent-runner/node_modules
+
+*.apk

@@ -7,8 +7,8 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="manifest" href="/manifest.json">
-<link rel="icon" type="image/png" href="/warden-logo.png">
-<link rel="apple-touch-icon" href="/warden-logo.png">
+<link rel="icon" type="image/png" href="/dockbox-logo.png">
+<link rel="apple-touch-icon" href="/dockbox-logo.png">
 <title>Warden User Demo</title>
 <meta name="description" content="Warden User Dashboard - Chat, files, tasks, and automations.">
 <meta name="robots" content="noindex, nofollow">
@@ -49,7 +49,7 @@
   <!-- Sidebar -->
   <aside class="sidebar" id="sidebar">
     <div class="sidebar-logo">
-      <img src="/warden-logo.png" alt="Warden" class="sidebar-logo-img">
+      <img src="/dockbox-logo.png" alt="Warden" class="sidebar-logo-img">
     </div>
     <nav class="sidebar-nav">
       <a class="nav-item active" data-view="home" data-tooltip="Home">
@@ -1313,8 +1313,8 @@ Write what you want the AI to do periodically. For example:
 
 <script>
 // Demo mode — intercept all API calls, return mock data
-localStorage.setItem('warden-user-session','demo');
-localStorage.setItem('warden-user-id','demo-user');
+localStorage.setItem('dockbox-user-session','demo');
+localStorage.setItem('dockbox-user-id','demo-user');
 (function(){
 var R=function(d){return Promise.resolve(new Response(JSON.stringify(d),{status:200,headers:{'Content-Type':'application/json'}}))};
 var now=new Date().toISOString();

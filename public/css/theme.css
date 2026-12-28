@@ -1,0 +1,62 @@
+@import url("../fonts/fonts.css");
+
+/* Shared by the dashboard, sign-in, reference pages and embedded Work. */
+:root {
+  color-scheme: dark;
+  --bg:#09090b; --bg-deep:#070709; --rail-bg:#101012; --surface:#141417;
+  --surface-2:#1b1b1f; --surface-3:#25252b; --bg-elev:#17171a;
+  --border:#2c2c31; --border-soft:#222226; --border-hi:#424248;
+  --text:#f6f5f6; --text-dim:#b4b3bb; --text-faint:#909098;
+  --accent:#ff4754; --accent-hi:#ff6972; --accent-dim:#c4192b;
+  --primary:#e52436; --primary-hover:#ff3546; --accent-ink:#fff;
+  --accent-soft:#fd324218; --line-accent:#f5364536;
+  --danger:#ff626c; --danger-soft:#f22d4318;
+  --ok:#5dd8a0; --ok-soft:#39d09118; --warn:#efb95d; --warn-soft:#edaf401a;
+  --info:#89b5fa; --info-soft:#4798fb1a; --violet:#bf9df8; --violet-soft:#aa78f21a;
+  --backdrop:#000a; --ring:#ff364932; --glass:#141417e6;
+  --shadow-1:0 2px 4px #0001; --shadow-2:0 8px 32px #0004; --shadow-3:0 24px 76px #0008;
+  --font:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;
+  --display:"DM Sans",var(--font);
+  --font-mono:"JetBrains Mono",ui-monospace,monospace;
+  --r-sm:7px; --r-md:9px; --r-lg:14px; --r-xl:18px;
+  --glow:0 0 0 3px var(--ring);
+  --bubble-user:var(--surface-2); --bubble-bot:transparent;
+  --accent-2:var(--warn); --accent-2-soft:var(--warn-soft);
+  --gold:var(--warn); --gold-soft:var(--warn-soft); --cyan:var(--info); --cyan-soft:var(--info-soft);
+  --accent-hover:var(--primary-hover); --text2:var(--text-dim); --text3:var(--text-faint);
+  --rail-w:248px; --header-h:66px; --drawer-w:660px; --padding:clamp(20px,3vw,54px);
+  --scene:url("../icons/citadel-dark.webp"); --blend:screen;
+}
+:root[data-theme="light"] {
+  color-scheme:light;
+  --bg:#f8fafd; --bg-deep:#f1f4f9; --rail-bg:#fff; --surface:#fff;
+  --surface-2:#f1f5fa; --surface-3:#e7edf6; --bg-elev:#fff;
+  --border:#dce3ee; --border-soft:#e7ecf3; --border-hi:#c9d3e1;
+  --text:#14233f; --text-dim:#43546f; --text-faint:#61728a;
+  --accent:#2055b6; --accent-hi:#153d8f; --accent-dim:#184596;
+  --primary:#215bc6; --primary-hover:#194aa8;
+  --accent-soft:#eaf1ff; --line-accent:#ccddfc;
+  --danger:#b52537; --danger-soft:#fceff0;
+  --ok:#07724e; --ok-soft:#e6f8f0; --warn:#95510c; --warn-soft:#fff3d9;
+  --info:#285ea8; --info-soft:#eaf3ff; --violet:#6645a9; --violet-soft:#f1ecff;
+  --backdrop:#0c1d383d; --ring:#235dcd24; --glass:#ffffffeb;
+  --shadow-1:0 2px 4px #17284706; --shadow-2:0 6px 24px #1631640b,0 1px 3px #16316408;
+  --shadow-3:0 24px 76px #122a5629; --scene:url("../icons/citadel-light.webp"); --blend:multiply;
+}
+.crest {color:var(--primary); width:35px; height:38px; flex:none}
+.word {font:800 18px/1 var(--display); letter-spacing:1.8px; color:var(--text)}
+.word span {color:var(--accent);font-weight:700; letter-spacing:.6px;margin-left:4px}
+.citadel {
+  background:var(--scene) center center / auto 100% no-repeat;
+  mix-blend-mode:var(--blend);
+  mask-image:linear-gradient(to bottom,transparent,black 8% 77%,transparent 98%),
+      linear-gradient(to right,transparent 0%,black 19% 81%,transparent 100%);
+  mask-composite:intersect;
+  pointer-events:none;
+}
+:focus-visible {outline:2px solid var(--accent);outline-offset:2px}
+::selection {background:var(--primary);color:#fff}
+input {accent-color:var(--primary)}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
+}

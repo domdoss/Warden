@@ -7,8 +7,8 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="manifest" href="/manifest.json">
-<link rel="icon" type="image/png" href="/warden-logo.png">
-<link rel="apple-touch-icon" href="/warden-logo.png">
+<link rel="icon" type="image/png" href="/dockbox-logo.png">
+<link rel="apple-touch-icon" href="/dockbox-logo.png">
 <title>Warden Admin Demo</title>
 <meta name="description" content="Warden Admin Dashboard - Manage groups, users, and system configuration.">
 <meta name="robots" content="noindex, nofollow">
@@ -26,7 +26,7 @@
   <!-- Sidebar -->
   <aside class="sidebar" id="sidebar">
     <div class="sidebar-logo">
-      <img src="/warden-logo.png" width="28" height="28" alt="" style="border-radius:6px">
+      <img src="/dockbox-logo.png" width="28" height="28" alt="" style="border-radius:6px">
       <span class="sidebar-logo-text">Warden</span>
     </div>
     <nav class="sidebar-nav">
@@ -76,7 +76,7 @@
         <svg class="nav-icon fs-icon-compress" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none"><path d="M8 3v3a2 2 0 01-2 2H3"/><path d="M21 8h-3a2 2 0 01-2-2V3"/><path d="M3 16h3a2 2 0 012 2v3"/><path d="M16 21v-3a2 2 0 012-2h3"/></svg>
         <span>Fullscreen</span>
       </a>
-      <a class="nav-item" onclick="localStorage.removeItem('warden-admin-session');window.location.href='/login'" style="opacity:0.7;cursor:pointer;" data-tooltip="Logout">
+      <a class="nav-item" onclick="localStorage.removeItem('dockbox-admin-session');window.location.href='/login'" style="opacity:0.7;cursor:pointer;" data-tooltip="Logout">
         <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
         <span>Logout</span>
       </a>
@@ -795,7 +795,7 @@
     <div class="modal-body">
       <div class="form-group">
         <label class="form-label">Session Name</label>
-        <input type="text" id="addSessionName" class="form-input" placeholder="e.g. warden">
+        <input type="text" id="addSessionName" class="form-input" placeholder="e.g. dockbox">
       </div>
     </div>
     <div class="modal-footer">
@@ -867,7 +867,7 @@
 
 <script>
 // Demo mode — intercept all API calls, return mock data, load the real dashboard JS
-localStorage.setItem('warden-admin-session','demo');
+localStorage.setItem('dockbox-admin-session','demo');
 (function(){
 var R=function(d){return Promise.resolve(new Response(JSON.stringify(d),{status:200,headers:{'Content-Type':'application/json'}}))};
 var now=new Date().toISOString();

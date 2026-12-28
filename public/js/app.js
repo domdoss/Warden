@@ -36,6 +36,7 @@
   const STATE = {
     currentView: 'chat',
     currentJid: 'owner@local',
+    currentConversation: (function () { try { return localStorage.getItem('warden-active-conv') || 'main'; } catch (e) { return 'main'; } })(),
     chatLastTs: '',
     polling: false,
     pollTimer: null,
@@ -275,6 +276,7 @@
     if (v) v.classList.add('active');
     qsa('.rail-btn[data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === name));
     closeDrawer();
+    document.dispatchEvent(new CustomEvent('warden:view',{detail:name}));
     if (name === 'tasks') refreshTasks();
     else if (name === 'skills') { refreshSkills(); refreshMcp(); }
     else if (name === 'activity') refreshActivity();
@@ -335,6 +337,7 @@
   async function pollStatus() {
     try {
       const d = await api('/api/status');
+      if (!d || typeof d !== 'object') throw new Error('Warden unavailable');
       STATE.cachedStatus = d;
       if (d.assistant) { STATE.assistantName = d.assistant; $('assistantName').textContent = d.assistant.toUpperCase(); }
       if (d.localAssistant) STATE.localAssistantName = d.localAssistant;
@@ -366,6 +369,7 @@
       // (foreground), and the latest supervisor note in d.progress.
       const progress = d.progress || [];
       renderOversight(d);
+      if (STATE.currentView === 'activity') refreshActivity();
       syncThinkingBar();
       renderStreamingReply();
 
@@ -373,6 +377,7 @@
       $('btnStop').disabled = !active;
     } catch (e) {
       $('statusDot').className = 'dot dead';
+      if (STATE.currentView === 'activity') $('activityStatusPill').textContent = 'Disconnected';
     }
   }
 
@@ -467,13 +472,21 @@
 
   // ============================================================= Chat
   async function loadMessages() {
+    const request = ++historyRequest;
+    const chatId = STATE.currentConversation;
     try {
       const url = '/api/messages?jid=' + encodeURIComponent(STATE.currentJid) +
+        '&conversation_id=' + encodeURIComponent(STATE.currentConversation) +
         '&limit=200&idea=' + encodeURIComponent(STATE.currentIdea);
       const d = await api(url);
-      renderMessages(d.messages || []);
-      if (d.messages && d.messages.length) {
-        STATE.chatLastTs = d.messages[d.messages.length - 1].timestamp;
+      // A slow response from the previous chat must never replace the current one.
+      if (request !== historyRequest || chatId !== STATE.currentConversation) return;
+      const rows = (d.messages || []).filter(m => !m.conversation_id || m.conversation_id === chatId);
+      const first = rows.find(m => !m.is_bot_message && m.content);
+      if (first) autoTitle(chatId, first.content);
+      renderMessages(rows);
+      if (rows.length) {
+        STATE.chatLastTs = rows[rows.length - 1].timestamp;
         STATE.waitingForReply = false;
       }
     } catch (e) {
@@ -556,7 +569,8 @@
     const d = STATE.cachedStatus;
     const g = d && d.groups && d.groups.find(x => x.jid === STATE.currentJid);
     const fromSse = typeof override === 'string';
-    const live = fromSse ? override : (g && g.liveStream ? String(g.liveStream) : '');
+    const matches = g && (g.liveConversationId || 'main') === STATE.currentConversation;
+    const live = fromSse ? override : (matches && g.liveStream ? String(g.liveStream) : '');
     const fresh = fromSse || (g && g.liveStreamAt && (Date.now() - Number(g.liveStreamAt) < 15000));
     let bubble = qs('.msg.bot.streaming', el);
     if (live && fresh) {
@@ -586,17 +600,39 @@
 
   async function sendChatText(text) {
     const pendingEl = appendPendingMsg(text);
+    const chatId = STATE.currentConversation;
+    // Invalidate any outstanding snapshot that predates this optimistic message.
+    ++historyRequest;
 
     const payload = {
       text: text,
       jid: STATE.currentJid,
       sender_name: STATE.currentSender,
+      conversation_id: STATE.currentConversation,
     };
     if (STATE.currentIdea) payload.idea = STATE.currentIdea;
     payload.verbose = true;
 
     try {
-      await postJson('/api/messages', payload);
+      const sent = await postJson('/api/messages', payload);
+      const chat = chatList.find(c => c.id === chatId);
+      if (chat) {
+        chat.lastUsed = Date.now();
+        autoTitle(chatId, text);
+        persistChats();
+        renderSidebarChats();
+      }
+      if (chatId !== STATE.currentConversation) return;
+      // Reconcile the optimistic bubble with its eventual poll result.
+      if (sent?.id && pendingEl.isConnected) {
+        if (STATE.renderedMessageIds.has(sent.id)) pendingEl.remove();
+        else {
+          STATE.renderedMessageIds.add(sent.id);
+          pendingEl.classList.remove('pending');
+          const time = qs('.ts',pendingEl);
+          if (time) time.textContent = fmtTime(Date.now());
+        }
+      }
       STATE.stopSuppressUntil = 0;
       STATE.waitingForReply = true;
       waitingForReply = true;
@@ -607,6 +643,9 @@
       }, 300);
       startChatPolling();
     } catch (e) {
+      if (!pendingEl.isConnected && chatId !== STATE.currentConversation && chatList.some(c => c.id === chatId)) {
+        drafts.set(chatId,[text,drafts.get(chatId)].filter(Boolean).join('\n'));
+      }
       markMsgFailed(pendingEl, text);
       toast('Failed to send: ' + e.message, 'error');
     }
@@ -625,7 +664,7 @@
     }
     if (btn) btn.classList.toggle('btn-plan-on', STATE.planMode);
     if (banner) banner.style.display = STATE.planMode ? '' : 'none';
-    if (input) input.placeholder = STATE.planMode ? 'Describe what you want to plan…' : 'Message Warden';
+    if (input) input.placeholder = STATE.planMode ? 'Describe what you want to plan…' : 'Give Warden a task…';
     if (sendLabel) sendLabel.textContent = STATE.planMode ? 'Task' : 'Send';
   }
 
@@ -677,12 +716,15 @@
   async function pollChat() {
     if (STATE.polling) return;
     STATE.polling = true;
+    const request = historyRequest;
     try {
       const url = '/api/messages?jid=' + encodeURIComponent(STATE.currentJid) +
+        '&conversation_id=' + encodeURIComponent(STATE.currentConversation) +
         '&since=' + encodeURIComponent(STATE.chatLastTs) +
         '&limit=100&idea=' + encodeURIComponent(STATE.currentIdea);
       const d = await api(url);
-      const msgs = d.messages || [];
+      if (request !== historyRequest) return;
+      const msgs = (d.messages || []).filter(m => !m.conversation_id || m.conversation_id === STATE.currentConversation);
       // Sync plan mode + pending approval card (server is the source of truth).
       if (typeof d.planMode === 'boolean' && d.planMode !== STATE.planMode) {
         STATE.planMode = d.planMode;
@@ -796,7 +838,7 @@
     // Delete the actual conversation log (messages in the DB) and reset all
     // live context + mercury compaction — a true fresh start, unlike New
     // Thought which only resets the context window. Destructive: confirm.
-    if (!window.confirm('Delete the entire conversation log and start completely fresh? The stored messages and the conversation summary will be permanently removed.')) return;
+    if (!window.confirm('Permanently delete stored messages from ALL chats and reset shared memory? This cannot be undone.')) return;
     try {
       await postJson('/api/chat/clear-conversation', { jid: STATE.currentJid });
     } catch (e) {
@@ -809,7 +851,7 @@
     hideTypingIndicator();
     loadMessages();
     startChatPolling();
-    toast('Conversation cleared', 'info');
+    toast('All chat history cleared', 'info');
   }
 
   // ============================================================= Settings drawer
@@ -863,7 +905,7 @@
           '<p><strong>Beta → Live pipeline.</strong> Edit dashboard files in beta first, preview at <code>/beta/</code>, then promote. Live is backed up before every promotion so you can revert if something breaks.</p>' +
           '<p><strong>How to use:</strong> Tell Warden "add a dashboard page called X" or "edit the dashboard to add Y". Warden will write the change to <code>public/beta/</code>, then you preview and promote here.</p>' +
           '<p>Editable files: <code>index.html</code> (page structure + rail button), <code>js/app.js</code> (view logic), <code>css/style.css</code> (styling).</p>' +
-          '<p><a href="/help/dashboard-pages.html" target="_blank">Read the full guide →</a></p>' +
+          '<p><a href="help/dashboard-pages.html" target="_blank">Read the full guide →</a></p>' +
         '</div>' +
       '</div>' +
       '<table class="dashboard-pages-table" style="width:100%;font-size:12px;border-collapse:collapse">' +
@@ -886,7 +928,7 @@
       '</tbody></table>' +
       '<div style="margin-top:12px"><button class="btn btn-secondary btn-sm" id="btnDpRefresh">Refresh</button>' +
       ' <a class="btn btn-ghost btn-sm" href="/beta/" target="_blank">Open /beta preview</a>' +
-      ' <a class="btn btn-ghost btn-sm" href="/help/dashboard-pages.html" target="_blank">Help →</a></div>' +
+      ' <a class="btn btn-ghost btn-sm" href="help/dashboard-pages.html" target="_blank">Help →</a></div>' +
     '</div>';
     $('drawerBody').innerHTML = html;
     qsa('.btn-dp-edit', $('drawerBody')).forEach(b => b.addEventListener('click', () => openDashboardPageEditor(b.dataset.file)));
@@ -1363,6 +1405,8 @@
         b.type = 'button';
         b.className = 'settings-tab' + (i === 0 ? ' active' : '');
         b.dataset.tab = id;
+        b.setAttribute('role','tab');
+        b.setAttribute('aria-selected', String(i === 0));
         b.textContent = label;
         tabs.appendChild(b);
       });
@@ -1372,11 +1416,15 @@
         const p = document.createElement('div');
         p.className = 'settings-panel' + (id === 'assistant' ? ' active' : '');
         p.dataset.panel = id;
+        p.setAttribute('role','tabpanel');
         panels[id] = p;
         shell.appendChild(p);
       });
       const map = {
         'General': 'assistant',
+        'Model backend': 'models',
+        'Taskmaster — task-mode planner': 'models',
+        'Task loop — execution worker': 'models',
         'Atlas — the seat': 'models',
         'Vulkan — reinforcements': 'models',
         'Specialists': 'models',
@@ -1425,7 +1473,7 @@
             <div class="pair-actions"><button class="btn btn-sm pair-revoke">Revoke key</button></div>
           </div>
         </div>`;
-      panels.assistant.prepend(pairCard);
+      panels.assistant.appendChild(pairCard);
       if (window.wardenPairRefresh) window.wardenPairRefresh();
 
       const keepSel = (cur) => {
@@ -1505,7 +1553,7 @@
             ? 'reply in chat'
             : (Number(d.openCount) === 0
               ? 'no open tasks'
-              : (cur && cur.title ? String(cur.title) : (d.openCount + ' open')));
+              : (cur && cur.title ? String(cur.title) : ((Number(d.openCount) || 0) + ' open')));
           currentEl.title = currentEl.textContent;
           const bits = [];
           bits.push((Number(d.openCount) || 0) + ' open');
@@ -1581,7 +1629,11 @@
       })();
 
       tabs.querySelectorAll('.settings-tab').forEach(t => t.addEventListener('click', () => {
-        tabs.querySelectorAll('.settings-tab').forEach(x => x.classList.toggle('active', x === t));
+        db.scrollTop = 0;
+        tabs.querySelectorAll('.settings-tab').forEach(x => {
+          x.classList.toggle('active', x === t);
+          x.setAttribute('aria-selected', String(x === t));
+        });
         Object.values(panels).forEach(pn => pn.classList.toggle('active', pn.dataset.panel === t.dataset.tab));
         if (t.dataset.tab === 'taskloop') {
           const card = document.querySelector('.taskloop-card');
@@ -1594,7 +1646,7 @@
     const setSelect = (id, val) => {
       const sel = $(id);
       if (!sel) return;
-      const v = (val || '').replace(/^local:/, '');
+      const v = String(val ?? '').replace(/^local:/, '');
       const opt = Array.from(sel.options).find(o => o.value === val || o.value === v);
       if (opt) { sel.value = opt.value; return; }
       // Saved model isn't in the cached Ollama list (e.g. a :cloud tag the
@@ -4611,20 +4663,21 @@
 
   // ============================================================= Activity
   async function refreshActivity() {
-    const kv = $('liveStatusKv');
-    const al = $('activityList');
+    const kv = $('systemStatusKv');
+    const al = $('activeAgentsList');
     const rl = $('recentActivityList');
     try {
       const status = STATE.cachedStatus || await api('/api/status');
+      if (!status || typeof status !== 'object') throw new Error('No server data');
       const groups = status.groups || [];
       const kvRows = [
         ['assistant', status.assistant || '—'],
         ['uptime', fmtUptime(status.uptime)],
-        ['activeContainers', status.activeContainers],
-        ['runningJobs', status.runningJobs],
-        ['scheduledTasks', status.scheduledTasks],
-        ['cpu', status.system ? status.system.cpuPercent + '%' : '—'],
-        ['mem', status.system ? status.system.memPercent + '%' : '—'],
+        ['Containers', status.activeContainers ?? '—'],
+        ['Running jobs', status.runningJobs ?? '—'],
+        ['Scheduled tasks', status.scheduledTasks ?? '—'],
+        ['CPU', status.system ? status.system.cpuPercent + '%' : '—'],
+        ['Memory', status.system ? status.system.memPercent + '%' : '—'],
         ['ollama', status.ollamaEnabled ? 'enabled' : 'disabled'],
         ['model mode', status.defaultModelMode || '—'],
       ];
@@ -4632,6 +4685,16 @@
 
       // Active agents
       const active = groups.filter(g => g.active && !g.idle);
+      const jobs = status.jobs || [];
+      $('activeAgentCount').textContent = active.length;
+      $('bgJobCount').textContent = status.runningJobs ?? jobs.length;
+      $('activityStatusPill').textContent = active.length || jobs.length || status.runningJobs ? 'Working' : 'Idle';
+      $('bgJobsList').innerHTML = jobs.map(job =>
+        '<div class="activity-item"><div class="row1"><span class="name">' +
+        esc(job.agent || 'Warden') + '</span><span class="label">' + esc(job.task) +
+        '</span><span class="ts">' + esc(ovDur(job.elapsed)) + '</span></div><div class="tools">' +
+        esc(job.lastAction) + '</div></div>').join('') ||
+        '<div class="task-empty">' + (status.runningJobs ? 'Job details unavailable.' : 'No background jobs.') + '</div>';
       if (!active.length) {
         al.innerHTML = '<div class="task-empty">No agents running.</div>';
       } else {
@@ -4649,6 +4712,7 @@
       try {
         const ad = await api('/api/activity?limit=20');
         const items = ad.items || [];
+        $('recentActivityCount').textContent = items.length;
         if (!items.length) rl.innerHTML = '<div class="task-empty">No recent activity.</div>';
         else rl.innerHTML = items.map(it =>
           '<div class="activity-item"><div class="row1">' +
@@ -4660,6 +4724,7 @@
         rl.innerHTML = '<div class="task-empty">activity endpoint unavailable</div>';
       }
     } catch (e) {
+      $('activityStatusPill').textContent = 'Unavailable';
       kv.innerHTML = ''; al.innerHTML = '<div class="task-empty">' + esc(e.message) + '</div>'; rl.innerHTML = '';
     }
   }
@@ -5388,33 +5453,17 @@
     {
       title: 'Read this first',
       body: `
-        <h2 style="color:var(--danger)">READ THIS. IT IS NOT A JOKE.</h2>
-        <div class="warn">
-          <strong>Warden runs with the same access as your user account on this machine.</strong>
-          There is no permission prompt before actions. There is no sandbox. It does not manage backups. It cannot be trusted with secrets it can read from your filesystem.
-        </div>
-        <p><strong>What it can do:</strong></p>
+        <h2>Before you start</h2>
+        <div class="warn"><strong>Warden has your account’s access to this machine.</strong> It can act without asking. It has no sandbox, cannot protect secrets it can read and does not manage backups.</div>
+        <h3>What that allows</h3>
         <ul>
-          <li>Read, modify, or delete any file your user can touch</li>
-          <li>Run any command in a shell — including <code>sudo</code> if you're set up for it</li>
-          <li>Open browsers, click, type, screenshot, read your clipboard</li>
-          <li>Send email, messages, and API calls on your behalf</li>
-          <li>Spend money via any account whose credentials it can reach</li>
+          <li>Reading, changing or deleting files and running commands, including <code>sudo</code> where configured.</li>
+          <li>Controlling browsers, typing, taking screenshots and reading your clipboard.</li>
+          <li>Sending messages, calling APIs and spending money through accessible accounts.</li>
         </ul>
-        <p><strong>Where you should run it:</strong></p>
-        <ul>
-          <li>A dedicated Linux box you are OK wiping and reprovisioning</li>
-          <li>A virtual machine with snapshots and no access to your real accounts</li>
-          <li>A cloud VM whose IAM is scoped to nothing you care about</li>
-        </ul>
-        <p><strong>Where you should NOT run it:</strong></p>
-        <ul>
-          <li>Your personal laptop with real files and browser sessions</li>
-          <li>A work computer — this will violate almost every acceptable-use policy</li>
-          <li>Any machine holding data you can't afford to lose</li>
-          <li>Any machine with unencrypted SSH keys, cloud credentials, or password vaults</li>
-        </ul>
-        <p><strong>Always monitor the agent while it is running.</strong> An unattended autonomous agent with shell access is how catastrophes happen.</p>
+        <h3>Choose a dedicated environment</h3>
+        <p>Use a disposable Linux machine, an isolated VM with snapshots or a cloud VM with tightly limited permissions. Keep personal and work devices, real accounts, irreplaceable data, private keys and password vaults out of reach.</p>
+        <p><strong>Always monitor Warden while it runs.</strong></p>
         <label class="wizard-ack">
           <input type="checkbox" id="wizardAckCheck"
             onchange="document.getElementById('btnWizardNext').disabled = !this.checked">
@@ -5428,13 +5477,13 @@
         <p>Warden is a <strong>personal hybrid agent</strong> — one seat, <strong>Atlas</strong>, that replies to you and does the work itself, plus a fleet of specialist sub-agents (Vulkan, Iris, Artemis, Sentry, The Council) it can call on. It can read files, run code, open browsers, send email, and schedule tasks on your machine.</p>
         <p>There's a learning curve. Warden responds best to <em>actionable requests</em>, not conversation. The next few screens cover the essentials. You can also read the standalone guides:</p>
         <div class="topics">
-          <a href="/help/not-a-chatbot.html" target="_blank">Not a chatbot</a>
-          <a href="/help/agents.html" target="_blank">The agents</a>
-          <a href="/help/council.html" target="_blank">The Council</a>
-          <a href="/help/atlas.html" target="_blank">Asking Atlas</a>
-          <a href="/help/skills.html" target="_blank">Skills</a>
-          <a href="/help/safety.html" target="_blank">Safety</a>
-          <a href="/help/settings.html" target="_blank">Settings</a>
+          <a href="help/not-a-chatbot.html" target="_blank">Not a chatbot</a>
+          <a href="help/agents.html" target="_blank">The agents</a>
+          <a href="help/council.html" target="_blank">The Council</a>
+          <a href="help/atlas.html" target="_blank">Asking Atlas</a>
+          <a href="help/skills.html" target="_blank">Skills</a>
+          <a href="help/safety.html" target="_blank">Safety</a>
+          <a href="help/settings.html" target="_blank">Settings</a>
           <a href="#" onclick="openHelp();return false;">Open Help modal</a>
         </div>`,
     },
@@ -5450,7 +5499,7 @@
           <li><strong>Sentry</strong> — security scans of this PC.</li>
           <li><strong>The Council</strong> — three Artemis seats deliberate in parallel.</li>
         </ul>
-        <p>Read the <a href="/help/agents.html" target="_blank">agents deep-dive →</a></p>`,
+        <p>Read the <a href="help/agents.html" target="_blank">agents deep-dive →</a></p>`,
     },
     {
       title: 'How to ask',
@@ -5459,8 +5508,8 @@
         <p>Bad: <code>What's your opinion on cats?</code><br>Good: <code>Read /tmp/cat-facts.txt and pick the funniest one.</code></p>
         <p>One ask per turn is fine. If two things are independent, say so: <code>"Read X AND check Y in parallel."</code></p>
         <p>If a tool fails, Warden says <code>BLOCKED</code> and tells you what's missing. Read the message; don't retry blindly.</p>
-        <p>The <strong>verbose bar</strong> above the composer shows what Warden is doing right now (live label + tools list).</p>
-        <p>Read the <a href="/help/not-a-chatbot.html" target="_blank">full guide →</a></p>`,
+        <p>The <strong>Oversight panel</strong> above the composer shows what Warden is doing right now (live label + tools list).</p>
+        <p>Read the <a href="help/not-a-chatbot.html" target="_blank">full guide →</a></p>`,
     },
     {
       title: 'Safety',
@@ -5472,9 +5521,9 @@
           <li>Don't give write access to important things (email, prod repos, keys).</li>
           <li>Make backups. Group folders are git-tracked — use <code>/api/files/history</code> to revert.</li>
           <li>Don't run Warden on your only computer or your work computer.</li>
-          <li>Run the <strong>audit</strong> button (left rail, bottom) before trusting Warden with anything important.</li>
+          <li>Run the <strong>audit</strong> button under System before trusting Warden with anything important.</li>
         </ul>
-        <p>Read the <a href="/help/safety.html" target="_blank">safety guide →</a></p>`,
+        <p>Read the <a href="help/safety.html" target="_blank">safety guide →</a></p>`,
     },
     {
       title: 'Dashboard pages',
@@ -5487,7 +5536,7 @@
           <li><strong>Revert:</strong> if live breaks, click Revert to restore the most recent backup.</li>
         </ul>
         <p>You can also tell Warden <em>"add a dashboard page called X"</em> and it will follow the pipeline for you.</p>
-        <p>Read the <a href="/help/dashboard-pages.html" target="_blank">dashboard pages guide →</a></p>`,
+        <p>Read the <a href="help/dashboard-pages.html" target="_blank">dashboard pages guide →</a></p>`,
     },
   ];
 
@@ -5500,6 +5549,8 @@
       '<div class="step ' + (idx < i ? 'done' : idx === i ? 'current' : '') + '"></div>'
     ).join('');
     $('wizardStep').innerHTML = step.body;
+    $('wizardBody').scrollTop = 0;
+    $('wizardModal').querySelector('.modal-title').textContent = i === 0 ? 'Welcome to Warden' : step.title;
     $('btnWizardBack').style.display = i === 0 ? 'none' : '';
     $('btnWizardNext').textContent = i === WIZARD_STEPS.length - 1 ? 'Start using Warden' : 'Next';
     // Step 0 is the risk acknowledgment — Next stays disabled until the
@@ -5530,7 +5581,7 @@
     const cur = document.documentElement.getAttribute('data-theme') || 'dark';
     const next = cur === 'dark' ? 'light' : 'dark';
     document.documentElement.setAttribute('data-theme', next);
-    try { localStorage.setItem('warden-theme', next); } catch {}
+    try { localStorage.setItem('dockbox-theme', next); } catch {}
     // Keep an embedded Alpha Stack webapp in theme sync with Warden.
     try {
       const f = $('alphaStackFrame');
@@ -5568,6 +5619,16 @@
     } catch (e) { /* SSE not supported */ }
   }
   function handleNotification(data) {
+    if (data.conversation_id && data.conversation_id !== STATE.currentConversation) {
+      const other = chatList.find(c => c.id === data.conversation_id);
+      if (other && data.type === 'chat_complete') {
+        other.unread = true;
+        other.lastUsed = Date.now();
+        persistChats();
+        renderSidebarChats();
+      }
+      return;
+    }
     if (data.type === 'chat_complete') {
       // Trigger a chat poll so the new bot message shows up
       pollChat();
@@ -5764,54 +5825,6 @@
     // Rail nav
     qsa('.rail-btn[data-view]').forEach(b => b.addEventListener('click', () => switchView(b.dataset.view)));
 
-    // Mobile "More" bottom sheet (visible only ≤720px via responsive.css).
-    // Rows are generated from the rail's own buttons (+ group labels), so the
-    // sheet always mirrors the rail. Footer actions (audit/settings/add page)
-    // proxy to their real buttons so we don't duplicate behavior.
-    (function initNavSheet() {
-      const sheet = $('navSheet');
-      if (!sheet) return;
-      const body = sheet.querySelector('.navsheet-body');
-      const PRIMARY = ['chat', 'alphastack', 'talk'];
-      const svgOf = (btn) => { const s = btn.querySelector('svg'); return s ? s.outerHTML : ''; };
-      qsa('.rail-nav > *, .rail-nav .rail-more > *').forEach(el => {
-        if (el.classList.contains('rail-group-label')) {
-          const h = document.createElement('div');
-          h.className = 'navsheet-group';
-          h.textContent = el.textContent;
-          body.appendChild(h);
-          return;
-        }
-        if (!el.classList.contains('rail-btn') || !el.dataset.view) return;
-        if (PRIMARY.includes(el.dataset.view)) return; // already bottom tabs
-        const row = document.createElement('button');
-        row.className = 'navsheet-row';
-        row.dataset.view = el.dataset.view;
-        row.innerHTML = `<span class="navsheet-ic">${svgOf(el)}</span><span class="navsheet-text">${el.textContent.trim()}</span>`;
-        body.appendChild(row);
-      });
-      const actionMap = { btnAudit: 'Run Audit', btnSettings: 'Settings', btnAddPage: 'Add Page' };
-      qsa('.rail-footer .rail-btn').forEach(el => {
-        if (!actionMap[el.id]) return;
-        const row = document.createElement('button');
-        row.className = 'navsheet-row';
-        row.dataset.action = el.id;
-        row.innerHTML = `<span class="navsheet-ic">${svgOf(el)}</span><span class="navsheet-text">${actionMap[el.id]}</span>`;
-        body.appendChild(row);
-      });
-      $('btnNavMore')?.addEventListener('click', () => sheet.classList.toggle('open'));
-      sheet.addEventListener('click', (e) => {
-        const row = e.target.closest('.navsheet-row');
-        if (row) {
-          sheet.classList.remove('open');
-          if (row.dataset.view) switchView(row.dataset.view);
-          else if (row.dataset.action) $(row.dataset.action)?.click();
-          return;
-        }
-        if (!e.target.closest('.navsheet')) sheet.classList.remove('open'); // backdrop
-      });
-    })();
-
     $('btnSettings').addEventListener('click', openSettings);
     $('btnAddPage').addEventListener('click', openAddPage);
     $('btnAudit').addEventListener('click', openAuditModal);
@@ -5836,9 +5849,6 @@
     if (ntMobile) ntMobile.addEventListener('click', newThought);
     const clearConvMobile = $('btnClearConversationMobile');
     if (clearConvMobile) clearConvMobile.addEventListener('click', clearConversation);
-    const settingsMobile = $('btnSettingsMobile');
-    if (settingsMobile) settingsMobile.addEventListener('click', openSettings);
-
     // Drawer
     $('btnDrawerClose').addEventListener('click', closeDrawer);
     $('drawerBackdrop').addEventListener('click', closeDrawer);
@@ -5873,7 +5883,7 @@
     $('btnSend').addEventListener('click', sendChat);
     const ta = $('chatInput');
     ta.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChat(); }
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendChat(); }
     });
     ta.addEventListener('input', () => {
       ta.style.height = 'auto';
@@ -5894,7 +5904,7 @@
     $('btnAddImapAccount').addEventListener('click', () => openImapDrawer());
     $('btnAddApiKey').addEventListener('click', openApiKeyDrawer);
     $('btnRefreshSkills').addEventListener('click', () => { refreshSkills(); refreshMcp(); });
-    $('btnRefreshActivity').addEventListener('click', refreshActivity);
+    $('btnRefreshActivity').addEventListener('click', pollStatus);
     $('btnRefreshFriends').addEventListener('click', refreshFriends);
     $('btnFriendsTunnelUp').addEventListener('click', friendsTunnelUp);
     $('btnFriendsCopyLink').addEventListener('click', friendsCopyLink);
@@ -6042,7 +6052,206 @@
     maybeShowWizard();
   }
 
-  document.addEventListener('DOMContentLoaded', init);
+  // Keep the existing local chat IDs. A title is only a label, never a routing key.
+  let chatList = [];
+  let historyRequest = 0;
+  const drafts = new Map();
+  const currentChat = () => chatList.find(c => c.id === STATE.currentConversation);
+  const chatName = c => c.id === 'main' && c.title === 'Main' ? 'Main chat' : c.title || 'New chat';
+  function persistChats() {
+    try {
+      localStorage.setItem('warden-chat-tabs', JSON.stringify(chatList));
+      localStorage.setItem('warden-active-conv', STATE.currentConversation);
+    } catch { /* The list still works in memory if storage is unavailable. */ }
+  }
+  function loadChats() {
+    try {
+      const stored = JSON.parse(localStorage.getItem('warden-chat-tabs') || '[]');
+      const ids = new Set();
+      if (Array.isArray(stored)) chatList = stored.filter(c => {
+        if (!c || !c.id || typeof c.id !== 'string' || ids.has(c.id)) return false;
+        ids.add(c.id);
+        return true;
+      }).map(c => ({...c, title: String(c.title || 'New chat')}));
+    } catch {}
+    if (!chatList.some(c => c.id === 'main')) chatList.unshift({id:'main',title:'Main'});
+    if (!currentChat()) chatList.push({id:STATE.currentConversation,title:'New chat'});
+    currentChat().unread = false;
+    persistChats();
+  }
+  function recentFirst() {
+    // Earlier versions appended new chats, so the original list doubles as a creation order.
+    return chatList.slice().reverse().sort((a,b) => (b.lastUsed || 0) - (a.lastUsed || 0));
+  }
+  function chatRow(c, full) {
+    const active = c.id === STATE.currentConversation;
+    const row = document.createElement('div');
+    row.className = 'conv-item' + (active ? ' active' : '') + (c.unread ? ' unread' : '');
+    const open = document.createElement('button');
+    open.type = 'button';
+    open.className = 'conv-label';
+    if (full) open.append(qs('.rail-btn[data-view="chat"] svg').cloneNode(true));
+    const title = document.createElement('span');
+    title.textContent = chatName(c);
+    open.append(title);
+    open.title = chatName(c);
+    if (active) open.setAttribute('aria-current','true');
+    if (c.unread) open.setAttribute('aria-label',chatName(c) + ', unread');
+    open.onclick = () => switchConversation(c.id);
+    open.ondblclick = () => editChat(c);
+    const edit = document.createElement('button');
+    edit.type = 'button';
+    edit.className = 'conv-more';
+    edit.title = 'Edit chat';
+    edit.setAttribute('aria-label','Edit ' + chatName(c));
+    edit.setAttribute('aria-haspopup','dialog');
+    edit.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.65"/><circle cx="12" cy="12" r="1.65"/><circle cx="19" cy="12" r="1.65"/></svg>';
+    edit.onclick = () => editChat(c);
+    row.append(open,edit);
+    return row;
+  }
+  function setChatsOpen(open) {
+    $('chatConvs').hidden = !open;
+    $('toggleChats').setAttribute('aria-expanded',String(open));
+    $('toggleChats').title = open ? 'Collapse chats' : 'Show recent chats';
+  }
+  function renderSidebarChats() {
+    const c = currentChat();
+    $('chatTitle').textContent = chatName(c);
+    $('chatSwitcher').title = chatName(c) + ' · Switch chat';
+    const recent = recentFirst().slice(0,10);
+    if (!recent.includes(c)) recent[recent.length-1] = c;
+    $('recentChats').replaceChildren(...recent.map(c => chatRow(c,false)));
+    $('allChats').hidden = chatList.length <= recent.length;
+    if ($('chatHistory').open) renderHistory();
+  }
+  function renderHistory() {
+    const query = $('findChat').value.trim().toLowerCase();
+    const matches = recentFirst().filter(c => chatName(c).toLowerCase().includes(query));
+    const list = $('chatResults');
+    list.replaceChildren(...matches.map(c => chatRow(c,true)));
+    if (!matches.length) {
+      const empty = document.createElement('p');
+      empty.textContent = 'No matching chats';
+      list.append(empty);
+    }
+  }
+  function showHistory() {
+    $('findChat').value = '';
+    renderHistory();
+    $('chatHistory').showModal();
+    $('chatResults').scrollTop = 0;
+    $('findChat').focus();
+  }
+  function autoTitle(id, text) {
+    const c = chatList.find(item => item.id === id);
+    if (!c || c.id === 'main' || c.named || c.title !== 'New chat') return;
+    const line = String(text || '').split(/\nAttached files:/)[0].trim().split('\n')[0].replace(/\s+/g,' ');
+    if (!line) return;
+    const chars = Array.from(line);
+    c.title = chars.length > 64 ? chars.slice(0,63).join('').replace(/\s+\S*$/,s => s.length > 18 ? s : '') + '…' : line;
+    c.named = true;
+    persistChats();
+    renderSidebarChats();
+  }
+  function editChat(c) {
+    const dialog = $('chatEditor'), input = $('editChatTitle');
+    const confirm = on => {
+      $('editChatForm').hidden = on;
+      $('removeChatStep').hidden = !on;
+      if (dialog.open) (on ? $('cancelRemoval') : input).focus();
+    };
+    input.value = chatName(c);
+    $('removeChat').hidden = c.id === 'main';
+    $('removingTitle').textContent = chatName(c);
+    confirm(false);
+    dialog.showModal();
+    input.select();
+    $('editChatForm').onsubmit = event => {
+      event.preventDefault();
+      if (!input.value.trim()) { input.focus(); return; }
+      c.title = input.value.trim();
+      c.named = true;
+      dialog.close();
+      persistChats();
+      renderSidebarChats();
+    };
+    $('removeChat').onclick = () => confirm(true);
+    $('cancelRemoval').onclick = () => confirm(false);
+    $('confirmRemoval').onclick = () => {
+      if (c.id === 'main') return;
+      dialog.close();
+      chatList = chatList.filter(item => item !== c);
+      if (STATE.currentConversation === c.id) switchConversation(recentFirst()[0].id);
+      else { persistChats(); renderSidebarChats(); }
+      drafts.delete(c.id);
+    };
+  }
+  function switchConversation(id) {
+    if ($('chatHistory').open) $('chatHistory').close();
+    if ($('app').classList.contains('show-nav')) $('closeRail').click();
+    if (STATE.currentView !== 'chat') switchView('chat');
+    if (STATE.currentConversation === id) return;
+    const input = $('chatInput');
+    if (input.value) drafts.set(STATE.currentConversation,input.value);
+    else drafts.delete(STATE.currentConversation);
+    STATE.currentConversation = id;
+    currentChat().unread = false;
+    input.value = drafts.get(id) || '';
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+    STATE.chatLastTs = '';
+    STATE.waitingForReply = waitingForReply = false;
+    hideTypingIndicator();
+    renderMessages([]);
+    persistChats();
+    renderSidebarChats();
+    loadMessages();
+  }
+  function newChat() {
+    const id = 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2,7);
+    chatList.push({id,title:'New chat',lastUsed:Date.now()});
+    setChatsOpen(true);
+    switchConversation(id);
+    $('chatInput').focus({preventScroll:true});
+  }
+  function initChatSidebar() {
+    loadChats();
+    let open = chatList.length > 1;
+    try { open = JSON.parse(localStorage.getItem('warden-chats-expanded')) ?? open; } catch {}
+    setChatsOpen(open);
+    renderSidebarChats();
+    $('toggleChats').onclick = () => {
+      setChatsOpen($('chatConvs').hidden);
+      try { localStorage.setItem('warden-chats-expanded',JSON.stringify(!$('chatConvs').hidden)); } catch {}
+    };
+    qsa('.conv-new').forEach(b => b.onclick = newChat);
+    $('allChats').onclick = $('chatSwitcher').onclick = showHistory;
+    $('editActiveChat').onclick = () => editChat(currentChat());
+    $('findChat').oninput = () => { renderHistory(); $('chatResults').scrollTop = 0; };
+    $('findChat').onkeydown = e => {
+      const first = qs('#chatResults .conv-label');
+      if (e.key === 'Enter') { e.preventDefault(); first?.click(); }
+      if (e.key === 'ArrowDown') { e.preventDefault(); first?.focus(); }
+    };
+    $('chatResults').onkeydown = e => {
+      if (!['ArrowUp','ArrowDown'].includes(e.key)) return;
+      e.preventDefault();
+      const choices = qsa('#chatResults .conv-label');
+      const next = choices.indexOf(e.target) + (e.key === 'ArrowDown' ? 1 : -1);
+      (choices[next] || $('findChat')).focus();
+    };
+    qsa('.chat-dialog').forEach(dialog => {
+      qsa('.conv-close',dialog).forEach(b => b.onclick = () => dialog.close());
+      dialog.onclick = event => {
+        if (event.target !== dialog) return;
+        const b = dialog.getBoundingClientRect();
+        if (event.clientX < b.left || event.clientX > b.right || event.clientY < b.top || event.clientY > b.bottom) dialog.close();
+      };
+      dialog.onkeydown = event => event.stopPropagation();
+    });
+  }
+
+  document.addEventListener('DOMContentLoaded', function () { initChatSidebar(); init(); });
 
   // Typing indicator controls (ported from the previous dashboard)
   function showTypingIndicator() {

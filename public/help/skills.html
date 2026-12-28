@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Warden — Skills</title>
-<link rel="stylesheet" href="/css/style.css">
+<link rel="stylesheet" href="../css/style.css?v=4">
 <style>
   .help-page { background: var(--bg); }
   .help-shell { max-width: 880px; margin: 0 auto; padding: 28px 28px 80px; }
@@ -49,10 +49,25 @@
   .see-also-grid a strong { font-size: 13px; font-weight: 600; }
   .see-also-grid a small { color: var(--text-faint); font-family: var(--font-mono); font-size: 10px; }
 </style>
-</head>
+<script>
+  try {document.documentElement.dataset.theme=localStorage.getItem('dockbox-theme')==='light'?'light':'dark'} catch {}
+</script>
+<style>
+  body.help-page {overflow:auto;height:auto}
+  .help-page .help-hero-icon {box-shadow:none;background:var(--accent-soft);border:1px solid var(--line-accent)}
+  .help-page .help-hero h1 {font:700 32px/1.15 var(--display);letter-spacing:-.035em}
+  .help-page .help-shell {padding:clamp(16px,4vw,40px) clamp(15px,4vw,32px) 60px;overflow-wrap:anywhere}
+  .help-page .help-nav {flex-wrap:wrap;gap:7px;font-family:var(--font)}
+  .help-page .help-nav a {font-weight:600;color:var(--accent)}
+  @media(max-width:630px){
+    .help-page .help-hero {display:flex;flex-direction:column;align-items:start}
+    .help-page .help-shell [class*="-grid"] {grid-template-columns:minmax(0,1fr)}
+    .help-page pre {overflow:auto;max-width:100%}
+  }
+</style></head>
 <body class="help-page">
 <div class="help-shell">
-  <nav class="help-nav"><a href="/index.html">← Dashboard</a><span class="crumb">/ help / skills</span></nav>
+  <nav class="help-nav"><a href="../index.html">← Dashboard</a><span class="crumb">/ help / skills</span></nav>
   <header class="help-hero">
     <div class="help-hero-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg></div>
     <div><h1>Skills</h1><p>Skills are reusable workflows Warden can capture and re-invoke. Save a multi-step task once with <code>create_skill</code>; later, just say the example prompt and Warden activates it and reuses the workflow.</p></div>
@@ -83,7 +98,7 @@
       <p>Tell Warden what you want it to remember, with the trigger phrase:</p>
       <pre>Create a skill called "deploy-check" that I trigger with
 "check the deploy". When I say that: SSH into the deploy host,
-run `systemctl status warden`, check for errors in the last
+run `systemctl status dockbox`, check for errors in the last
 100 log lines, and tell me if anything is failing.</pre>
     </div>
   </div>
@@ -111,12 +126,12 @@ run `systemctl status warden`, check for errors in the last
 
   <div class="help-section-label"><span>↗</span> See also</div>
   <div class="see-also-grid">
-    <a href="/help/agents.html"><strong>Agents</strong><small>every sub-agent</small></a>
-    <a href="/help/atlas.html"><strong>Asking Atlas</strong><small>delegation patterns</small></a>
-    <a href="/help/council.html"><strong>The Council</strong><small>three-seat deliberation</small></a>
-    <a href="/help/not-a-chatbot.html"><strong>Not a chatbot</strong><small>mental model</small></a>
-    <a href="/help/settings.html"><strong>Settings</strong><small>model + tools</small></a>
-    <a href="/help/safety.html"><strong>Safety</strong><small>guardrails</small></a>
+    <a href="../help/agents.html"><strong>Agents</strong><small>every sub-agent</small></a>
+    <a href="../help/atlas.html"><strong>Asking Atlas</strong><small>delegation patterns</small></a>
+    <a href="../help/council.html"><strong>The Council</strong><small>three-seat deliberation</small></a>
+    <a href="../help/not-a-chatbot.html"><strong>Not a chatbot</strong><small>mental model</small></a>
+    <a href="../help/settings.html"><strong>Settings</strong><small>model + tools</small></a>
+    <a href="../help/safety.html"><strong>Safety</strong><small>guardrails</small></a>
   </div>
 </div>
 </body>

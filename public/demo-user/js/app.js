@@ -5,7 +5,7 @@
   const _fetch = window.fetch;
   window.fetch = function(url, opts) {
     if (typeof url === 'string' && url.startsWith('/api/')) {
-      const session = localStorage.getItem('warden-user-session');
+      const session = localStorage.getItem('dockbox-user-session');
       if (session) {
         opts = opts || {};
         opts.headers = opts.headers || {};
@@ -30,7 +30,7 @@ const UserDash = (() => {
   let notifCount = 0;
   let pingNotifCount = 0;
   let unreadSessions = {};  // jid → count of unseen bot messages
-  let lastSeenTimestamps = JSON.parse(localStorage.getItem('warden-last-seen') || '{}');
+  let lastSeenTimestamps = JSON.parse(localStorage.getItem('dockbox-last-seen') || '{}');
   let notifications = [];
   let chatInterval = null;
   let chatPolling = false;
@@ -57,7 +57,7 @@ const UserDash = (() => {
 
   /** Returns the current user session token for authenticated file API calls */
   function userSession() {
-    return localStorage.getItem('warden-user-session') || '';
+    return localStorage.getItem('dockbox-user-session') || '';
   }
 
   var cachedUserKeys = [];
@@ -118,7 +118,7 @@ const UserDash = (() => {
       sel.innerHTML = html;
       if (sel.querySelector('option[value="' + prev + '"]')) sel.value = prev;
       else {
-        const saved = localStorage.getItem('warden-model') || '';
+        const saved = localStorage.getItem('dockbox-model') || '';
         if (sel.querySelector('option[value="' + saved + '"]')) sel.value = saved;
       }
       colorModelSelect(sel);
@@ -300,7 +300,7 @@ const UserDash = (() => {
       const xhr = new XMLHttpRequest();
       xhr.open('POST', url);
       xhr.setRequestHeader('X-Filename', file.name);
-      const sess = localStorage.getItem('warden-user-session');
+      const sess = localStorage.getItem('dockbox-user-session');
       if (sess) xhr.setRequestHeader('X-User-Session', sess);
 
       xhr.upload.onprogress = (e) => {
@@ -752,7 +752,7 @@ const UserDash = (() => {
     const viewEl = document.getElementById('view-' + view);
     if (viewEl) viewEl.classList.add('active');
     currentView = view;
-    localStorage.setItem('warden-user-view', view);
+    localStorage.setItem('dockbox-user-view', view);
 
     if (view === 'home') loadHome();
     if (view === 'chat') { markSessionRead(currentSession); loadChat(); syncTypingIndicatorForSession(); refreshModelDropdowns(); }
@@ -1264,9 +1264,9 @@ const UserDash = (() => {
   async function selectUser(id) {
     try {
       const r = await fetch('/api/users/' + encodeURIComponent(id));
-      if (!r.ok) { localStorage.removeItem('warden-user-id'); loadUserList(); return; }
+      if (!r.ok) { localStorage.removeItem('dockbox-user-id'); loadUserList(); return; }
       const d = await r.json();
-      if (!d.user) { localStorage.removeItem('warden-user-id'); loadUserList(); return; }
+      if (!d.user) { localStorage.removeItem('dockbox-user-id'); loadUserList(); return; }
 
       pendingUser = d.user;
 
@@ -1369,8 +1369,8 @@ const UserDash = (() => {
         const d = await r.json();
         if (!r.ok) { errEl.textContent = d.error || 'Failed to set password'; return; }
 
-        localStorage.setItem('warden-user-id', pendingUser.id);
-        localStorage.setItem('warden-user-session', d.session);
+        localStorage.setItem('dockbox-user-id', pendingUser.id);
+        localStorage.setItem('dockbox-user-session', d.session);
         currentUser = pendingUser;
         closePasswordModal();
         enterDashboard();
@@ -1390,8 +1390,8 @@ const UserDash = (() => {
         const d = await r.json();
         if (!r.ok) { errEl.textContent = d.error || 'Invalid password'; return; }
 
-        localStorage.setItem('warden-user-id', pendingUser.id);
-        localStorage.setItem('warden-user-session', d.session);
+        localStorage.setItem('dockbox-user-id', pendingUser.id);
+        localStorage.setItem('dockbox-user-session', d.session);
         currentUser = pendingUser;
         closePasswordModal();
         enterDashboard();
@@ -1481,14 +1481,14 @@ const UserDash = (() => {
     syncTypingIndicatorForSession();
 
     // Navigate to saved or default view
-    navigateTo(localStorage.getItem('warden-user-view') || 'home');
+    navigateTo(localStorage.getItem('dockbox-user-view') || 'home');
 
   }
 
   function switchUser() {
     // Logout session on server
-    const session = localStorage.getItem('warden-user-session');
-    const userId = localStorage.getItem('warden-user-id');
+    const session = localStorage.getItem('dockbox-user-session');
+    const userId = localStorage.getItem('dockbox-user-id');
     if (session && userId) {
       fetch('/api/users/' + encodeURIComponent(userId) + '/logout', {
         method: 'POST',
@@ -1508,8 +1508,8 @@ const UserDash = (() => {
     knownMsgIds.clear();
     notifCount = 0;
     updateNotifBadge();
-    localStorage.removeItem('warden-user-id');
-    localStorage.removeItem('warden-user-session');
+    localStorage.removeItem('dockbox-user-id');
+    localStorage.removeItem('dockbox-user-session');
 
     window.location.href = '/';
   }
@@ -3459,7 +3459,7 @@ const UserDash = (() => {
         changed = true;
       }
     }
-    if (changed) localStorage.setItem('warden-last-seen', JSON.stringify(lastSeenTimestamps));
+    if (changed) localStorage.setItem('dockbox-last-seen', JSON.stringify(lastSeenTimestamps));
 
     let totalUnread = 0;
     for (const jid of sessions) {
@@ -3480,7 +3480,7 @@ const UserDash = (() => {
 
   function markSessionRead(jid) {
     lastSeenTimestamps[jid] = new Date().toISOString();
-    localStorage.setItem('warden-last-seen', JSON.stringify(lastSeenTimestamps));
+    localStorage.setItem('dockbox-last-seen', JSON.stringify(lastSeenTimestamps));
     unreadSessions[jid] = 0;
   }
 
@@ -3721,7 +3721,7 @@ const UserDash = (() => {
       var a = calAccounts[i];
       try {
         var r = await fetch('/api/oauth/accounts/' + encodeURIComponent(a.id) + '/calendars', {
-          headers: { 'X-User-Session': localStorage.getItem('warden-user-session') || '' }
+          headers: { 'X-User-Session': localStorage.getItem('dockbox-user-session') || '' }
         });
         var d = await r.json();
         if (d.ok && d.calendars) providerCalendars[a.id] = d.calendars;
@@ -4585,7 +4585,7 @@ const UserDash = (() => {
 
   async function loadEmailView() {
     await loadEmailAccounts();
-    const saved = localStorage.getItem('warden-email-account');
+    const saved = localStorage.getItem('dockbox-email-account');
     if (saved && emailAccounts.find(a => a.id === saved)) {
       currentEmailAccountId = saved;
     } else if (emailAccounts.length > 0) {
@@ -5453,7 +5453,7 @@ const UserDash = (() => {
     if (sseSource) sseSource.close();
     sseWorking = false;
 
-    const sessionToken = localStorage.getItem('warden-user-session') || '';
+    const sessionToken = localStorage.getItem('dockbox-user-session') || '';
     const url = '/api/users/' + encodeURIComponent(currentUser.id) + '/notifications?usersession=' + encodeURIComponent(sessionToken);
     sseSource = new EventSource(url);
 
@@ -5598,7 +5598,7 @@ const UserDash = (() => {
       lastSeenTimestamps[sessions[i]] = now;
       unreadSessions[sessions[i]] = 0;
     }
-    localStorage.setItem('warden-last-seen', JSON.stringify(lastSeenTimestamps));
+    localStorage.setItem('dockbox-last-seen', JSON.stringify(lastSeenTimestamps));
     notifCount = 0;
     updateNotifBadge();
     updateSessionUnreadDots();
@@ -6018,7 +6018,7 @@ const UserDash = (() => {
   // --- Theme Toggle ---
 
   function initTheme() {
-    const saved = localStorage.getItem('warden-theme');
+    const saved = localStorage.getItem('dockbox-theme');
     if (saved === 'dark') {
       document.documentElement.setAttribute('data-theme', 'dark');
     }
@@ -6029,10 +6029,10 @@ const UserDash = (() => {
     const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
     if (isDark) {
       document.documentElement.removeAttribute('data-theme');
-      localStorage.setItem('warden-theme', 'light');
+      localStorage.setItem('dockbox-theme', 'light');
     } else {
       document.documentElement.setAttribute('data-theme', 'dark');
-      localStorage.setItem('warden-theme', 'dark');
+      localStorage.setItem('dockbox-theme', 'dark');
     }
     updateThemeIcon();
   }
@@ -6127,10 +6127,10 @@ const UserDash = (() => {
     // Model select — persist choice in localStorage, refresh options on click
     const modelSelect = document.getElementById('modelSelect');
     if (modelSelect) {
-      const saved = localStorage.getItem('warden-model') || '';
+      const saved = localStorage.getItem('dockbox-model') || '';
       modelSelect.value = saved;
       modelSelect.addEventListener('change', function() {
-        localStorage.setItem('warden-model', this.value);
+        localStorage.setItem('dockbox-model', this.value);
       });
       modelSelect.addEventListener('mousedown', function() {
         refreshModelDropdowns();
@@ -6366,7 +6366,7 @@ const UserDash = (() => {
     document.getElementById('btnAddEmailAccount').addEventListener('click', () => openEmailAccountModal());
     document.getElementById('emailAccountSelect').addEventListener('change', function() {
       currentEmailAccountId = this.value;
-      localStorage.setItem('warden-email-account', this.value);
+      localStorage.setItem('dockbox-email-account', this.value);
       updateEmailSecurityBanner();
       updateComposeButton();
       closeEmailReader();
@@ -6470,8 +6470,8 @@ const UserDash = (() => {
     });
 
     // Check for stored user session - redirect to login if none
-    const storedId = localStorage.getItem('warden-user-id');
-    const storedSession = localStorage.getItem('warden-user-session');
+    const storedId = localStorage.getItem('dockbox-user-id');
+    const storedSession = localStorage.getItem('dockbox-user-session');
     if (storedId && storedSession) {
       (async () => {
         const doVerify = async () => {
@@ -6502,8 +6502,8 @@ const UserDash = (() => {
           currentUser = d.user;
           enterDashboard();
         } else {
-          localStorage.removeItem('warden-user-id');
-          localStorage.removeItem('warden-user-session');
+          localStorage.removeItem('dockbox-user-id');
+          localStorage.removeItem('dockbox-user-session');
           window.location.href = '/';
         }
       })();

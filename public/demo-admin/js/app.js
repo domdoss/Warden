@@ -5,7 +5,7 @@
   const _fetch = window.fetch;
   window.fetch = function(url, opts) {
     if (typeof url === 'string' && url.startsWith('/api/')) {
-      const session = localStorage.getItem('warden-admin-session');
+      const session = localStorage.getItem('dockbox-admin-session');
       if (session) {
         opts = opts || {};
         opts.headers = opts.headers || {};
@@ -22,14 +22,14 @@
 
 const Warden = (() => {
   // --- State ---
-  let currentView = localStorage.getItem('warden-view') || 'home';
+  let currentView = localStorage.getItem('dockbox-view') || 'home';
   let chatLastTimestamp = '';
   let filePath = '.';
   let statusInterval = null;
   let chatInterval = null;
   let selectedFiles = new Set();
   let currentVaultId = null;
-  let chatJid = localStorage.getItem('warden-chat-jid') || 'web:dashboard';
+  let chatJid = localStorage.getItem('dockbox-chat-jid') || 'web:dashboard';
   let chatPolling = false;
   let adminAssistantName = 'Warden';
   let adminLocalAssistantName = '';
@@ -154,7 +154,7 @@ const Warden = (() => {
       const xhr = new XMLHttpRequest();
       xhr.open('POST', url);
       xhr.setRequestHeader('X-Filename', file.name);
-      const sess = localStorage.getItem('warden-admin-session');
+      const sess = localStorage.getItem('dockbox-admin-session');
       if (sess) xhr.setRequestHeader('X-Admin-Session', sess);
 
       xhr.upload.onprogress = (e) => {
@@ -241,7 +241,7 @@ const Warden = (() => {
     const viewEl = document.getElementById('view-' + view);
     if (viewEl) viewEl.classList.add('active');
     currentView = view;
-    localStorage.setItem('warden-view', view);
+    localStorage.setItem('dockbox-view', view);
     closeSidebar(); // close mobile sidebar on nav
 
     if (view === 'home') refreshHome();
@@ -264,11 +264,11 @@ const Warden = (() => {
 
   function applyTheme(theme) {
     document.documentElement.setAttribute('data-theme', theme);
-    localStorage.setItem('warden-theme', theme);
+    localStorage.setItem('dockbox-theme', theme);
   }
 
   function toggleTheme() {
-    const current = localStorage.getItem('warden-theme') || 'light';
+    const current = localStorage.getItem('dockbox-theme') || 'light';
     applyTheme(current === 'dark' ? 'light' : 'dark');
   }
 
@@ -277,12 +277,12 @@ const Warden = (() => {
   function initScale() {
     // Scaling removed — always 100%, clear any stale zoom
     document.documentElement.style.zoom = '';
-    localStorage.removeItem('warden-scale');
+    localStorage.removeItem('dockbox-scale');
   }
 
   function applyScale() {
     document.documentElement.style.zoom = '';
-    localStorage.removeItem('warden-scale');
+    localStorage.removeItem('dockbox-scale');
   }
 
   // --- Status ---
@@ -449,7 +449,7 @@ const Warden = (() => {
 
   function switchChat(jid) {
     chatJid = jid;
-    localStorage.setItem('warden-chat-jid', jid);
+    localStorage.setItem('dockbox-chat-jid', jid);
     updateAdminTriggerToggle();
     loadChat();
   }
@@ -554,7 +554,7 @@ const Warden = (() => {
 
   function renderAttachments(html, groupFolder) {
     if (!groupFolder) return html;
-    const adminSess = localStorage.getItem('warden-admin-session') || '';
+    const adminSess = localStorage.getItem('dockbox-admin-session') || '';
     html = html.replace(/\[Image:\s*([^\]]+)\]/g, (_, p) => {
       const serveUrl = '/api/files/serve?path=' + encodeURIComponent(groupFolder + '/' + p.trim()) + '&adminsession=' + encodeURIComponent(adminSess);
       const fname = p.trim().split('/').pop();
@@ -1200,7 +1200,7 @@ const Warden = (() => {
   function closePreview() { closeModal('previewModal'); }
 
   function downloadFile(p) {
-    const sess = localStorage.getItem('warden-admin-session') || '';
+    const sess = localStorage.getItem('dockbox-admin-session') || '';
     window.open('/api/files/download?path=' + encodeURIComponent(p) + '&adminsession=' + encodeURIComponent(sess));
   }
 
@@ -1553,7 +1553,7 @@ const Warden = (() => {
     { id: 'setup', name: 'Setup', cmd: '/setup', desc: 'Run full installation and configuration wizard. Node.js, containers, auth, channels, and service.', icon: 'play', category: 'System', installable: false },
     { id: 'debug', name: 'Debug', cmd: '/debug', desc: 'Diagnose container failures, connection issues, logs, and environment problems.', icon: 'bug', category: 'System', installable: false },
     { id: 'customize', name: 'Customize', cmd: '/customize', desc: 'Interactive assistant for adding channels, changing triggers, modifying behavior.', icon: 'settings', category: 'System', installable: false },
-    { id: 'update-warden', name: 'Update Warden', cmd: '/update-warden', desc: 'Pull the latest upstream updates. Preview changes before applying.', icon: 'download', category: 'System', installable: false },
+    { id: 'update-dockbox', name: 'Update Warden', cmd: '/update-dockbox', desc: 'Pull the latest upstream updates. Preview changes before applying.', icon: 'download', category: 'System', installable: false },
     { id: 'update-skills', name: 'Update Skills', cmd: '/update-skills', desc: 'Check all installed skill branches for updates and apply them.', icon: 'refresh', category: 'System', installable: false },
     { id: 'get-qodo-rules', name: 'Qodo Rules', cmd: '/get-qodo-rules', desc: 'Load organization and repo-level coding rules from Qodo before code tasks.', icon: 'book', category: 'System', installable: false },
     { id: 'qodo-pr-resolver', name: 'Qodo PR Resolver', cmd: '/qodo-pr-resolver', desc: 'Fetch Qodo AI code review issues on pull requests and fix them interactively.', icon: 'gitpr', category: 'System', installable: false },
@@ -2075,7 +2075,7 @@ const Warden = (() => {
     sel.innerHTML = html;
 
     // Restore saved selection
-    const saved = localStorage.getItem('warden-model') || '';
+    const saved = localStorage.getItem('dockbox-model') || '';
     if (sel.querySelector('option[value="' + saved + '"]')) sel.value = saved;
     else sel.value = 'auto';
   }
@@ -2348,7 +2348,7 @@ const Warden = (() => {
       const r = await fetch('/api/admin/change-password', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ session: localStorage.getItem('warden-admin-session'), currentPassword: current, newPassword: next }),
+        body: JSON.stringify({ session: localStorage.getItem('dockbox-admin-session'), currentPassword: current, newPassword: next }),
       });
       const d = await r.json();
       if (!r.ok) { status.textContent = d.error || 'Failed'; status.style.color = 'var(--color-danger)'; return; }
@@ -2385,7 +2385,7 @@ const Warden = (() => {
   async function runStressTest(suffix = '', mode = 'heavy') {
     const countEl = document.getElementById('stressCount' + suffix);
     const count = parseInt((countEl || {}).value || '10', 10) || 10;
-    localStorage.setItem('warden-stress-count', count);
+    localStorage.setItem('dockbox-stress-count', count);
     document.querySelectorAll('[id^="stressCount"]').forEach(el => el.value = count);
     const btns = [document.getElementById('btnStressHeavy' + suffix), document.getElementById('btnStressLight' + suffix)];
     const status = document.getElementById('stressStatus' + suffix);
@@ -3085,10 +3085,10 @@ const Warden = (() => {
 
   function init() {
     // Theme
-    applyTheme(localStorage.getItem('warden-theme') || 'light');
+    applyTheme(localStorage.getItem('dockbox-theme') || 'light');
 
     // Restore stress test count
-    const savedStress = localStorage.getItem('warden-stress-count');
+    const savedStress = localStorage.getItem('dockbox-stress-count');
     if (savedStress) document.querySelectorAll('[id^="stressCount"]').forEach(el => el.value = savedStress);
 
     // Nav clicks
@@ -3105,7 +3105,7 @@ const Warden = (() => {
     const modelSelect = document.getElementById('modelSelect');
     if (modelSelect) {
       modelSelect.addEventListener('change', function() {
-        localStorage.setItem('warden-model', this.value);
+        localStorage.setItem('dockbox-model', this.value);
       });
       modelSelect.addEventListener('mousedown', function() {
         // Refresh models in background for next open — don't rebuild while dropdown is visible
@@ -3425,7 +3425,7 @@ const Warden = (() => {
 
   function connectAdminSSE() {
     if (adminSSE) adminSSE.close();
-    const adminSess = localStorage.getItem('warden-admin-session') || '';
+    const adminSess = localStorage.getItem('dockbox-admin-session') || '';
     const url = '/api/users/__admin__/notifications?adminsession=' + encodeURIComponent(adminSess);
     adminSSE = new EventSource(url);
     adminSSE.onopen = function() {

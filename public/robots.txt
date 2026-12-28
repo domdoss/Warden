@@ -18,4 +18,4 @@ Disallow: /v2/user/
 Disallow: /v2/webdev/
 Disallow: /login
 
-Sitemap: https://warden.dev/sitemap.xml
+Sitemap: https://dockbox.dev/sitemap.xml

@@ -172,6 +172,8 @@
     if (ev && ev.end_time) $('calEvEnd').value = String(ev.end_time).slice(0, 16);
     $('calEvDelete').classList.toggle('hidden', !ev);
     f.classList.remove('hidden');
+    f.scrollIntoView({block:'nearest'});
+    $('calEvTitle').focus();
   }
   function closeEventForm() { const f = $('calForm'); if (f) f.classList.add('hidden'); calEditing = null; }
 
@@ -328,7 +330,13 @@
     const isHtml = /^\s*</.test(body);
     const bodyDiv = document.createElement('div');
     bodyDiv.className = 'pim-mail-body';
-    if (isHtml) { bodyDiv.innerHTML = body; } else { bodyDiv.textContent = body; }
+    if (isHtml) {
+      const frame = document.createElement('iframe');
+      frame.setAttribute('sandbox','');
+      frame.title = em.subject || 'Message';
+      frame.srcdoc = '<meta http-equiv="Content-Security-Policy" content="default-src &apos;none&apos;; img-src data:; style-src &apos;unsafe-inline&apos;"><style>body{font:15px/1.5 system-ui;overflow-wrap:anywhere}</style>' + body;
+      bodyDiv.appendChild(frame);
+    } else { bodyDiv.textContent = body; }
     const meta = document.createElement('div');
     meta.className = 'pim-mail-meta dim';
     meta.textContent = 'To: ' + (Array.isArray(em.to) ? em.to.join(', ') : (em.to || '')) + (em.date ? '  ·  ' + new Date(em.date).toLocaleString() : '');
@@ -374,9 +382,6 @@
   }
 
   // ───────────────────────────────────────────── Settings toggle (PIM→Kontact)
-  function injectExternalToggle() {
-    const view = $('view-accounts');
-    if (!view || $('pimExternalSection')) return;
   function externalOn() { return localStorage.getItem('jarvis-pim-external') === '1'; }
   function updateExternalBadges() {
     const badge = $('calKontactBadge');
@@ -394,6 +399,7 @@
 
   function init() {
     injectToast();
+    updateExternalBadges();
     bindCalendar();
     bindEmail();
   }

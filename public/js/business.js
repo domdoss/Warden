@@ -281,7 +281,7 @@
     const msgs = state.messages;
 
     if (!msgs.length) {
-      el.innerHTML = '<div class="empty">No messages yet. Tell Warden what you want done — it drafts the plan, and the task loop runs it.</div>';
+      el.innerHTML = '<div class="empty"><strong>Start a plan</strong>Describe what you want to accomplish.</div>';
       return;
     }
 
@@ -456,6 +456,7 @@
   function renderProjectSelect() {
     const sel = $('projectSelect');
     sel.innerHTML = '';
+    if (!state.projects.length) sel.add(new Option('No projects', ''));
     for (const p of state.projects) {
       const op = document.createElement('option');
       op.value = p.id;

@@ -806,14 +806,14 @@ function drainIpcInput() {
         const files = fs.readdirSync(IPC_INPUT_DIR)
             .filter(f => f.endsWith('.json'))
             .sort();
-        const messages: { text: string; sideTurn: boolean }[] = [];
+        const messages: { text: string; sideTurn: boolean; conversationId?: string }[] = [];
         for (const file of files) {
             const filePath = path.join(IPC_INPUT_DIR, file);
             try {
                 const data = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
                 fs.unlinkSync(filePath);
                 if (data.type === 'message' && data.text) {
-                    messages.push({ text: data.text, sideTurn: data.sideTurn === true });
+                    messages.push({ text: data.text, sideTurn: data.sideTurn === true, conversationId: String(data.conversationId || 'main') });
                     // Re-sync dashboard model/ctx settings from the host for this turn.
                     // The persistent child captured env at spawn and only got models on
                     // its first stdin payload; without this, dashboard changes never
@@ -1959,6 +1959,7 @@ function rehydrateOrphanedJobs(): void {
 // Turn-provenance flag: reset at the top of each idle-loop pass and set when a
 // digest turn is composed.
 let turnWasInboxDigest = false;
+let pendingConversationId = 'main';
 // True for the NEXT turn when the drained IPC message is an autonomous
 // background turn (the BotNet sweep). Its prompt + output are rolled back out
 // of the seat's live `messages` when the turn ends, so the sweep's "work
@@ -4673,6 +4674,9 @@ async function runNativeOllama(input: RunnerInput) {
     // Conversation state (`let` so a context clear can reset it to a fresh
     // system prompt — see the _clearContextRequested handling in the main loop).
     let messages: any[] = [];
+    const conversationContexts = new Map<string, any[]>();
+    let currentConversationId = '';
+    pendingConversationId = String((input as any).conversationId || 'main');
     // JOURNAL.md is deliberately NOT injected. It is a third-person log of what
     // each session was about ("User asked twice…", "User requests … Canva"),
     // and the seat read that register as its own voice: it narrated the
@@ -4973,6 +4977,20 @@ const marmRecallSection = marmEnabled
         // Freeze the side-turn decision for this whole turn, before anything
         // builds the tool menu or executes a call.
         currentTurnIsSideTurn = sideTurnPending === true;
+        // Tabbed chats: swap the in-memory message context to the active
+        // conversation; switching never reloads the model.
+        {
+            const targetConv = pendingConversationId || 'main';
+            if (!currentConversationId) {
+                currentConversationId = targetConv;
+            } else if (targetConv !== currentConversationId) {
+                conversationContexts.set(currentConversationId, messages);
+                const cached = conversationContexts.get(targetConv);
+                messages = cached && cached.length ? cached : [{ role: 'system', content: buildSystemPrompt() }];
+                currentConversationId = targetConv;
+                log(`[tabs] switched context -> ${targetConv}`);
+            }
+        }
         // Context clear (driving-force switch, or the clear_context tool): drop
         // the in-memory conversation and rebuild the system prompt so the new
         // preamble takes effect. isFirstUserTurn is reset so the host's next
@@ -6352,6 +6370,7 @@ const marmRecallSection = marmEnabled
             }
             nextInput = winner ? winner.text : null;
             sideTurnPending = winner ? winner.sideTurn : false;
+            if (winner && winner.conversationId) pendingConversationId = winner.conversationId;
             if (!nextInput) {
                 log('Idle timeout or close signal — exiting.');
                 await disconnectMcpClients();
@@ -7137,7 +7156,7 @@ async function executeXmlTool(toolName: string, args: any, context: any, modifie
 /**
  * Wait for IPC message or _close sentinel with timeout
  */
-function waitForIpcMessageWithTimeout(timeoutMs, cancelToken?: { cancelled: boolean }): Promise<{ text: string; sideTurn: boolean } | null> {
+function waitForIpcMessageWithTimeout(timeoutMs, cancelToken?: { cancelled: boolean }): Promise<{ text: string; sideTurn: boolean; conversationId?: string } | null> {
     return new Promise((resolve) => {
         let start = Date.now();
         const poll = () => {
@@ -7160,7 +7179,7 @@ function waitForIpcMessageWithTimeout(timeoutMs, cancelToken?: { cancelled: bool
             // Check for messages
             const drained = drainIpcInput();
             if (drained.length > 0) {
-                resolve({ text: drained.map(d => d.text).join('\n'), sideTurn: drained.some(d => d.sideTurn) });
+                resolve({ text: drained.map(d => d.text).join('\n'), sideTurn: drained.some(d => d.sideTurn), conversationId: drained[drained.length - 1]?.conversationId });
                 return;
             }
             // Check keepalive — if touched recently, reset idle timer

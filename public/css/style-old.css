@@ -1935,7 +1935,7 @@ mark.logs-highlight {
   }
 }
 /* ============================================================
-   WARDEN — MERIDIAN theme layer (v3 "Floating Shell")
+   DOCKBOX — MERIDIAN theme layer (v3 "Floating Shell")
    Modern, sleek, premium. Loaded LAST in the cascade: redefines
    both token systems (style.css + tokens.css) and restyles
    existing selectors only. No markup/ID changes — app.js untouched.
@@ -9196,7 +9196,7 @@ button:not(:disabled):active { transform: translateY(1px); }
   transition: background-color var(--transition-fast, .15s ease);
 }
 /* ============================================================
-   WARDEN ADMIN — Meridian token treatment
+   DOCKBOX ADMIN — Meridian token treatment
    Loaded after /css/style.css. Fonts + color variables only;
    no structural restyling of the admin dashboard.
    Light = "Daylight" (default) / Dark = "Midnight"

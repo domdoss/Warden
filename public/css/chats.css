@@ -1,0 +1,107 @@
+/* Keep conversation controls independent of the global rail button reset. */
+.chat-heading {display:flex;align-items:center;border-radius:9px;gap:1px;padding-right:4px;margin:2px 0}
+.chat-heading:has(.active) {background:var(--accent-soft)}
+.rail .chat-heading .rail-btn {flex:1;min-width:0;background:none;margin:0}
+.rail .chat-heading .rail-btn::after {display:none}
+.rail .chat-heading:hover:not(:has(.active)) {background:var(--surface-2)}
+.rail .chat-heading button:not(.rail-btn),.rail .conv-more,.chat-dialog .conv-more,.chat-dialog-head .conv-close {
+  display:grid;place-items:center;flex:none;border-radius:7px;width:30px;height:30px;color:var(--text-faint)
+}
+.rail .chat-heading:has(.active) button:not(.rail-btn) {color:var(--accent)}
+.rail .chat-heading button:not(.rail-btn):hover {background:var(--line-accent);color:var(--text)}
+.chat-heading #railCompose svg,.chat-heading #toggleChats svg {width:16px;height:16px}
+#toggleChats svg {transition:transform .15s}
+#toggleChats[aria-expanded=false] svg {transform:rotate(-90deg)}
+.chat-convs {margin:4px 0 7px 21px;padding-left:9px;border-left:1px solid var(--border)}
+.conv-item {position:relative;display:flex;align-items:center;border-radius:8px;padding-right:3px;margin-bottom:2px}
+.conv-item:hover,.conv-item:focus-within {background:var(--surface-2)}
+.conv-item.active {background:var(--surface-2)}
+.chat-section:has(.active.rail-btn) .conv-item.active::before {
+  content:"";position:absolute;left:-11px;width:3px;height:19px;background:var(--accent);border-radius:4px
+}
+.rail .conv-label,.chat-dialog .conv-label,.rail #allChats {
+  display:flex;align-items:center;gap:9px;min-width:0;flex:1;text-align:left;min-height:34px;
+  padding:6px 0 6px 12px;color:var(--text-dim);font:450 13px/1.45 var(--font);border-radius:7px
+}
+.conv-label span,#chatTitle {display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;min-width:0}
+.conv-item.active .conv-label,.conv-item:hover .conv-label {color:var(--text)}
+.conv-item.active .conv-label {font-weight:600}
+.conv-item.unread .conv-label::after {content:"";display:block;width:6px;height:6px;flex:none;border-radius:50%;background:var(--accent)}
+.conv-more svg {width:17px;height:17px}
+.conv-item .conv-more:is(:hover,:focus-visible),.chat-dialog .conv-close:hover {color:var(--text);background:var(--border)}
+.rail #allChats {color:var(--text-faint);width:100%;font-weight:500;font-size:12.5px;gap:7px}
+.rail #allChats:hover {color:var(--text);background:var(--surface-2)}
+.rail #allChats svg {width:15px;height:15px}
+.rail #allChats[hidden],.chat-dialog [hidden] {display:none}
+@media(hover:hover) and (pointer:fine) {
+  .conv-item:not(.active,:hover,:focus-within) .conv-more {opacity:0}
+}
+.main:has(#view-chat.active) #viewName,.main:not(:has(#view-chat.active)) #chatSwitcher {display:none}
+.topbar #chatSwitcher {display:flex;align-items:center;gap:8px;min-width:0;max-width:min(42vw,530px);text-align:left;
+  color:var(--text);font:700 16px/1.4 var(--display);letter-spacing:-.35px;border-radius:7px;padding:6px 8px;margin-left:-8px}
+.topbar #chatSwitcher:hover {background:var(--surface-2)}
+.topbar #chatSwitcher svg {color:var(--text-faint);width:15px;height:15px}
+.topbar .context {flex:none}
+.topbar #chatMetaRow .tool-menu {min-width:220px}
+#chatMetaRow .warning-item {margin-top:4px;border-top:1px solid var(--border-soft);border-radius:0 0 7px 7px}
+.chat-dialog {padding:20px;color:var(--text);background:var(--bg-elev);box-shadow:var(--shadow-3);
+  width:min(500px,calc(100vw - 28px));max-height:85dvh;margin:auto;border:1px solid var(--border);border-radius:18px;overflow:auto}
+.chat-dialog::backdrop {background:var(--backdrop);backdrop-filter:blur(5px)}
+.chat-dialog svg {width:17px;height:17px;flex:none}
+.chat-dialog button {display:inline-flex;align-items:center;justify-content:center;gap:6px;font:500 13px var(--font);
+  color:var(--text-dim);background:none;border:0;border-radius:8px;padding:9px 12px}
+.chat-dialog button:hover {color:var(--text);background:var(--surface-2)}
+.chat-dialog .conv-more,.chat-dialog-head .conv-close {padding:0}
+.chat-dialog-head,.conv-actions {display:flex;align-items:center;gap:8px}
+.chat-dialog-head {margin-bottom:16px}
+.chat-dialog h2 {margin-right:auto;font:700 21px/1.25 var(--display);letter-spacing:-.6px}
+.chat-dialog-head .conv-new {background:var(--accent-soft);color:var(--accent);font-weight:600}
+.chat-dialog-head .conv-new:hover {background:var(--line-accent)}
+.chat-dialog input {font:400 14px var(--font);min-width:0;width:100%;background:none;outline:0;padding:12px 0;color:var(--text);border:0}
+.conv-search,#editChatTitle {display:flex;gap:10px;align-items:center;padding-inline:12px;color:var(--text-faint);
+  border:1px solid var(--border-hi);border-radius:10px;background:var(--bg)}
+.conv-search:focus-within,#editChatTitle:focus {border-color:var(--accent);box-shadow:var(--glow)}
+#chatResults {margin:16px -4px -5px;max-height:min(48dvh,385px);overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--border-hi) transparent}
+#chatResults .conv-label {justify-content:flex-start;gap:12px;font-size:14px;min-height:43px;background:none}
+#chatResults .conv-label svg {color:var(--text-faint)}
+#chatResults .active .conv-label svg {color:var(--accent)}
+#chatResults .active {background:var(--accent-soft)}
+#chatResults p {padding:20px 0;text-align:center;color:var(--text-dim)}
+#chatEditor {width:min(418px,calc(100vw - 24px))}
+#chatEditor label {color:var(--text-dim);font-size:13px}
+#editChatTitle {color:var(--text);margin-top:6px}
+.conv-actions {justify-content:flex-end;margin-top:22px}
+.chat-dialog .conv-save {color:white;background:var(--primary);font-weight:600;padding-inline:17px}
+.chat-dialog .conv-save:hover {background:var(--primary-hover)}
+#removeChat {color:var(--danger);margin-right:auto;padding-inline:5px}
+#removeChat:hover {background:var(--danger-soft)}
+#removeChatStep p {font-size:14px;line-height:1.6;color:var(--text-dim);margin-top:12px;overflow-wrap:anywhere}
+#confirmRemoval {background:#cc2437}
+@media(max-width:980px),(pointer:coarse) {
+  .rail .conv-label,.rail #allChats {min-height:40px;font-size:14px}
+  .rail .chat-heading button:not(.rail-btn),.chat-dialog .conv-more,.rail .conv-more {width:36px;height:36px}
+  .chat-dialog input {font-size:16px}
+}
+@media(max-width:720px) {
+  .topbar #chatSwitcher {font-size:15px;gap:4px;max-width:none;padding-right:2px}
+  .topbar #newChat {width:35px;height:35px;padding:0;border:0;background:none;color:var(--text)}
+  .topbar #newChat svg {width:19px;height:19px}
+  #newChat span {display:none}
+  .chat-dialog {padding:16px}
+  .conv-actions {gap:3px;flex-wrap:wrap}
+  #chatMetaRow .tool-menu {position:fixed;right:10px;top:calc(var(--header-h) - 3px)}
+}
+@media(max-width:420px) {
+  .topbar #btnStop {font-size:0;gap:0;padding:6px}
+  .topbar #btnStop svg {width:14px;height:14px}
+}
+#findChat:focus {box-shadow:none;background:transparent}
+.chat-section:not(:has(.rail-btn.active)) .conv-item.active:not(:hover) {background:transparent}
+.chat-section:not(:has(.rail-btn.active)) .conv-label {font-weight:450;color:var(--text-dim)}
+@media(min-width:1200px) {
+  .app:not(.folded) {--rail-w:clamp(258px,19vw,282px)}
+}
+@media(max-height:780px) and (min-width:981px) {
+  .rail .conv-label,.rail #allChats {min-height:30px;padding-block:4px}
+  .rail .conv-more {height:28px}
+}

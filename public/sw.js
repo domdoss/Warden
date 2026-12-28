@@ -1,4 +1,4 @@
-const CACHE_NAME = 'warden-v9';
+const CACHE_NAME = 'dockbox-v9';
 
 self.addEventListener('install', (e) => {
   self.skipWaiting();

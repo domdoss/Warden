@@ -7,8 +7,8 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="manifest" href="/manifest.json">
-<link rel="icon" type="image/png" href="/warden-logo.png">
-<link rel="apple-touch-icon" href="/warden-logo.png">
+<link rel="icon" type="image/png" href="/dockbox-logo.png">
+<link rel="apple-touch-icon" href="/dockbox-logo.png">
 <title>Warden - Admin Dashboard</title>
 <meta name="description" content="Warden Admin Dashboard - Manage groups, users, and system configuration.">
 <meta name="robots" content="noindex, nofollow">
@@ -25,7 +25,7 @@
   <!-- Sidebar -->
   <aside class="sidebar" id="sidebar">
     <div class="sidebar-logo">
-      <img src="/warden-logo.png" width="28" height="28" alt="" style="border-radius:6px">
+      <img src="/dockbox-logo.png" width="28" height="28" alt="" style="border-radius:6px">
       <span class="sidebar-logo-text">Warden</span>
     </div>
     <nav class="sidebar-nav">
@@ -75,7 +75,7 @@
         <svg class="nav-icon fs-icon-compress" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none"><path d="M8 3v3a2 2 0 01-2 2H3"/><path d="M21 8h-3a2 2 0 01-2-2V3"/><path d="M3 16h3a2 2 0 012 2v3"/><path d="M16 21v-3a2 2 0 012-2h3"/></svg>
         <span>Fullscreen</span>
       </a>
-      <a class="nav-item" onclick="localStorage.removeItem('warden-admin-session');window.location.href='/login'" style="opacity:0.7;cursor:pointer;" data-tooltip="Logout">
+      <a class="nav-item" onclick="localStorage.removeItem('dockbox-admin-session');window.location.href='/login'" style="opacity:0.7;cursor:pointer;" data-tooltip="Logout">
         <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
         <span>Logout</span>
       </a>
@@ -869,7 +869,7 @@
     <div class="modal-body">
       <div class="form-group">
         <label class="form-label">Session Name</label>
-        <input type="text" id="addSessionName" class="form-input" placeholder="e.g. warden">
+        <input type="text" id="addSessionName" class="form-input" placeholder="e.g. dockbox">
       </div>
     </div>
     <div class="modal-footer">
@@ -991,13 +991,13 @@
 
 <script>
 // Demo mode - skip auth, mock all API calls
-localStorage.setItem('warden-admin-session','demo');
+localStorage.setItem('dockbox-admin-session','demo');
 (function(){
 var R=function(d){return Promise.resolve(new Response(JSON.stringify(d),{status:200,headers:{'Content-Type':'application/json'}}))};
 var now=new Date().toISOString();
 
 var groups=[
-  {jid:'tg:engineering',name:'Engineering',folder:'engineering',trigger:'@Warden',channel:'telegram',active:true,idle:false,containerName:'warden-engineering',activity:{phase:'tool',label:'Reading: project-timeline.md',tools:['Read']},activityLog:[{phase:'thinking',label:'Analyzing schedule...',ts:Date.now()-5000},{phase:'tool',label:'Reading: project-timeline.md',tools:['Read'],ts:Date.now()}]},
+  {jid:'tg:engineering',name:'Engineering',folder:'engineering',trigger:'@Warden',channel:'telegram',active:true,idle:false,containerName:'dockbox-engineering',activity:{phase:'tool',label:'Reading: project-timeline.md',tools:['Read']},activityLog:[{phase:'thinking',label:'Analyzing schedule...',ts:Date.now()-5000},{phase:'tool',label:'Reading: project-timeline.md',tools:['Read'],ts:Date.now()}]},
   {jid:'tg:finance',name:'Finance',folder:'finance',trigger:'@Warden',channel:'telegram',active:false,idle:true,containerName:null,activity:null,activityLog:[]},
   {jid:'wa:sales',name:'Sales Team',folder:'sales',trigger:'@Warden',channel:'whatsapp',active:false,idle:false,containerName:null,activity:null,activityLog:[]},
   {jid:'web:dashboard',name:'Admin',folder:'dashboard',trigger:'',channel:'web',active:false,idle:false,containerName:null,activity:null,activityLog:[]}
@@ -1050,7 +1050,7 @@ window.fetch=function(url,opts){
   // Auth
   if(u==='/api/admin/verify')return R({valid:true});
   // Status
-  if(u==='/api/status')return R({assistant:'Warden',localAssistant:'Warden (Local)',timezone:'America/Vancouver',containerImage:'warden-agent:latest',containerTimeout:120000,idleTimeout:300000,maxConcurrentContainers:5,ollamaEnabled:true,ollamaUrl:'http://localhost:11434',ollamaChatModel:'kimi-k2.6:cloud',hasOauthToken:true,hasApiKey:true,activeContainers:1,totalMessages:4283,uptime:864000});
+  if(u==='/api/status')return R({assistant:'Warden',localAssistant:'Warden (Local)',timezone:'America/Vancouver',containerImage:'dockbox-agent:latest',containerTimeout:120000,idleTimeout:300000,maxConcurrentContainers:5,ollamaEnabled:true,ollamaUrl:'http://localhost:11434',ollamaChatModel:'kimi-k2.6:cloud',hasOauthToken:true,hasApiKey:true,activeContainers:1,totalMessages:4283,uptime:864000});
   // Groups
   if(u==='/api/groups')return R({groups:groups,telegramChannels:[{name:'telegram',prefix:'tg:'}]});
   // Users
@@ -1060,7 +1060,7 @@ window.fetch=function(url,opts){
   // Tasks
   if(u==='/api/tasks')return R({tasks:tasks});
   // Settings
-  if(u==='/api/settings')return R({assistantName:'Warden',localAssistantName:'Warden (Local)',timezone:'America/Vancouver',containerImage:'warden-agent:latest',containerTimeout:120000,idleTimeout:300000,maxConcurrentContainers:5,ollamaEnabled:true,ollamaUrl:'http://localhost:11434',ollamaChatModel:'kimi-k2.6:cloud',hasOauthToken:true,hasApiKey:true});
+  if(u==='/api/settings')return R({assistantName:'Warden',localAssistantName:'Warden (Local)',timezone:'America/Vancouver',containerImage:'dockbox-agent:latest',containerTimeout:120000,idleTimeout:300000,maxConcurrentContainers:5,ollamaEnabled:true,ollamaUrl:'http://localhost:11434',ollamaChatModel:'kimi-k2.6:cloud',hasOauthToken:true,hasApiKey:true});
   // Ollama
   if(u==='/api/ollama/test')return R({ok:true,models:['kimi-k2.6:cloud','llama3.1:8b','qwen2.5:14b','gemma2:9b']});
   if(u==='/api/ollama/model-names')return R({names:{}});

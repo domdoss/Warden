@@ -2300,7 +2300,7 @@ body {
   letter-spacing: 0.03em;
 }
 .bot-pill.bot-warden { background: rgba(59,130,246,0.1); color: #3b82f6; }
-.bot-pill.bot-warden { background: rgba(139,92,246,0.1); color: #8b5cf6; }
+.bot-pill.bot-dockbox { background: rgba(139,92,246,0.1); color: #8b5cf6; }
 .bot-pill.bot-slack { background: rgba(74,21,75,0.15); color: #e01e5a; }
 .bot-pill.bot-web { background: rgba(148,163,184,0.1); color: #94a3b8; }
 
@@ -2318,7 +2318,7 @@ body {
   letter-spacing: 0.03em;
 }
 .bot-pill-select.bot-warden { background: rgba(59,130,246,0.1); color: #3b82f6; }
-.bot-pill-select.bot-warden { background: rgba(139,92,246,0.1); color: #8b5cf6; }
+.bot-pill-select.bot-dockbox { background: rgba(139,92,246,0.1); color: #8b5cf6; }
 
 /* People Avatars on Cards (unused, kept for compat) */
 

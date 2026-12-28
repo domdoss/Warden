@@ -2,7 +2,7 @@
  * Warden — Free trial signup modal + toast.
  *
  * Drop <script src="/v2/preregister.js"></script> before </body>.
- * - Hijacks all [href="mailto:sales@warden.dev"] links to open the modal.
+ * - Hijacks all [href="mailto:sales@dockbox.dev"] links to open the modal.
  * - Shows a slide-in toast after 3 s on first visit (sessionStorage gate).
  * - POSTs form data to /api/preregister; falls back to mailto.
  */
@@ -295,7 +295,7 @@
   });
 
   // ── Hijack CTA links ────────────────────────────────────────────────
-  document.querySelectorAll('a[href="mailto:sales@warden.dev"]').forEach(function (link) {
+  document.querySelectorAll('a[href="mailto:sales@dockbox.dev"]').forEach(function (link) {
     link.addEventListener('click', function (e) {
       e.preventDefault();
       openModal();
@@ -326,7 +326,7 @@
       'Email: ' + data.email + '\n' +
       'Use case: ' + (data.use_case || '(not provided)') + '\n'
     );
-    window.location.href = 'mailto:sales@warden.dev?subject=' + subject + '&body=' + body;
+    window.location.href = 'mailto:sales@dockbox.dev?subject=' + subject + '&body=' + body;
     showSuccess();
   });
 

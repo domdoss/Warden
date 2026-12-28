@@ -5,7 +5,7 @@
   const _fetch = window.fetch;
   window.fetch = function(url, opts) {
     if (typeof url === 'string' && url.startsWith('/api/')) {
-      const session = localStorage.getItem('warden-user-session');
+      const session = localStorage.getItem('dockbox-user-session');
       if (session) {
         opts = opts || {};
         opts.headers = opts.headers || {};
@@ -67,7 +67,7 @@ var UserDash = (() => {
   let notifCount = 0;
   let pingNotifCount = 0;
   let unreadSessions = {};  // jid → count of unseen bot messages
-  let lastSeenTimestamps = JSON.parse(localStorage.getItem('warden-last-seen') || '{}');
+  let lastSeenTimestamps = JSON.parse(localStorage.getItem('dockbox-last-seen') || '{}');
   let notifications = [];
   let chatInterval = null;
   let chatPolling = false;
@@ -94,7 +94,7 @@ var UserDash = (() => {
 
   /** Returns the current user session token for authenticated file API calls */
   function userSession() {
-    return localStorage.getItem('warden-user-session') || '';
+    return localStorage.getItem('dockbox-user-session') || '';
   }
 
   var cachedUserKeys = [];
@@ -155,7 +155,7 @@ var UserDash = (() => {
       sel.innerHTML = html;
       if (sel.querySelector('option[value="' + prev + '"]')) sel.value = prev;
       else {
-        const saved = localStorage.getItem('warden-model') || '';
+        const saved = localStorage.getItem('dockbox-model') || '';
         if (sel.querySelector('option[value="' + saved + '"]')) sel.value = saved;
       }
       colorModelSelect(sel);
@@ -293,7 +293,7 @@ var UserDash = (() => {
       const xhr = new XMLHttpRequest();
       xhr.open('POST', url);
       xhr.setRequestHeader('X-Filename', encodeURIComponent(file.name));
-      const sess = localStorage.getItem('warden-user-session');
+      const sess = localStorage.getItem('dockbox-user-session');
       if (sess) xhr.setRequestHeader('X-User-Session', sess);
 
       xhr.upload.onprogress = (e) => {
@@ -775,7 +775,7 @@ var UserDash = (() => {
     const viewEl = document.getElementById('view-' + view);
     if (viewEl) viewEl.classList.add('active');
     currentView = view;
-    localStorage.setItem('warden-user-view', view);
+    localStorage.setItem('dockbox-user-view', view);
 
     if (view === 'home') loadHome();
     if (view === 'chat') { markSessionRead(currentSession); loadChat(); loadIdeas(); syncTypingIndicatorForSession(); refreshModelDropdowns(); }
@@ -945,7 +945,7 @@ var UserDash = (() => {
           + '<div class="rsb-divider"></div>'
           + '<div class="rsb-section"><div class="rsb-section-title">API &amp; Integrations</div>'
           + tip('\u{1F5C2}\uFE0F', 'Pull my latest Stripe invoices')
-          + tip('\u{1F4AC}', 'List my GitHub issues for the warden repo')
+          + tip('\u{1F4AC}', 'List my GitHub issues for the dockbox repo')
           + tip('\u2601\uFE0F', 'Check my QuickBooks balance')
           + tip('\u{1F527}', 'What API keys do I have connected?')
           + '</div>'
@@ -1349,9 +1349,9 @@ var UserDash = (() => {
   async function selectUser(id) {
     try {
       const r = await fetch('/api/user');
-      if (!r.ok) { localStorage.removeItem('warden-user-id'); loadUserList(); return; }
+      if (!r.ok) { localStorage.removeItem('dockbox-user-id'); loadUserList(); return; }
       const d = await r.json();
-      if (!d.user) { localStorage.removeItem('warden-user-id'); loadUserList(); return; }
+      if (!d.user) { localStorage.removeItem('dockbox-user-id'); loadUserList(); return; }
 
       pendingUser = d.user;
 
@@ -1454,8 +1454,8 @@ var UserDash = (() => {
         const d = await r.json();
         if (!r.ok) { errEl.textContent = d.error || 'Failed to set password'; return; }
 
-        localStorage.setItem('warden-user-id', pendingUser.id);
-        localStorage.setItem('warden-user-session', d.session);
+        localStorage.setItem('dockbox-user-id', pendingUser.id);
+        localStorage.setItem('dockbox-user-session', d.session);
         currentUser = pendingUser;
         closePasswordModal();
         enterDashboard();
@@ -1475,8 +1475,8 @@ var UserDash = (() => {
         const d = await r.json();
         if (!r.ok) { errEl.textContent = d.error || 'Invalid password'; return; }
 
-        localStorage.setItem('warden-user-id', pendingUser.id);
-        localStorage.setItem('warden-user-session', d.session);
+        localStorage.setItem('dockbox-user-id', pendingUser.id);
+        localStorage.setItem('dockbox-user-session', d.session);
         currentUser = pendingUser;
         closePasswordModal();
         enterDashboard();
@@ -1637,7 +1637,7 @@ var UserDash = (() => {
     renderSidebarNav();
 
     // Navigate to saved or default view (chat is more useful than home for a single-user Warden)
-    navigateTo(localStorage.getItem('warden-user-view') || 'chat');
+    navigateTo(localStorage.getItem('dockbox-user-view') || 'chat');
 
     // Auto-show setup wizard if workspace hasn't been set up
     try {
@@ -1654,8 +1654,8 @@ var UserDash = (() => {
 
   function switchUser() {
     // Logout session on server
-    const session = localStorage.getItem('warden-user-session');
-    const userId = localStorage.getItem('warden-user-id');
+    const session = localStorage.getItem('dockbox-user-session');
+    const userId = localStorage.getItem('dockbox-user-id');
     if (session && userId) {
       fetch('/api/logout', {
         method: 'POST',
@@ -1675,8 +1675,8 @@ var UserDash = (() => {
     knownMsgIds.clear();
     notifCount = 0;
     updateNotifBadge();
-    localStorage.removeItem('warden-user-id');
-    localStorage.removeItem('warden-user-session');
+    localStorage.removeItem('dockbox-user-id');
+    localStorage.removeItem('dockbox-user-session');
 
     window.location.href = '/login';
   }
@@ -2196,11 +2196,11 @@ var UserDash = (() => {
     }
   }
 
-  let keepAliveEnabled = localStorage.getItem('warden-keepalive') === '1';
+  let keepAliveEnabled = localStorage.getItem('dockbox-keepalive') === '1';
 
   function toggleKeepAlive() {
     keepAliveEnabled = !keepAliveEnabled;
-    localStorage.setItem('warden-keepalive', keepAliveEnabled ? '1' : '0');
+    localStorage.setItem('dockbox-keepalive', keepAliveEnabled ? '1' : '0');
     const btn = document.getElementById('btnKeepAlive');
     const label = document.getElementById('keepAliveLabel');
     if (btn) btn.classList.toggle('active', keepAliveEnabled);
@@ -2661,7 +2661,7 @@ var UserDash = (() => {
   let currentIdea = '';
 
   function getIdeaKey() {
-    return 'warden-idea-' + currentSession;
+    return 'dockbox-idea-' + currentSession;
   }
 
   async function loadIdeas() {
@@ -4153,7 +4153,7 @@ var UserDash = (() => {
         changed = true;
       }
     }
-    if (changed) localStorage.setItem('warden-last-seen', JSON.stringify(lastSeenTimestamps));
+    if (changed) localStorage.setItem('dockbox-last-seen', JSON.stringify(lastSeenTimestamps));
 
     let totalUnread = 0;
     for (const jid of sessions) {
@@ -4174,7 +4174,7 @@ var UserDash = (() => {
 
   function markSessionRead(jid) {
     lastSeenTimestamps[jid] = new Date().toISOString();
-    localStorage.setItem('warden-last-seen', JSON.stringify(lastSeenTimestamps));
+    localStorage.setItem('dockbox-last-seen', JSON.stringify(lastSeenTimestamps));
     unreadSessions[jid] = 0;
   }
 
@@ -4448,7 +4448,7 @@ var UserDash = (() => {
       var a = calAccounts[i];
       try {
         var r = await fetch('/api/oauth/accounts/' + encodeURIComponent(a.id) + '/calendars', {
-          headers: { 'X-User-Session': localStorage.getItem('warden-user-session') || '' }
+          headers: { 'X-User-Session': localStorage.getItem('dockbox-user-session') || '' }
         });
         var d = await r.json();
         if (d.ok && d.calendars) providerCalendars[a.id] = d.calendars;
@@ -5527,7 +5527,7 @@ var UserDash = (() => {
     // settings loader re-shows its own.
     document.querySelectorAll('#btnAddEmailAccount').forEach(b => b.style.display = 'none');
     await loadEmailAccounts();
-    const saved = localStorage.getItem('warden-email-account');
+    const saved = localStorage.getItem('dockbox-email-account');
     if (saved && emailAccounts.find(a => a.id === saved)) {
       currentEmailAccountId = saved;
     } else if (emailAccounts.length > 0) {
@@ -7290,7 +7290,7 @@ var UserDash = (() => {
     if (sseSource) sseSource.close();
     sseWorking = false;
 
-    const sessionToken = localStorage.getItem('warden-user-session') || '';
+    const sessionToken = localStorage.getItem('dockbox-user-session') || '';
     const url = '/api/notifications?usersession=' + encodeURIComponent(sessionToken);
     sseSource = new EventSource(url);
 
@@ -7459,7 +7459,7 @@ var UserDash = (() => {
       lastSeenTimestamps[sessions[i]] = now;
       unreadSessions[sessions[i]] = 0;
     }
-    localStorage.setItem('warden-last-seen', JSON.stringify(lastSeenTimestamps));
+    localStorage.setItem('dockbox-last-seen', JSON.stringify(lastSeenTimestamps));
     notifCount = 0;
     updateNotifBadge();
     updateSessionUnreadDots();
@@ -8123,7 +8123,7 @@ var UserDash = (() => {
   // --- Theme Toggle ---
 
   function initTheme() {
-    const saved = localStorage.getItem('warden-theme');
+    const saved = localStorage.getItem('dockbox-theme');
     if (saved === 'dark') {
       document.documentElement.setAttribute('data-theme', 'dark');
     }
@@ -8134,10 +8134,10 @@ var UserDash = (() => {
     const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
     if (isDark) {
       document.documentElement.removeAttribute('data-theme');
-      localStorage.setItem('warden-theme', 'light');
+      localStorage.setItem('dockbox-theme', 'light');
     } else {
       document.documentElement.setAttribute('data-theme', 'dark');
-      localStorage.setItem('warden-theme', 'dark');
+      localStorage.setItem('dockbox-theme', 'dark');
     }
     updateThemeIcon();
   }
@@ -8242,10 +8242,10 @@ var UserDash = (() => {
     // Model select — persist choice in localStorage, refresh options on click
     const modelSelect = document.getElementById('modelSelect');
     if (modelSelect) {
-      const saved = localStorage.getItem('warden-model') || '';
+      const saved = localStorage.getItem('dockbox-model') || '';
       modelSelect.value = saved;
       modelSelect.addEventListener('change', function() {
-        localStorage.setItem('warden-model', this.value);
+        localStorage.setItem('dockbox-model', this.value);
       });
       modelSelect.addEventListener('mousedown', function() {
         refreshModelDropdowns();
@@ -8517,7 +8517,7 @@ var UserDash = (() => {
     document.querySelectorAll('#btnAddEmailAccount').forEach(b => b.addEventListener('click', () => openEmailAccountModal()));
     document.getElementById('emailAccountSelect').addEventListener('change', function() {
       currentEmailAccountId = this.value;
-      localStorage.setItem('warden-email-account', this.value);
+      localStorage.setItem('dockbox-email-account', this.value);
       updateEmailSecurityBanner();
       updateComposeButton();
       closeEmailReader();
@@ -8569,18 +8569,18 @@ var UserDash = (() => {
       if (isCollapsed) {
         rsb.classList.remove('collapsed');
         if (openBtn) openBtn.style.display = 'none';
-        localStorage.removeItem('warden-rsb-collapsed');
+        localStorage.removeItem('dockbox-rsb-collapsed');
       } else {
         rsb.classList.add('collapsed');
         if (openBtn) openBtn.style.display = 'flex';
-        localStorage.setItem('warden-rsb-collapsed', '1');
+        localStorage.setItem('dockbox-rsb-collapsed', '1');
       }
     }
     document.getElementById('btnRsbClose')?.addEventListener('click', toggleRightSidebar);
     document.getElementById('btnRsbOpen')?.addEventListener('click', toggleRightSidebar);
     document.getElementById('btnHelp')?.addEventListener('click', showHelpModal);
     // Restore collapsed state
-    if (localStorage.getItem('warden-rsb-collapsed') === '1') {
+    if (localStorage.getItem('dockbox-rsb-collapsed') === '1') {
       document.getElementById('rightSidebar')?.classList.add('collapsed');
       var openBtn = document.getElementById('btnRsbOpen');
       if (openBtn) openBtn.style.display = 'flex';
@@ -8656,10 +8656,10 @@ var UserDash = (() => {
     });
 
     // Single-user Warden: no auth. Skip verify-session and go straight in.
-    const storedId = localStorage.getItem('warden-user-id') || 'owner';
+    const storedId = localStorage.getItem('dockbox-user-id') || 'owner';
     currentUser = { id: storedId, name: 'the user', color: '#10b981' };
-    localStorage.setItem('warden-user-id', storedId);
-    localStorage.setItem('warden-user-session', 'local');
+    localStorage.setItem('dockbox-user-id', storedId);
+    localStorage.setItem('dockbox-user-session', 'local');
     currentSession = 'owner@local';
     // Force sidebar expanded on init — no collapse state is persisted for the
     // left sidebar, but if a stale toggle left it collapsed, reset here.
@@ -9835,7 +9835,7 @@ var UserDash = (() => {
       right.style.display = '';
       handle.classList.remove('hidden');
       handle.style.display = '';
-      localStorage.setItem('warden-pane-open', '1');
+      localStorage.setItem('dockbox-pane-open', '1');
       ensurePaneConnected();
       startPaneLockPoll();
     } else {
@@ -9843,7 +9843,7 @@ var UserDash = (() => {
       right.style.display = 'none';
       handle.classList.add('hidden');
       handle.style.display = 'none';
-      localStorage.removeItem('warden-pane-open');
+      localStorage.removeItem('dockbox-pane-open');
       stopPaneLockPoll();
       // Pane closed — stop pumping resize events but keep the tmux attach alive so
       // reopening is instant and other clients keep seeing output. (TerminalPane stays
@@ -9908,7 +9908,7 @@ var UserDash = (() => {
     const handle = document.getElementById('chatSplitHandle');
     const right = document.getElementById('chatSplitRight');
     if (!handle || !right) return;
-    const saved = localStorage.getItem('warden-pane-width');
+    const saved = localStorage.getItem('dockbox-pane-width');
     if (saved) right.style.width = saved;
     let startX = 0, startWidth = 0;
     const container = handle.closest('.chat-split-container');
@@ -9932,7 +9932,7 @@ var UserDash = (() => {
         if (container) container.classList.remove('resizing');
         document.removeEventListener('mousemove', onMove);
         document.removeEventListener('mouseup', onUp);
-        localStorage.setItem('warden-pane-width', right.style.width);
+        localStorage.setItem('dockbox-pane-width', right.style.width);
       }
       document.addEventListener('mousemove', onMove);
       document.addEventListener('mouseup', onUp);
@@ -9953,7 +9953,7 @@ var UserDash = (() => {
     initPaneResize();
     suppressIframeBeforeUnload(document.getElementById('terminalFrame'));
     suppressIframeBeforeUnload(document.getElementById('browserFrame'));
-    if (localStorage.getItem('warden-pane-open') === '1') {
+    if (localStorage.getItem('dockbox-pane-open') === '1') {
       setTimeout(() => { paneOpen = false; togglePane(); }, 500);
     }
     // Init keep alive button state
