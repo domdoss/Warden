@@ -71,6 +71,8 @@ export type AgentRunInput = AgentInput & {
   chatJid?: string;
   groupFolder?: string;
   isMain?: boolean;
+  /** Host attempt ID for standalone task-loop workers (loop-xxxx). */
+  taskLoopAttemptId?: string;
 };
 
 /**
@@ -118,7 +120,7 @@ export function runSubAgentBackground(input: AgentRunInput): void {
     if (!handler) { writeResp({ id: parsed.id, error: `no handler for tool: ${tool}` }); return; }
     try {
       const r = await handler(parsed.args);
-      writeResp({ id: parsed.id, ...(r || {}) });
+      writeResp({ ...(r || {}), id: parsed.id });
     } catch (err: any) {
       writeResp({ id: parsed.id, ok: false, error: err?.message ?? String(err) });
     }
@@ -202,6 +204,27 @@ export function runSubAgentBackground(input: AgentRunInput): void {
 // Live synchronous sub-agent children (e.g. the standalone task-loop worker),
 // tracked so the host can kill them when the user hits STOP / disables loop mode.
 const activeSyncChildren = new Map<any, string>();
+interface SyncJobState {
+  id: string;
+  task: string;
+  calls: number;
+  lastAction: string;
+  startedAt: number;
+  lastActionAt: number;
+}
+const activeSyncJobs = new Map<any, SyncJobState>();
+export function getLiveSyncJobs(): LiveJob[] {
+  const now = Date.now();
+  return [...activeSyncJobs.values()].map((j) => ({
+    id: j.id,
+    agent: 'task-loop',
+    task: j.task,
+    calls: j.calls,
+    lastAction: j.lastAction,
+    elapsed: Math.round((now - j.startedAt) / 1000),
+    idle: Math.round((now - j.lastActionAt) / 1000),
+  }));
+}
 
 export function killSyncAgents(agentName?: string): number {
   let n = 0;
@@ -221,7 +244,7 @@ export function killSyncAgents(agentName?: string): number {
   return n;
 }
 
-export function runSubAgentSync(input: AgentRunInput): Promise<{ content: string; exitCode: number | null }> {
+export function runSubAgentSync(input: AgentRunInput): Promise<{ content: string; exitCode: number | null; status?: string | null; error?: string | null }> {
   return new Promise((resolve) => {
     const exe = input.executable ?? DEFAULT_EXECUTABLE;
     const exeArgs = input.executableArgs ?? DEFAULT_EXECUTABLE_ARGS;
@@ -238,11 +261,23 @@ export function runSubAgentSync(input: AgentRunInput): Promise<{ content: string
     const agentName = input.agent;
     if (!agentName) throw new Error('runSubAgentSync: agent is required');
     activeSyncChildren.set(child, agentName);
+    if (agentName === 'task-loop') {
+      activeSyncJobs.set(child, {
+        id: input.taskLoopAttemptId || 'task-loop',
+        task: String(input.prompt || '').split('\n')[0].slice(0, 140),
+        calls: 0,
+        lastAction: 'starting',
+        startedAt: Date.now(),
+        lastActionAt: Date.now(),
+      });
+    }
 
     let stdoutBuf = '';
     let insideCallback = false;
     let callbackLines: string[] = [];
     let capturedOutput: string | null = null;
+    let capturedStatus: string | null = null;
+    let capturedError: string | null = null;
     let outputOpen = false;
     let outputLines: string[] = [];
     let resolved = false;
@@ -251,7 +286,7 @@ export function runSubAgentSync(input: AgentRunInput): Promise<{ content: string
       if (resolved) return;
       resolved = true;
       try { child.stdin.end(); } catch { /* ignore */ }
-      resolve({ content, exitCode });
+      resolve({ content, exitCode, status: capturedStatus, error: capturedError });
     };
 
     const writeResp = (payload: any) => {
@@ -270,13 +305,14 @@ export function runSubAgentSync(input: AgentRunInput): Promise<{ content: string
       if (!handler) { writeResp({ id: parsed.id, error: `no handler for tool: ${tool}` }); return; }
       try {
         const r = await handler(parsed.args);
-        writeResp({ id: parsed.id, ...(r || {}) });
+        writeResp({ ...(r || {}), id: parsed.id });
       } catch (err: any) {
         writeResp({ id: parsed.id, ok: false, error: err?.message ?? String(err) });
       }
     };
 
     child.stdout.on('data', (chunk: Buffer) => {
+      if (resolved) return; // late output from a finished/stopped attempt updates no live state
       stdoutBuf += chunk.toString();
       const lines = stdoutBuf.split('\n');
       stdoutBuf = lines.pop() ?? '';
@@ -302,6 +338,10 @@ export function runSubAgentSync(input: AgentRunInput): Promise<{ content: string
           try {
             const raw = outputLines.join('\n');
             const parsed = JSON.parse(raw);
+            if (parsed && typeof parsed.status === 'string') capturedStatus = parsed.status;
+            if (parsed && (parsed.status === 'error' || (parsed.result == null && parsed.error))) {
+              capturedError = String(parsed.error || 'runner reported an error');
+            }
             if (parsed && typeof parsed.result === 'string') {
               capturedOutput = parsed.result;
             } else if (parsed && typeof parsed.result?.result === 'string') {
@@ -322,6 +362,17 @@ export function runSubAgentSync(input: AgentRunInput): Promise<{ content: string
             // report its activity as task-loop (a job), not as the atlas seat.
             const phase = agentName === 'task-loop' ? 'task-loop' : (e.phase || agentName);
             const label = agentName === 'task-loop' ? String(e.label || '').replace(/^atlas:/, 'task-loop:') : e.label;
+            if (agentName === 'task-loop') {
+              const sj = activeSyncJobs.get(child);
+              if (sj) {
+                if (typeof e.calls === 'number' && Number.isFinite(e.calls)) sj.calls = Math.max(0, Math.floor(e.calls));
+                const action = typeof e.lastAction === 'string' && e.lastAction.trim()
+                  ? e.lastAction.trim()
+                  : String(label || '').replace(/^task-loop:\s*/, '');
+                if (action) sj.lastAction = action.slice(0, 160);
+                sj.lastActionAt = Date.now();
+              }
+            }
             if (label && label !== lastProgressLabel) {
               lastProgressLabel = label;
               pushProgress({ ts: e.ts || Date.now(), kind: 'status', phase, label, jobs: 0 });
@@ -337,11 +388,13 @@ export function runSubAgentSync(input: AgentRunInput): Promise<{ content: string
     });
     child.on('exit', (code, signal) => {
       activeSyncChildren.delete(child);
+      activeSyncJobs.delete(child);
       logger.info({ agent: agentName, code, signal }, `sync-agent[${agentName}]: exited`);
       finish(capturedOutput ?? '', code);
     });
     child.on('error', (err) => {
       activeSyncChildren.delete(child);
+      activeSyncJobs.delete(child);
       logger.warn({ err, agent: agentName }, `sync-agent[${agentName}]: spawn error`);
       finish(`spawn error: ${err?.message ?? String(err)}`, null);
     });

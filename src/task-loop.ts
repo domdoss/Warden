@@ -6,10 +6,10 @@
 import fs from 'fs';
 import path from 'path';
 import { spawn } from 'child_process';
-import { createHash } from 'crypto';
+import { createHash, randomBytes } from 'crypto';
 import {
   getWorkTasks, updateWorkTask, getProject, getActivePlan, setActivePlan,
-  updateProject, getTaskById, deleteTask, getRouterState, setRouterState, type WorkTask,
+  updateProject, getTaskById, getWorkTask, deleteTask, getRouterState, setRouterState, type WorkTask,
 } from './db.js';
 import { OLLAMA_URL, WORKSPACE_ROOT } from './config.js';
 import { runDeepResearch } from './deep-research.js';
@@ -38,12 +38,14 @@ const CHECK_IN_MS = 5 * 60_000;
 const DATA_DIR = path.resolve(process.env.WARDEN_DATA_DIR || path.join(process.cwd(), 'data'));
 const LOOP_DIR = path.join(DATA_DIR, 'task-loop');
 const PLANS_DIR = path.join(LOOP_DIR, 'plans');
+const CHECKS_DIR = path.join(LOOP_DIR, 'checks');
+const CHECK_LOGS_DIR = path.join(LOOP_DIR, 'check-logs');
 const STATE_FILE = path.join(LOOP_DIR, 'state.json');
 
 const PRIORITY_RANK: Record<string, number> = { urgent: 0, high: 1, medium: 2, low: 3 };
 
 export interface TaskLoopDeps {
-  runWorker(prompt: string, model: string, opts?: { tools?: string[] }): Promise<{ content: string; exitCode: number | null }>;
+  runWorker(prompt: string, model: string, opts?: { tools?: string[]; attemptId?: string }): Promise<{ content: string; exitCode: number | null; reportedError?: string | null; status?: string | null }>;
   notify(text: string, senderName?: string): void;
   /** Deliver a message the chat seat (Atlas) picks up and answers. */
   wakeSeat?: (text: string) => void;
@@ -445,6 +447,16 @@ function closeGroups(queue: Queue, ordered: WorkTask[], state: TaskLoopState): v
 interface CheckResult {
   error: string | null;
   output: string;
+  id?: string;
+  exitCode?: number | null;
+  signal?: string | null;
+  timedOut?: boolean;
+  stopped?: boolean;
+  logPath?: string;
+  command?: string;
+  cwd?: string;
+  cached?: boolean;
+  ok?: boolean;
 }
 
 // Include a bounded diagnostic tail in the local handoff, never dump raw logs
@@ -457,42 +469,194 @@ function diagnostic(text: string): string {
     .trim().slice(-2000);
 }
 
-function runTestCommand(cmd: string, cwd: string | undefined, signal: AbortSignal): Promise<CheckResult> {
+function checkRecordPath(id: string): string {
+  return path.join(CHECKS_DIR, `${id}.json`);
+}
+
+function readCheckRecord(id: string): Record<string, any> | null {
+  try {
+    const r = JSON.parse(fs.readFileSync(checkRecordPath(id), 'utf-8'));
+    return r && typeof r === 'object' ? r : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCheckRecord(rec: Record<string, unknown>): void {
+  try {
+    fs.mkdirSync(CHECKS_DIR, { recursive: true });
+    const file = checkRecordPath(String(rec.id));
+    const tmp = `${file}.tmp-${process.pid}`;
+    fs.writeFileSync(tmp, JSON.stringify(rec, null, 2));
+    fs.renameSync(tmp, file);
+  } catch (err) {
+    console.error('[task-loop] cannot persist check record', err);
+  }
+}
+
+interface RunCheckOptions {
+  id?: string;
+  taskId?: string;
+  requestId?: string;
+  attemptId?: string;
+  inputs?: string;
+}
+
+function runTestCommand(cmd: string, cwd: string | undefined, signal: AbortSignal, opts: RunCheckOptions = {}): Promise<CheckResult> {
   return new Promise(resolve => {
-    if (signal.aborted) return resolve({ error: 'stopped', output: '' });
+    const id = opts.id || `check-${Date.now().toString(36)}-${randomBytes(4).toString('hex')}`;
+    const workDir = cwd || process.cwd();
+    const base = { id, requestId: opts.requestId || '', taskId: opts.taskId || '', attemptId: opts.attemptId || '', command: cmd, cwd: workDir, inputs: opts.inputs || '', logPath: '' };
+    let logFd = -1;
+    let logPath = '';
+    try {
+      fs.mkdirSync(CHECK_LOGS_DIR, { recursive: true });
+      logPath = path.join(CHECK_LOGS_DIR, `${id}.log`);
+      logFd = fs.openSync(logPath, 'wx', 0o600);
+      base.logPath = logPath;
+    } catch {
+      logPath = '';
+      logFd = -1;
+    }
+    const startedAt = Date.now();
+    if (signal.aborted) {
+      const result: CheckResult = { error: 'stopped', output: '', id, exitCode: null, signal: null, stopped: true, logPath, command: cmd, cwd: workDir };
+      writeCheckRecord({ ...base, status: 'stopped', startedAt, finishedAt: Date.now(), exitCode: null, signal: null, error: 'stopped', timedOut: false, stopped: true, output: '' });
+      return resolve(result);
+    }
+    writeCheckRecord({ ...base, status: 'running', startedAt, finishedAt: null, exitCode: null, signal: null, error: null, timedOut: false, stopped: false, output: '' });
+
     const group = process.platform !== 'win32';
     let child: ReturnType<typeof spawn>;
     try {
-      child = spawn('bash', ['-lc', cmd], { cwd: cwd || undefined, stdio: ['ignore', 'pipe', 'pipe'], detached: group });
+      child = spawn('bash', ['-lc', cmd], { cwd: workDir, stdio: ['ignore', 'pipe', 'pipe'], detached: group });
     } catch (err) {
-      return resolve({ error: `could not start test: ${oneLine(err)}`, output: '' });
+      if (logFd >= 0) { try { fs.closeSync(logFd); } catch { /* closed */ } }
+      const error = `could not start test: ${oneLine(err)}`;
+      writeCheckRecord({ ...base, status: 'failed', startedAt, finishedAt: Date.now(), exitCode: null, signal: null, error, timedOut: false, stopped: false, output: '' });
+      return resolve({ error, output: '', id, exitCode: null, signal: null, logPath, command: cmd, cwd: workDir });
     }
+
     let tail = '';
     let settled = false;
-    const capture = (part: string) => { tail = (tail + part).slice(-8192); };
-    for (const stream of [child.stdout, child.stderr]) stream?.setEncoding('utf8').on('data', capture);
-    const finish = (error: string | null) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const capture = (part: string) => {
+      tail = (tail + part).slice(-8192);
+      if (logFd >= 0) {
+        try { fs.writeSync(logFd, part); } catch { /* log write failure should not kill the test */ }
+      }
+    };
+    const closeLog = () => {
+      if (logFd >= 0) {
+        try { fs.closeSync(logFd); } catch { /* closed */ }
+        logFd = -1;
+      }
+    };
+    const finish = (
+      error: string | null,
+      code: number | null = null,
+      sig: string | null = null,
+      flags: { timedOut?: boolean; stopped?: boolean } = {},
+    ) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
+      if (timer) clearTimeout(timer);
       signal.removeEventListener('abort', abort);
-      resolve({ error, output: diagnostic(tail) });
+      closeLog();
+      const output = diagnostic(tail);
+      const status = error ? (flags.timedOut ? 'timed_out' : flags.stopped ? 'stopped' : 'failed') : 'done';
+      writeCheckRecord({
+        ...base, status, startedAt, finishedAt: Date.now(),
+        exitCode: code, signal: sig, error, timedOut: !!flags.timedOut, stopped: !!flags.stopped, output,
+      });
+      resolve({
+        error, output, id, exitCode: code, signal: sig,
+        timedOut: !!flags.timedOut, stopped: !!flags.stopped,
+        logPath, command: cmd, cwd: workDir,
+      });
     };
-    const terminate = (reason: string) => {
+    const terminate = (reason: string, timedOut = false, stopped = false) => {
       if (settled) return;
       try {
         if (group && child.pid) process.kill(-child.pid, 'SIGKILL');
         else child.kill('SIGKILL');
       } catch { /* already exited */ }
-      finish(reason);
+      finish(reason, null, null, { timedOut, stopped });
     };
-    const abort = () => terminate('stopped');
-    const timer = setTimeout(() => terminate('test timed out after 180s'), CHECK_TIMEOUT_MS);
+    const abort = () => terminate('stopped', false, true);
+    timer = setTimeout(() => terminate(`test timed out after ${Math.round(CHECK_TIMEOUT_MS / 1000)}s`, true), CHECK_TIMEOUT_MS);
     timer.unref();
     signal.addEventListener('abort', abort, { once: true });
     child.once('error', err => finish(`test error: ${oneLine(err.message)}`));
-    child.once('close', (code, sig) => finish(code === 0 && !sig ? null : `test exited with ${sig ?? code}`));
+    child.once('close', (code, sig) => finish(
+      code === 0 && !sig ? null : `test exited with ${sig ? 'signal ' + sig : 'exit ' + code}`,
+      code, sig,
+    ));
   });
+}
+
+const activeDeclaredChecks = new Map<string, Promise<CheckResult>>();
+
+/**
+ * Host-owned declared check for the active task-loop task. The worker asks by
+ * request_id (or none); the host resolves test_command + working directory from
+ * its own records, persists the job before launch, and returns the saved result
+ * on a retry even if the original worker has exited.
+ */
+export async function runDeclaredHostCheck(requestIdRaw?: string): Promise<CheckResult> {
+  const state = readTaskLoopState();
+  const cfg = readLoopConfig();
+  const projectId = cfg.projectId || state.projectId || '';
+  const task = state.currentTaskId ? getWorkTask(state.currentTaskId) : null;
+  if (!projectId || !task) return { ok: false, error: 'No active task-loop task for host check', output: '', exitCode: null, signal: null };
+  const command = task.test_command?.trim();
+  if (!command) return { ok: false, error: 'Current task has no declared test_command', output: '', exitCode: null, signal: null };
+  const cwd = workingDirectory(projectId);
+  const inputs = digest(taskInputs(task));
+  const specHash = createHash('sha256').update(JSON.stringify({ command, cwd, taskId: task.id, inputs })).digest('hex');
+  const requestId = typeof requestIdRaw === 'string' ? requestIdRaw.trim().slice(0, 200) : '';
+  let jobId = `check-${Date.now().toString(36)}-${randomBytes(4).toString('hex')}`;
+  if (requestId) {
+    const reqFile = path.join(CHECKS_DIR, `req-${createHash('sha256').update(requestId).digest('hex').slice(0, 24)}.json`);
+    try {
+      const prev = JSON.parse(fs.readFileSync(reqFile, 'utf-8'));
+      if (prev && prev.specHash !== specHash) {
+        return { ok: false, error: `request_id "${requestId}" was already used for a different check specification`, output: '', exitCode: null, signal: null };
+      }
+      jobId = String(prev?.jobId || jobId);
+      const active = activeDeclaredChecks.get(jobId);
+      if (active) {
+        const r = await active;
+        return { ...r, cached: true };
+      }
+      const saved = readCheckRecord(jobId);
+      if (saved && saved.status !== 'running') {
+        return {
+          output: String(saved.output || ''), error: saved.error ?? null,
+          exitCode: saved.exitCode ?? null, signal: saved.signal ?? null,
+          timedOut: !!saved.timedOut, stopped: !!saved.stopped,
+          logPath: String(saved.logPath || ''), command, cwd, id: jobId, cached: true,
+        };
+      }
+      if (saved && saved.status === 'running') {
+        return { ok: false, error: `check job ${jobId} was left running by a previous host; inspect ${checkRecordPath(jobId)} before rerunning`, output: '', exitCode: null, signal: null };
+      }
+    } catch { /* new request id */ }
+    try {
+      fs.mkdirSync(CHECKS_DIR, { recursive: true });
+      const tmp = `${reqFile}.tmp-${process.pid}`;
+      fs.writeFileSync(tmp, JSON.stringify({ requestId, jobId, specHash, taskId: task.id, command, cwd, createdAt: Date.now() }, null, 2));
+      fs.renameSync(tmp, reqFile);
+    } catch { /* best effort; job record still persists */ }
+  }
+  const controller = new AbortController();
+  const promise = runTestCommand(command, cwd, controller.signal, { id: jobId, taskId: task.id, requestId, attemptId: state.jobId || '', inputs });
+  activeDeclaredChecks.set(jobId, promise);
+  try {
+    return await promise;
+  } finally {
+    activeDeclaredChecks.delete(jobId);
+  }
 }
 
 function taskSummary(t: WorkTask) {
@@ -606,7 +770,9 @@ function buildWorkerPrompt(task: WorkTask, run: Run, checklist: string): string 
     state.objective?.outcomes.length && `Final result must satisfy: ${state.objective.outcomes.join(' / ')}`,
     `Your part: ${(task.description || task.title).slice(0, 8000)}`,
     `Done when:\n${checklist}`,
-    task.test_command?.trim() ? `Host check: ${task.test_command}` : 'No host command. Prove each criterion with a directly observable result.',
+    task.test_command?.trim()
+      ? `Declared host check: ${task.test_command}\nRun it with the HostCheck tool (not Bash). Reuse the same request_id on a retry to retrieve the existing result instead of relaunching. Use Bash for exploratory commands only.`
+      : 'No host command. Prove each criterion with a directly observable result.',
     handoff(run, task),
     questions && state.answers && `Your questions: ${questions}\nOwner reply to the batch: ${state.answers}`,
     follow && `Follow-up (${follow.kind}): ${follow.reason}\nPrior result: ${follow.previous || '(none)'}`,
@@ -719,8 +885,7 @@ function record(value: unknown): value is JsonRecord {
 // The reviewer receives evidence, has no tools and never supplies executable
 // checks. Use the existing local endpoint, with the configured worker as fallback.
 async function reviewJson(run: Run, purpose: string, instructions: string, data: unknown): Promise<JsonRecord | null> {
-  const preferred = (getRouterState('mercury:model') || '').trim().replace(/^local:/, '');
-  const models = new Set([preferred, workerModel(run.cfg)].filter(Boolean));
+  const models = new Set([workerModel(run.cfg)].filter(Boolean));
   for (const model of models) {
     if (!ownsPlan(run)) return null;
     const controller = new AbortController();
@@ -805,10 +970,11 @@ function inspectFiles(cwd: string, paths: string[]): string | null {
     const root = fs.realpathSync(cwd);
     for (const file of paths) {
       if (path.isAbsolute(file) || file.split(/[\\/]/).includes('..')) return `Invalid deliverable path: ${file}`;
-      const rel = path.relative(root, fs.realpathSync(path.resolve(root, file)));
+      const abs = fs.realpathSync(path.resolve(root, file));
+      const rel = path.relative(root, abs);
       if (!rel || rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel)) return `Outside workspace: ${file}`;
-      const info = fs.statSync(path.join(root, rel));
-      if (info.isDirectory() ? !fs.readdirSync(path.join(root, rel)).length : !info.isFile() || !info.size) {
+      const info = fs.statSync(abs);
+      if (info.isDirectory() ? !fs.readdirSync(abs).length : !info.isFile() || !info.size) {
         return `Missing or empty deliverable: ${file}`;
       }
     }
@@ -907,22 +1073,54 @@ function phase(run: Run, value: TaskLoopPhase): void {
   writeTaskLoopState(run.state);
 }
 
-async function checkTask(run: Run, command: string): Promise<CheckResult> {
+async function checkTask(run: Run, command: string, task?: WorkTask): Promise<CheckResult> {
   phase(run, 'testing');
-  return runTestCommand(command, workingDirectory(run.projectId), run.controller.signal);
+  return runTestCommand(command, workingDirectory(run.projectId), run.controller.signal, task ? {
+    taskId: task.id,
+    attemptId: run.state.jobId || '',
+    inputs: digest(taskInputs(task)),
+  } : {});
 }
 
 interface WorkerResult {
   content: string;
   exitCode: number | null;
   report?: string;
+  reportedError?: string | null;
 }
 
 async function executeWorker(run: Run, task: WorkTask, checklist: string): Promise<WorkerResult> {
   const { state, cfg, controller } = run;
+  let healthBusy = false;
   const watchdog = setInterval(() => {
-    const mins = Math.round((Date.now() - (state.startedAt ?? Date.now())) / 60_000);
-    notify(run, `⏱ [${task.id}] still running (${mins}m, ${state.phase})`);
+    if (healthBusy) return;
+    healthBusy = true;
+    void (async () => {
+      const mins = Math.round((Date.now() - (state.startedAt ?? Date.now())) / 60_000);
+      try {
+        const model = (getRouterState('mercury:model') || 'qwen3.5:0.8b').replace(/^local:/, '').trim();
+        const resp = await fetch(`${OLLAMA_URL}/api/chat`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          signal: AbortSignal.timeout(20_000),
+          body: JSON.stringify({
+            model, stream: false, format: 'json', options: { temperature: 0, num_predict: 96 },
+            messages: [
+              { role: 'system', content: 'You are a task-loop watchdog. Reply only JSON {"ok":true|false,"note":"<=12 words"}. ok=false only if the worker looks stalled, looping, or failed.' },
+              { role: 'user', content: `task="${oneLine(task.title, 80)}" phase=${state.phase} elapsedMin=${mins} attempts=${Number(task.attempts) || 0} failures=${state.consecutiveFailures || 0}` },
+            ],
+          }),
+        });
+        if (!resp.ok) return;
+        const body = await resp.json() as any;
+        let raw = String(body?.message?.content || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+        let verdict: any = null;
+        try { verdict = JSON.parse(raw); } catch { const m = raw.match(/\{[\s\S]*\}/); if (m) try { verdict = JSON.parse(m[0]); } catch { /* ignore */ } }
+        if (verdict && verdict.ok === false) {
+          notify(run, `⚠ [${task.id}] health check: ${oneLine(verdict.note || 'not ok', 160)} (${mins}m, ${state.phase})`);
+        }
+      } catch { /* health check is advisory only */ }
+      finally { healthBusy = false; }
+    })();
   }, CHECK_IN_MS);
   watchdog.unref();
   const clear = () => clearInterval(watchdog);
@@ -944,9 +1142,15 @@ async function executeWorker(run: Run, task: WorkTask, checklist: string): Promi
         .map(item => ({ criterion: item.criterion, evidence: `Host found nonempty report at ${report}` })) : [];
       return { report, content: `Research report: ${report}\nDONE_EVIDENCE: ${JSON.stringify(evidence)}`, exitCode: 0 };
     }
-    return await run.deps.runWorker(buildWorkerPrompt(task, run, checklist), workerModel(cfg), {
+    const res = await run.deps.runWorker(buildWorkerPrompt(task, run, checklist), workerModel(cfg), {
       tools: stringList(task.tools),
+      attemptId: state.jobId || undefined,
     });
+    return {
+      content: res.content,
+      exitCode: res.exitCode,
+      reportedError: res.reportedError || null,
+    } as WorkerResult;
   } catch (err) {
     return { content: `Worker error: ${oneLine(err, 400)}`, exitCode: 1 };
   } finally {
@@ -957,20 +1161,26 @@ async function executeWorker(run: Run, task: WorkTask, checklist: string): Promi
 
 function finishTask(run: Run, task: WorkTask, summary: string, evidence: string, receipt: Receipt): void {
   const { state } = run;
+  const cleanSummary = oneLine(summary, 400);
   state.objective!.receipts[task.id] = receipt;
-  updateWorkTask(task.id, { status: 'completed', summary: oneLine(summary, 400), completion_evidence: evidence });
+  updateWorkTask(task.id, { status: 'completed', summary: cleanSummary, completion_evidence: evidence });
   state.lastCompletedAt = new Date().toISOString();
   state.lastSummary = oneLine(summary, 240);
   state.lastTaskId = task.id;
   state.lastTaskParentId = task.parent_id || null;
   state.consecutiveFailures = 0;
   forgetTask(state, task.id);
+  const tasks = run.queue.tasks.map(t => t.id === task.id ? { ...t, status: 'completed', summary: cleanSummary } : t);
+  writePlanArtifact(run.projectId, tasks, state.objective);
   notify(run, `✓ [${task.id}] ${oneLine(task.title, 80)} — ${receipt.check ? 'check passed' : 'evidence reviewed'}\n${state.lastSummary}`);
 }
 
 function parkTask(run: Run, task: WorkTask, reason: string, evidence = ''): void {
-  updateWorkTask(task.id, { status: 'review', summary: oneLine(reason, 400), completion_evidence: evidence });
+  const cleanReason = oneLine(reason, 400);
+  updateWorkTask(task.id, { status: 'review', summary: cleanReason, completion_evidence: evidence });
   forgetTask(run.state, task.id);
+  const tasks = run.queue.tasks.map(t => t.id === task.id ? { ...t, status: 'review', summary: cleanReason } : t);
+  writePlanArtifact(run.projectId, tasks, run.state.objective);
   notify(run, `👁 [${task.id}] ${oneLine(task.title, 70)} — ${oneLine(reason, 220)}`);
 }
 
@@ -1024,14 +1234,28 @@ async function dispatch(run: Run, task: WorkTask): Promise<void> {
   const command = task.test_command?.trim();
   const receipt: Receipt = { inputs, files: [] };
 
-  // Check before resuming an interrupted worker. An open integration gap
-  // cannot be closed just by re-running the very check that missed it.
+  // Check before resuming an interrupted worker. A passing command is not
+  // enough: completion_evidence must still prove every current criterion.
   if (task.status === 'in_progress' && command && !follow) {
-    const checked = await checkTask(run, command);
+    const checked = await checkTask(run, command, task);
     if (!stillRunning(run, task)) return;
     if (!checked.error) {
-      receipt.check = checked.output || 'Exit 0 on resume';
-      return finishTask(run, task, `Verified ${task.title} on resume.`, task.completion_evidence || '[]', receipt);
+      let savedEvidence: any = null;
+      try {
+        const parsed = JSON.parse(task.completion_evidence || '[]');
+        if (Array.isArray(parsed)) {
+          savedEvidence = parsed.map((x: any) => ({
+            criterion: String(x?.criterion || ''),
+            evidence: String(x?.evidence || ''),
+          }));
+        }
+      } catch { /* not valid evidence JSON */ }
+      const savedProof = verifyDoneEvidence(dod.items, savedEvidence);
+      if (savedProof.ok && savedProof.json) {
+        receipt.check = checked.output || 'Exit 0 on resume';
+        return finishTask(run, task, `Verified ${task.title} on resume.`, savedProof.json, receipt);
+      }
+      // Evidence missing/stale: fall through and let a worker re-establish it.
     }
   }
 
@@ -1056,6 +1280,9 @@ async function dispatch(run: Run, task: WorkTask): Promise<void> {
     return;
   }
   const summary = stripDoneEvidenceLine(content).replace(/^\s*ARTIFACTS:.*$/gm, '').trim();
+  if (worker?.reportedError) {
+    return problem(run, task, 'Worker reported an error', worker.reportedError, summary || worker.reportedError);
+  }
   const blocked = content.trim().match(/(?:^|\n)BLOCKED:\s*([^\n]+)$/);
   if (blocked || worker?.exitCode !== 0 || !content.trim()) {
     const reason = blocked ? 'Worker reported a blocker' : !content.trim() ? 'Worker returned no result'
@@ -1067,26 +1294,30 @@ async function dispatch(run: Run, task: WorkTask): Promise<void> {
   if (!files) return problem(run, task, 'Invalid ARTIFACTS record', 'Return a JSON list of workspace-relative paths.', summary, true);
   const prior = follow || state.objective!.receipts[task.id];
   const existing = prior?.inputs === inputs ? prior : undefined;
-  receipt.files = [...new Set([...(existing?.files || []), ...files])];
+  const cwd = workingDirectory(run.projectId);
+  // Validate the NEW paths before recording them; a rejected path must not
+  // follow the worker into its retry via receipt/followUp.
+  const newFileError = inspectFiles(cwd, files);
+  if (newFileError) return problem(run, task, 'Deliverable check failed', newFileError, summary);
+  const existingFiles = (existing?.files || []).filter(f => !inspectFiles(cwd, [f]));
+  receipt.files = [...new Set([...existingFiles, ...files])];
   receipt.report = worker.report || existing?.report;
   run.produced = receipt;
-  const fileError = inspectFiles(workingDirectory(run.projectId), receipt.files);
-  if (fileError) return problem(run, task, 'Deliverable check failed', fileError, summary);
 
   const items = extractDoneEvidence(content);
   const proof = verifyDoneEvidence(dod.items, items);
   let evidence = proof.ok && proof.json ? String(proof.json) : '[]';
   if (command) {
-    const check = await checkTask(run, command);
+    const check = await checkTask(run, command, task);
     if (!stillRunning(run, task)) return;
     if (check.error) return problem(run, task, check.error, check.output, summary);
-    receipt.check = oneLine(check.output, 600) || 'Exit 0, no output';
-    if (evidence === '[]') {
-      evidence = JSON.stringify([{ criterion: 'Host verification', evidence: `Exit 0: ${receipt.check}` }]);
+    receipt.check = check.output ? oneLine(check.output, 600) : 'Exit 0, no output';
+    if (!proof.ok || evidence === '[]') {
+      return problem(run, task, 'Missing checklist evidence', proof.error || 'Verify each item and return the exact criterion with its proof.', summary, true);
     }
   } else {
     if (!proof.ok || evidence === '[]') {
-      return problem(run, task, 'Missing checklist evidence', 'Verify each item and return the exact criterion with its proof.', summary, true);
+      return problem(run, task, 'Missing checklist evidence', proof.error || 'Verify each item and return the exact criterion with its proof.', summary, true);
     }
     phase(run, 'testing');
     const verdict = await reviewJson(run, 'step evidence review',
@@ -1137,10 +1368,11 @@ async function repairFailures(run: Run, failed: WorkTask[]): Promise<void> {
 }
 
 function refreshArtifact(run: Run, queue: Queue): void {
-  // Ignore status churn. Only a change to the plan itself should reissue warnings.
+  // Rewrite the plan artifact whenever task state changes so its [status]
+  // lines and verification receipts cannot disagree with the live task rows.
   const hash = createHash('sha256').update(JSON.stringify([run.projectId, run.cfg.goal]));
   for (const t of queue.tasks) {
-    hash.update(JSON.stringify([t.id, t.title, t.position, t.parent_id, dependencyField(t), t.test_command, t.definition_of_done]));
+    hash.update(JSON.stringify([t.id, t.title, t.position, t.parent_id, dependencyField(t), t.test_command, t.definition_of_done, t.status, t.summary]));
   }
   const signature = hash.digest('hex');
   if (run.state.validatedSig === signature) return;
@@ -1328,6 +1560,7 @@ function missingOutputs(run: Run): Gap[] {
   const cwd = workingDirectory(run.projectId);
   const gaps: Gap[] = [];
   for (const task of run.queue.tasks) {
+    if (task.status === 'cancelled') continue;
     const receipt = run.state.objective!.receipts[task.id];
     if (!receipt) continue;
     const issue = inspectFiles(cwd, receipt.files);
@@ -1341,7 +1574,7 @@ function missingOutputs(run: Run): Gap[] {
 
 async function verifyObjective(run: Run): Promise<number | null> {
   const { queue, state } = run;
-  const outstanding = queue.tasks.filter(t => t.status !== 'completed');
+  const outstanding = queue.tasks.filter(t => t.status !== 'completed' && t.status !== 'cancelled');
   if (outstanding.length) {
     const detail = outstanding.slice(0, 6).map(t => `[${t.id}] ${t.status}: ${oneLine(t.summary || t.title, 100)}`);
     return pausePlan(run, `Resolve ${outstanding.length} outstanding step(s). ${detail.join(' / ')}`);
@@ -1362,7 +1595,7 @@ async function verifyObjective(run: Run): Promise<number | null> {
     if (command && receipt?.check) {
       let check = commands.get(command);
       if (!check) {
-        check = await checkTask(run, command);
+        check = await checkTask(run, command, task);
         if (!unchanged(run, before)) return NEXT_STEP_MS;
         commands.set(command, check);
       }
@@ -1554,7 +1787,9 @@ export function getTaskLoopStatus() {
     scheduledNextRun: null,
     taskStatus: cfg.enabled ? (state.awaitingInput ? 'waiting' : 'active') : 'paused',
     phase: state.awaitingInput ? 'awaiting_input' : state.phase,
+    busy: state.busy,
     jobId: state.jobId,
+    startedAt: state.startedAt,
     planPath: state.planPath,
     awaitingInput: state.awaitingInput,
     deferredCount: queue.live.filter(t => Number(t.deferred)).length,

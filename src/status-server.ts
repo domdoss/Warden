@@ -22,7 +22,7 @@ function composeImagegenPrompt(input: any): string {
 import { logger } from './logger.js';
 import { clearChatLock, getChatLock, setChatLock } from './chat-lock.js';
 import { transcribeLocal } from './transcription.js';
-import { killCurrentAgent, cancelCurrentTurn, getLiveStatus, getLiveJobs, getProgressHistory } from './agent-spawn.js';
+import { killCurrentAgent, cancelCurrentTurn, getLiveStatus, getLiveJobs, getLiveSyncJobs, getProgressHistory } from './agent-spawn.js';
 import { syncAgentCtxEnv, runFriendTurn, runColab, getColabStatus } from './index.js';
 import { parseRelativeDuration } from './task-scheduler.js';
 import { handleBrowserMcp, startBrowserGate } from './browser-mcp-gate.js';
@@ -854,15 +854,22 @@ function getStatusData() {
     const activePhase = ['planning', 'executing', 'testing'].includes(String(tl.phase || ''));
     if (tl.enabled && activePhase) {
       const cur: any = tl.inProgress || tl.nextTask || null;
-      if (!jobs.some((j: any) => j && j.id === 'task-loop')) {
+      const attemptId = String((tl as any).jobId || '');
+      if (!jobs.some((j: any) => j && (j.id === attemptId || j.id === 'task-loop'))) {
+        const syncJob = getLiveSyncJobs().find((j) => !attemptId || j.id === attemptId) || null;
+        const startedAt = Number((tl as any).startedAt) || 0;
+        const elapsed = syncJob ? syncJob.elapsed
+          : startedAt > 0 ? Math.max(0, Math.round((Date.now() - startedAt) / 1000)) : null;
         jobs.unshift({
-          id: 'task-loop',
+          id: attemptId || syncJob?.id || 'task-loop',
+          attemptId: attemptId || syncJob?.id || null,
           agent: 'task-loop',
-          task: cur ? String(cur.title || '') : 'task loop',
-          calls: 0,
-          lastAction: String(tl.phase || 'working'),
-          elapsed: 0,
-          idle: 0,
+          task: cur ? String(cur.title || '') : (syncJob?.task || 'task loop'),
+          calls: syncJob ? syncJob.calls : null,
+          lastAction: syncJob && syncJob.lastAction ? syncJob.lastAction : String(tl.phase || 'working'),
+          elapsed,
+          idle: syncJob ? syncJob.idle : null,
+          model: String((tl as any).model || ''),
         } as any);
       }
     }
@@ -2928,9 +2935,14 @@ function handleHealth(res: http.ServerResponse): void {
   let loopBusy = false;
   try {
     const ls: any = getTaskLoopStatus();
-    loopBusy = !!ls?.enabled && (!!ls?.inProgress || ls?.taskStatus === 'active'
-      || ['planning', 'executing', 'testing'].includes(String(ls?.phase || '')));
+    const phase = String(ls?.phase || '');
+    loopBusy = !!ls?.enabled && (!!ls?.busy
+      || (!!ls?.inProgress && ['planning', 'executing', 'testing'].includes(phase)));
   } catch { /* ignore */ }
+  const tmPlanning = taskModeOn && (
+    getRouterState('task:plan_requested') === '1' || getRouterState('task:phase') === 'planning');
+  const actualWork = getLiveJobs().length > 0 || getLiveSyncJobs().length > 0
+    || Number(getLiveStatus().jobs || 0) > 0;
   const manualBusy = getRouterState('health:busy') === '1';
   if (manualBusy) {
     const rawRetry = Number(getRouterState('health:busy_retry') || '10800');
@@ -2943,7 +2955,7 @@ function handleHealth(res: http.ServerResponse): void {
     res.end(JSON.stringify({ error: msg, retry_after: retry }));
     return;
   }
-  if (taskModeOn || loopBusy) {
+  if (tmPlanning || loopBusy || actualWork) {
     res.writeHead(503, {
       'Content-Type': 'application/json',
       'Retry-After': '1200',
@@ -5744,6 +5756,8 @@ export function startStatusServer(d: StatusDeps): void {
         setRouterState('task:briefing_pending', '0');
         setRouterState('task:proposed_project_id', '');
         setRouterState('task:proposed_project_name', '');
+        setRouterState('task:briefing_project_id', '');
+        setRouterState('task:briefing_revision', '0');
       };
       const disableTaskMode = () => {
         setRouterState('task:mode', '0');
@@ -5757,6 +5771,14 @@ export function startStatusServer(d: StatusDeps): void {
         setRouterState('task:briefing', '');
         setRouterState('task:contract', '');
         setRouterState('task:briefing_start', '');
+        setRouterState('task:briefing_project_id', '');
+        setRouterState('task:briefing_revision', '0');
+      };
+      const bumpBriefingRevision = (): string => {
+        const cur = Number(getRouterState('task:briefing_revision') || '0');
+        const next = String((Number.isFinite(cur) ? Math.floor(cur) : 0) + 1);
+        setRouterState('task:briefing_revision', next);
+        return next;
       };
       // Resolve the handoff target: explicit id, then existing project name/id.
       // NEVER silently falls back to the active project and NEVER creates one —
@@ -5804,10 +5826,12 @@ export function startStatusServer(d: StatusDeps): void {
           setRouterState('task:contract', pc);
         }
         setRouterState('task:briefing', briefing);
+        setRouterState('task:briefing_project_id', resolved.target.id);
+        const revision = bumpBriefingRevision();
         setRouterState('task:proposed_project_id', resolved.target.id);
         setRouterState('task:proposed_project_name', resolved.target.name);
         setRouterState('task:briefing_pending', '1');
-        return json(res, { ok: true, proposed: true, phase: 'briefing', briefingChars: briefing.length, projectId: resolved.target.id, projectName: resolved.target.name });
+        return json(res, { ok: true, proposed: true, phase: 'briefing', briefingChars: briefing.length, projectId: resolved.target.id, projectName: resolved.target.name, revision });
       }
       // Briefing -> planning: Atlas hands over BOTH the briefing and the target
       // project. The target project is set here, BEFORE Taskmaster runs, so
@@ -5822,14 +5846,13 @@ export function startStatusServer(d: StatusDeps): void {
           const body = parseJson(await parseBody(req)) as {
             briefing?: string; project_id?: string; projectId?: string;
             project_name?: string; projectName?: string; project?: string;
+            contract?: any; plan_contract?: any;
           };
           briefing = String(body?.briefing || '').trim();
           rawPid = String(body?.project_id || body?.projectId || '').trim();
           rawName = String(body?.project_name || body?.projectName || body?.project || '').trim();
+          contractRaw = (body as any)?.contract !== undefined ? (body as any).contract : (body as any)?.plan_contract;
         } catch { /* no body */ }
-        // Fall back to the stored proposal from /propose so the handoff uses
-        // exactly what the owner approved even if Atlas omits fields.
-        if (!briefing) briefing = (getRouterState('task:briefing') || '').trim();
         // Never fall back to the last proposed/active project — the plan call
         // must name its target explicitly or it is rejected.
         if (!rawPid && !rawName) {
@@ -5838,8 +5861,19 @@ export function startStatusServer(d: StatusDeps): void {
         const resolved = resolveHandoffTarget(rawPid, rawName);
         if (!resolved.target) return error(res, resolved.error || 'project not found', 400);
         const target = resolved.target;
+        // Reuse the stored briefing ONLY when it was proposed for this exact
+        // project. Never carry another project's briefing into this handoff.
+        if (!briefing) {
+          const storedBriefing = (getRouterState('task:briefing') || '').trim();
+          const storedPid = (getRouterState('task:briefing_project_id') || getRouterState('task:proposed_project_id') || '').trim();
+          if (storedBriefing && storedPid === target.id) briefing = storedBriefing;
+        }
+        if (!briefing && contractRaw === undefined && !String((target as any).plan_contract || '').trim()) {
+          return error(res, `no briefing is bound to project ${target.id} — propose a briefing for this project first`, 400);
+        }
         setActivePlan(target.id);
         setRouterState('task:project_id', target.id);
+        setRouterState('task:briefing_project_id', target.id);
         if (briefing) setRouterState('task:briefing', briefing);
         // The target project owns its contract — never inherit a stale global
         // contract from an earlier proposal of a different project.
@@ -5852,6 +5886,7 @@ export function startStatusServer(d: StatusDeps): void {
           updateProject(target.id, { plan_contract: pc } as any);
           setRouterState('task:contract', pc);
         }
+        const revision = bumpBriefingRevision();
         setRouterState('task:phase', 'planning');
         setRouterState('task:plan_requested', '1');
         setRouterState('task:start_pending', '0');
@@ -5859,7 +5894,7 @@ export function startStatusServer(d: StatusDeps): void {
         setRouterState('task:briefing_pending', '0');
         setRouterState('task:proposed_project_id', '');
         setRouterState('task:proposed_project_name', '');
-        return json(res, { ok: true, phase: 'planning', taskMode: true, projectId: target.id, projectName: target.name, briefingChars: briefing.length });
+        return json(res, { ok: true, phase: 'planning', taskMode: true, projectId: target.id, projectName: target.name, briefingChars: briefing.length, revision });
       }
       if ((pathname === '/api/task-mode' || pathname === '/api/plan-mode') && req.method === 'GET') {
         return json(res, { ok: true, enabled: taskModeNow(), taskMode: taskModeNow(), phase: taskPhaseNow(), model: planModelNow(), execModel: planExecModelNow(), automated: true });

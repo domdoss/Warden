@@ -79,7 +79,7 @@ for f in dist package.json package-lock.json tsconfig.json; do
 done
 mkdir -p "$APPDIR/app/public"
 rsync -a --exclude='*.apk' --exclude='*.bak' public/ "$APPDIR/app/public/"
-for d in src data/skills data/driving-forces data/mcp-servers.json data/services.json imagegen/generate.sh; do
+for d in src data/skills data/driving-forces data/mcp-servers.json data/services.json; do
   [ -e "$d" ] || continue
   mkdir -p "$APPDIR/app/$(dirname "$d")"
   cp -R "$d" "$APPDIR/app/$(dirname "$d")/"

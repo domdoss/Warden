@@ -18,7 +18,7 @@ import {
   getRegisteredChannelNames,
 } from './channels/registry.js';
 import { runAgent, killCurrentAgent, cancelCurrentTurn, CallbackMap, runSubAgentBackground, runSubAgentSync, killSyncAgents, setActivityPublisher, setStreamPublisher, isForegroundTurnActive, getLiveJobs, touchAgentStatus } from './agent-spawn.js';
-import { setTaskLoopDeps, handleTaskLoopUserReply, syncTaskLoopTask, stopTaskLoop, getTaskLoopStatus } from './task-loop.js';
+import { setTaskLoopDeps, handleTaskLoopUserReply, syncTaskLoopTask, stopTaskLoop, getTaskLoopStatus, runDeclaredHostCheck } from './task-loop.js';
 import { setDeepResearchDeps, handleDeepResearchChatCommand } from './deep-research.js';
 import { readGoalHeartbeatConfig, writeGoalHeartbeatConfig } from './goal-heartbeat.js';
 import { normalizeTaskStatus, verifyTaskCompletion } from './work-task-gate.js';
@@ -68,6 +68,7 @@ import {
   deleteProjectPriority,
   getProjectFinancials,
   updateProjectFinancials,
+  getDb,
   getWorkTasks,
   getWorkTask,
   createWorkTask,
@@ -1516,6 +1517,19 @@ export function buildAgentCallbacks(): CallbackMap {
         updateProject(active.id, { loop_prompt: goal });
         return { ok: true, data: getTaskLoopStatus() };
       } catch (err: any) { return { ok: false, error: String(err?.message ?? err) }; }
+    },
+
+    // Host-owned declared check for the active task-loop worker. Resolves the
+    // task's own test_command/working directory, persists the job before launch,
+    // and returns the saved result on a retry with the same request id.
+    host_check: async (args: any) => {
+      try {
+        const r = await runDeclaredHostCheck(typeof args?.requestId === 'string' ? args.requestId : '');
+        if ((r as any).ok === false) return { ok: false, error: r.error || 'host check failed' };
+        return { ok: true, ...r, jobId: r.id };
+      } catch (err: any) {
+        return { ok: false, error: String(err?.message ?? err) };
+      }
     },
 
     // ─── Plan breakdown: turn a plan into an ordered nested task tree ──────
@@ -3304,9 +3318,6 @@ async function runTaskmasterPlanning(): Promise<void> {
   let targetIdFinal = '';
   let appliedTaskCount = 0;
   let planFailed = false;
-  let promptGoalWritten = false;
-  let prevGoal = '';
-  let prevPrompt = '';
   let tmHeartbeat: any = null;
   let tmLabel = 'planning — authoring task loop prompt & goal';
   try {
@@ -3334,10 +3345,10 @@ async function runTaskmasterPlanning(): Promise<void> {
       return;
     }
     targetIdFinal = active.id;
-    prevGoal = (active.description || '').trim();
-    prevPrompt = (active.loop_prompt || '').trim();
     const briefing = (getRouterState('task:briefing') || '').trim();
-    const contract = parsePlanContract((active as any).plan_contract || '');
+    const contractRawStart = String((active as any).plan_contract || '');
+    const contract = parsePlanContract(contractRawStart);
+    const startRevision = getRouterState('task:briefing_revision') || '';
     if (!briefing && !contract) throw new Error('Taskmaster planning has no briefing or plan contract');
 
     const snapTarget = (): string => {
@@ -3424,9 +3435,7 @@ async function runTaskmasterPlanning(): Promise<void> {
     const newPrompt = typeof plan.loop_prompt === 'string' ? plan.loop_prompt.trim() : '';
     const newGoal = typeof plan.goal === 'string' ? plan.goal.trim() : '';
     if (!newPrompt || !newGoal) throw new Error('Taskmaster pass 1 JSON missing loop_prompt or goal');
-    updateProject(active.id, { loop_prompt: newPrompt, description: newGoal });
-    promptGoalWritten = true;
-    logger.info({ promptChars: newPrompt.length, goalChars: newGoal.length }, 'task mode: Taskmaster pass 1 applied prompt + goal');
+    logger.info({ promptChars: newPrompt.length, goalChars: newGoal.length }, 'task mode: Taskmaster pass 1 drafted prompt + goal (deferred commit)');
 
     // PASS 2 — context = system prompt + loop_prompt + goal ONLY (fresh context)
     tmLabel = 'planning — authoring task queue';
@@ -3436,7 +3445,7 @@ async function runTaskmasterPlanning(): Promise<void> {
     const tasksInput = [
       `# Task loop prompt\n${newPrompt}`,
       `# Task loop goal\n${newGoal}`,
-      `# Project handover\nProject: ${active.name} (${active.id})\nExisting open/review tasks (do not duplicate these):\n${handoverTasks.length ? handoverTasks.join('\n') : '(none)'}`,
+      `# Project handover\nProject: ${active.name} (${active.id})\nExisting open/review tasks:\n${handoverTasks.length ? handoverTasks.join('\n') : '(none)'}\nExisting open tasks are preserved by default when omitted. To revise an existing task, return it with "existing_id":"<id>". To retire one, return it with "existing_id":"<id>" and "disposition":"retire". Do not duplicate an existing task under a new title.`,
       ...(skillBlock ? [`# Skills\n${skillBlock}`] : []),
       ...(contractText ? [`# Plan contract (keep every constraint and the output contract)\n${contractText}`] : []),
       ...(briefing ? [`# Briefing (owner-confirmed)\n${briefing}`] : []),
@@ -3464,55 +3473,110 @@ async function runTaskmasterPlanning(): Promise<void> {
     if (contractProblems.length) {
       throw new Error(`Taskmaster plan violates the plan contract: ${contractProblems.join('; ')}`);
     }
-    // Replace the open queue; keep completed/review history.
-    for (const old of getWorkTasks().filter((t) => t.project_id === active.id && !['completed', 'review'].includes(t.status))) {
-      deleteWorkTask(old.id);
+    // Verify nothing changed while Taskmaster ran, then commit the entire
+    // plan (goal/prompt, task edits, new tasks, dependencies) atomically.
+    const currentActive = getProject(active.id);
+    const curPid = (getRouterState('task:project_id') || '').trim();
+    const curRevision = getRouterState('task:briefing_revision') || '';
+    const curBriefing = (getRouterState('task:briefing') || '').trim();
+    if (!currentActive || curPid !== active.id || curRevision !== startRevision
+        || curBriefing !== briefing
+        || String((currentActive as any).plan_contract || '') !== contractRawStart) {
+      throw new Error('planning aborted: project, briefing or contract changed while Taskmaster was running');
     }
-    // Never leave dangling parent links on kept history — a re-plan that drops
-    // a parent must clear its children's parent_id.
-    try {
-      const kept = getWorkTasks().filter((t) => t.project_id === active.id);
-      const keptIds = new Set(kept.map((t) => t.id));
-      for (const t of kept) {
-        if (t.parent_id && !keptIds.has(t.parent_id)) updateWorkTask(t.id, { parent_id: '' } as any);
+    const tx = getDb().transaction(() => {
+      updateProject(active.id, { loop_prompt: newPrompt, description: newGoal });
+      const normTitle = (v: unknown) => String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
+      const openBefore = getWorkTasks().filter((t) =>
+        t.project_id === active.id && !['completed', 'review', 'cancelled'].includes(t.status));
+      const openById = new Map(openBefore.map((t) => [t.id, t]));
+      const openByTitle = new Map<string, typeof openBefore>();
+      for (const t of openBefore) {
+        const k = normTitle(t.title);
+        const arr = openByTitle.get(k) || [];
+        arr.push(t);
+        openByTitle.set(k, arr);
       }
-    } catch { /* best effort */ }
-    const refMap = new Map<string, string>();
-    const pendingDeps: { taskId: string; refs: string[] }[] = [];
-    const createTree = (items: any[], parentId: string | null): void => {
-      items.forEach((it, idx) => {
-        const created = createWorkTask({
-          title: String(it.title).trim(),
-          description: typeof it.description === 'string' ? it.description : '',
-          priority: ['low', 'medium', 'high', 'urgent'].includes(String(it.priority || '')) ? String(it.priority) : 'medium',
-          created_by: 'taskmaster',
-          project_id: active.id,
-          parent_id: parentId,
-          test_command: typeof it.test_command === 'string' && it.test_command.trim() ? it.test_command.trim() : null,
-          definition_of_done: it.definition_of_done,
-          position: Number.isFinite(Number(it.position)) ? Number(it.position) : (parentId ? idx : idx + 1),
-          tools: Array.isArray(it.tools) ? it.tools.map(String) : undefined,
-          depends_on: Array.isArray(it.depends_on) ? it.depends_on.map(String) : undefined,
+      const refMap = new Map<string, string>();
+      const pendingDeps: { taskId: string; refs: string[] }[] = [];
+      const createTree = (items: any[], parentId: string | null): void => {
+        items.forEach((it, idx) => {
+          const rawExisting = it.existing_id ?? it.existingId ?? it.task_id ?? it.taskId ?? '';
+          let existing = rawExisting ? openById.get(String(rawExisting)) : undefined;
+          const refStr = it.ref !== undefined && it.ref !== null ? String(it.ref).trim() : '';
+          if (!existing && refStr && openById.has(refStr)) existing = openById.get(refStr);
+          if (!existing) {
+            const cands = openByTitle.get(normTitle(it.title)) || [];
+            if (cands.length === 1) existing = cands[0];
+          }
+          const disposition = String(it.disposition || it.action || '').trim().toLowerCase();
+          const refValue = String(it.ref ?? '').trim();
+          if (existing && ['retire', 'delete', 'remove', 'drop'].includes(disposition)) {
+            updateWorkTask(existing.id, {
+              status: 'cancelled', summary: 'Retired by replan', completion_evidence: '',
+            });
+            if (refValue) refMap.set(refValue, existing.id);
+            refMap.set(existing.id, existing.id);
+            appliedTaskCount++;
+            return;
+          }
+          const priority = ['low', 'medium', 'high', 'urgent'].includes(String(it.priority || ''))
+            ? String(it.priority) : 'medium';
+          const position = Number.isFinite(Number(it.position)) ? Number(it.position) : (parentId ? idx : idx + 1);
+          const desc = typeof it.description === 'string' ? it.description : '';
+          const testCommand = typeof it.test_command === 'string' && it.test_command.trim() ? it.test_command.trim() : null;
+          const tools = Array.isArray(it.tools) ? it.tools.map(String) : undefined;
+          let taskId: string;
+          if (existing) {
+            const upd: any = {
+              title: String(it.title).trim(),
+              description: desc,
+              priority,
+              parent_id: parentId,
+              test_command: testCommand,
+              definition_of_done: it.definition_of_done,
+              position,
+            };
+            if (tools !== undefined) upd.tools = tools;
+            updateWorkTask(existing.id, upd);
+            taskId = existing.id;
+            openById.delete(existing.id);
+            appliedTaskCount++;
+          } else {
+            const created = createWorkTask({
+              title: String(it.title).trim(),
+              description: desc,
+              priority,
+              created_by: 'taskmaster',
+              project_id: active.id,
+              parent_id: parentId,
+              test_command: testCommand,
+              definition_of_done: it.definition_of_done,
+              position,
+              tools,
+              depends_on: Array.isArray(it.depends_on) ? it.depends_on.map(String) : undefined,
+            });
+            taskId = created.id;
+            appliedTaskCount++;
+          }
+          if (refValue) refMap.set(refValue, taskId);
+          if (existing) refMap.set(taskId, taskId);
+          if (Array.isArray(it.depends_on)) pendingDeps.push({ taskId, refs: it.depends_on.map(String) });
+          if (Array.isArray(it.subtasks) && it.subtasks.length) createTree(it.subtasks, taskId);
         });
-        appliedTaskCount++;
-        if (it.ref !== undefined && it.ref !== null && String(it.ref).trim()) refMap.set(String(it.ref), created.id);
-        if (Array.isArray(it.depends_on)) pendingDeps.push({ taskId: created.id, refs: it.depends_on.map(String) });
-        if (Array.isArray(it.subtasks) && it.subtasks.length) createTree(it.subtasks, created.id);
-      });
-    };
-    createTree(rootTasks, null);
-    for (const pd of pendingDeps) {
-      const ids = pd.refs.map((r) => refMap.get(r) || (/^wtask-/.test(r) ? r : '')).filter(Boolean);
-      if (ids.length) updateWorkTask(pd.taskId, { depends_on: JSON.stringify(ids) } as any);
-    }
-    workerSummary = `Pass 1 wrote task loop prompt (${newPrompt.length} chars) + goal (${newGoal.length} chars); pass 2 created ${appliedTaskCount} task(s).`;
-    logger.info({ projectId: active.id, tasksCreated: appliedTaskCount }, 'task mode: applied Taskmaster two-pass plan');
+      };
+      createTree(rootTasks, null);
+      for (const pd of pendingDeps) {
+        const ids = pd.refs.map((r) => refMap.get(r) || (/^wtask-/.test(r) ? r : '')).filter(Boolean);
+        if (ids.length) updateWorkTask(pd.taskId, { depends_on: JSON.stringify(ids) } as any);
+      }
+    });
+    tx();
+    workerSummary = `Pass 1 wrote task loop prompt (${newPrompt.length} chars) + goal (${newGoal.length} chars); pass 2 applied ${appliedTaskCount} task change(s).`;
+    logger.info({ projectId: active.id, tasksApplied: appliedTaskCount }, 'task mode: committed Taskmaster two-pass plan');
   } catch (err) {
     planFailed = true;
     logger.warn({ err }, 'task mode: Taskmaster planning failed');
-    if (promptGoalWritten && appliedTaskCount === 0 && targetIdFinal) {
-      try { updateProject(targetIdFinal, { loop_prompt: prevPrompt, description: prevGoal }); } catch { /* best effort */ }
-    }
   } finally {
     if (tmHeartbeat) clearInterval(tmHeartbeat);
   }
@@ -5197,7 +5261,8 @@ async function main(): Promise<void> {
       isMain: true,
       timeoutMs: 45 * 60 * 1000,
       callbacks: buildAgentCallbacks(),
-    } as any).then((r) => ({ content: r.content, exitCode: r.exitCode })),
+      taskLoopAttemptId: (opts as any)?.attemptId,
+    } as any).then((r) => ({ content: r.content, exitCode: r.exitCode, reportedError: r.error || null, status: r.status || null })),
     reassessFailed: async (projectId, failedTasks) => {
       const model = (getRouterState('taskmaster:model') || '').replace(/^local:/, '').trim();
       const reassessSkillBlock = renderTaskmasterSkills(failedTasks.map((t) => `${t.title} ${t.description || ''} ${t.error || ''}`).join('\n')).text;
