@@ -75,10 +75,7 @@
         <svg class="ico " viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10v4m4-8v12m5-16v20m5-15v10m4-7v4"/></svg>
         <span class="rail-label">Talk</span>
       </button>
-<button class="rail-btn" data-view="imagegen" data-tip="Image Gen">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
-        <span class="rail-label">Image Gen</span>
-      </button><div class="rail-group-label tools-heading">Tools</div><details class="nav-set"><summary><svg class="ico " viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4h8a4 4 0 014 4v8a4 4 0 01-4 4H8a4 4 0 01-4-4V8a4 4 0 014-4zM9 9h6v6H9zM9 2v2m6-2v2M9 20v2m6-2v2M2 9h2m-2 6h2M20 9h2m-2 6h2"/></svg><span>Intelligence</span><svg class="ico chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></summary><div class="subnav">
+<div class="rail-group-label tools-heading">Tools</div><details class="nav-set"><summary><svg class="ico " viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4h8a4 4 0 014 4v8a4 4 0 01-4 4H8a4 4 0 01-4-4V8a4 4 0 014-4zM9 9h6v6H9zM9 2v2m6-2v2M9 20v2m6-2v2M2 9h2m-2 6h2M20 9h2m-2 6h2"/></svg><span>Intelligence</span><svg class="ico chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></summary><div class="subnav">
 <button class="rail-btn" data-view="actions" data-tip="Actions">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
         <span class="rail-label">Quick Actions</span>
@@ -549,51 +546,6 @@
             <span class="bbs-led on led-pwr"></span>
           </div>
           <input type="file" id="bbsUpload" style="display:none">
-        </div>
-      </section>
-
-      <!-- ===== Local image generation ===== -->
-      <section class="view" id="view-imagegen">
-        <div class="view-header">
-          <h2 class="view-title">Image Gen</h2>
-          <span class="spacer"></span>
-          <span class="ig-status" id="imagegenStatus"></span>
-        </div>
-        <div class="imagegen-layout">
-          <div class="imagegen-controls">
-            <div class="ig-card">
-              <label class="ig-label" for="igPrompt">Prompt <span>subject / look</span></label>
-              <textarea id="igPrompt" class="ig-textarea" rows="4" placeholder="Describe the subject — who or what the image is of."></textarea>
-            </div>
-            <div class="ig-card">
-              <label class="ig-label" for="igScene">Scene <span>pose / clothing / setting</span></label>
-              <textarea id="igScene" class="ig-textarea" rows="4" placeholder="Pose, clothing, setting, lighting."></textarea>
-            </div>
-            <details class="ig-advanced">
-              <summary>Advanced</summary>
-              <div class="ig-grid">
-                <label class="ig-field"><span>Aesthetic</span><input class="input" id="igAesthetic"></label>
-                <label class="ig-field"><span>Location</span><input class="input" id="igLocation"></label>
-                <label class="ig-field ig-span2"><span>Negative</span><input class="input" id="igNegative"></label>
-                <label class="ig-field"><span>Size</span>
-                  <select class="select" id="igSize">
-                    <option value="1024x1024">1024 × 1024</option>
-                    <option value="1024x1536">1024 × 1536</option>
-                    <option value="1536x1024">1536 × 1024</option>
-                    <option value="768x768">768 × 768</option>
-                    <option value="512x512">512 × 512</option>
-                  </select>
-                </label>
-                <label class="ig-field"><span>Seed</span><input class="input" id="igSeed" type="number" placeholder="random"></label>
-              </div>
-            </details>
-            <button class="btn btn-primary ig-generate" id="btnImagegen">Generate image</button>
-          </div>
-          <div class="imagegen-output">
-            <div class="ig-preview" id="imagegenResult"><span>Your image will appear here</span></div>
-            <div class="ig-recent-head">Recent</div>
-            <div class="imagegen-gallery" id="imagegenGallery"></div>
-          </div>
         </div>
       </section>
 
@@ -1878,7 +1830,7 @@ In parallel, delegate to Atlas: (1) screenshot example.com, AND
 </dialog>
 
 <script src="js/pim.js?v=5"></script>
-<script src="js/app.js?v=13"></script>
+<script src="js/app.js?v=14"></script>
 <script src="js/warden-work-tab.js?v=5"></script>
 <script src="js/userdash-utils.js?v=5"></script>
 <script src="js/userdash-extras.js?v=7"></script>

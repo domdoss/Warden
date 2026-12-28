@@ -79,15 +79,6 @@
       "actions": []
     },
     {
-      "id": "imagegen",
-      "name": "Warden image pipeline (Qwen-Image 2.1 Turbo)",
-      "group": "visual",
-      "kind": "imagegen",
-      "description": "Warden-owned image pipeline: Qwen-Image 2.1 Turbo via sd-cli; unloads strata, renders, reloads strata",
-      "binary": "~/src/stable-diffusion.cpp/build-v100/bin/sd-cli",
-      "actions": []
-    },
-    {
       "id": "videogen",
       "name": "Warden video pipeline (Wan 2.2)",
       "group": "visual",
