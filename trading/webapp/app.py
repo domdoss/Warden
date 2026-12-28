@@ -46,12 +46,7 @@ INDEX_HTML = WEBAPP / "index.html"
 DEFAULT_STATE = {
     "portfolio": [],
     "watchlist": [],
-    "settings": {"model": "granite4.1:30b", "language": "English",
-                 "account_mode": "simulated",
-                 # The unified autotrade switches: day trader trades its
-                 # calls / TradingAgents orders fill at the next open.
-                 # Defaults = the pre-switch behavior.
-                 "autotrade_daytrade": False, "autotrade_longterm": True},
+    "settings": {"model": "granite4.1:30b", "language": "English"},
     "schedule": {"enabled": False, "time": "06:00", "last_run": None},
 }
 
@@ -753,33 +748,6 @@ def _run_worker(run_id: str, tickers: list[str]) -> None:
             entry["status"] = "running"
         _persist_run()
         ctx = quant_contexts.get(ticker, "")
-        # Liquid-NN next-day forecast (trains at most once a day, ~20s on GPU);
-        # fail-open so a torch/ncps problem never costs the ticker its report.
-        try:
-            import liquid
-            line = liquid.context_line(ticker)
-            if line:
-                ctx = f"{ctx}; {line}" if ctx else line
-        except Exception as exc:
-            print(f"[run] {ticker} liquid-NN forecast failed: {exc}", file=sys.stderr)
-        # Day-trade engine context (banked/cut today, measured intraday edge) —
-        # fail-open like the forecast: the ticker's report never depends on it.
-        try:
-            import daytrade
-            line = daytrade.ENGINE.context_line(ticker)
-            if line:
-                ctx = f"{ctx}; {line}" if ctx else line
-        except Exception as exc:
-            print(f"[run] {ticker} day-trade context failed: {exc}", file=sys.stderr)
-        # Long-term link: the open paper position, pending order and this
-        # ticker's previous call (empty when "TradingAgents sees positions" is off).
-        try:
-            import paper
-            line = paper.position_context(ticker, latest_ta_ratings().get(ticker))
-            if line:
-                ctx = f"{ctx}; {line}" if ctx else line
-        except Exception as exc:
-            print(f"[run] {ticker} position context failed: {exc}", file=sys.stderr)
         try:
             report_id, decision = _run_for_ticker(
                 ticker, state, ctx, trade_date=RUN_STATUS["trade_date"], resume=resume,
@@ -841,41 +809,6 @@ def _finish_run(run_id: str) -> None:
     except Exception as exc:  # logging is best-effort
         print(f"[run] failed to write runs log: {exc}", file=sys.stderr)
 
-    # Execute the run's decisions on the active account. "simulated" is the
-    # paper ledger (idempotent per run_id — safe for scheduled and manual
-    # runs alike); "live" has no broker connected, so decisions log only.
-    # The unified trade-source switch must also have long-term calls
-    # selected — a deselected source shows/logs but never executes.
-    mode = (state.get("settings") or {}).get("account_mode", "simulated")
-    if mode == "simulated":
-        import paper
-        if "longterm" in paper.trade_sources():
-            try:
-                executed = paper.execute_run_decisions(record)
-                by_ticker = {e.get("ticker"): e for e in executed}
-                for t in record.get("tickers", []):
-                    ticker = t.get("ticker")
-                    e = by_ticker.get(ticker)
-                    if e is None:
-                        print(f"[paper] {ticker}: not-selected (no completed decision)",
-                              file=sys.stderr)
-                    elif e.get("status") == "stale":
-                        print(f"[paper] {ticker}: stale-skipped ({e.get('note')})",
-                              file=sys.stderr)
-                    elif e.get("status") in ("pending_open", "no_trade"):
-                        print(f"[paper] {ticker}: executed ({e.get('action')})",
-                              file=sys.stderr)
-                    else:
-                        print(f"[paper] {ticker}: {e.get('action')} -> {e.get('status')}",
-                              file=sys.stderr)
-            except Exception as exc:  # paper trading must never break a run
-                print(f"[paper] execute failed: {exc}\n{traceback.format_exc()}", file=sys.stderr)
-        else:
-            print("[paper] trade sources: long-term calls not selected — decisions logged, not executed",
-                  file=sys.stderr)
-    else:
-        print(f"[paper] account mode '{mode}': no broker connected — decisions logged, not executed",
-              file=sys.stderr)
 
 
 def start_run(tickers: list[str] | None = None, trigger: str = "manual") -> tuple[bool, dict]:
@@ -1314,23 +1247,6 @@ def _scheduler_loop() -> None:
         _SCHED_STOP.wait(20.0)
 
 
-def _broker_loop() -> None:
-    """Keep the simulated account current while the dashboard runs: resolve
-    pending fills after each session open, check stops/targets/horizons, mark
-    equity and score matured decisions. Idempotent and quiet when nothing
-    has changed (one equity point per day by design)."""
-    import paper
-    while not _SCHED_STOP.is_set():
-        try:
-            summary = paper.daily_pass()
-            if summary["filled"] or summary["events"] or summary["scored"]:
-                print(f"[paper] pass: {summary['filled']} fill(s), "
-                      f"{summary['scored']} scored, {summary['events']}",
-                      file=sys.stderr)
-        except Exception as exc:  # never let the broker loop die
-            print(f"[paper] pass failed: {exc}", file=sys.stderr)
-        _SCHED_STOP.wait(600.0)
-
 
 # ---------------------------------------------------------------------------
 # HTTP layer
@@ -1399,22 +1315,6 @@ class Handler(BaseHTTPRequestHandler):
             return self._send_json(200, load_state())
         if path == "/api/models":
             return self._send_json(200, {"models": fetch_ollama_models()})
-        if path == "/api/fred":
-            return self._send_json(200, fetch_fred())
-        if path == "/api/signals":
-            return self._send_json(200, fetch_signals())
-        if path == "/api/backtest":
-            return self._send_json(200, run_backtest())
-        if path == "/api/liquid":
-            return self._get_liquid(query)
-        if path.startswith("/api/daytrade/"):
-            return self._get_daytrade(path)
-        if path == "/api/paper":
-            import paper
-            return self._send_json(200, paper.paper_overview())
-        if path == "/api/accuracy":
-            import paper
-            return self._send_json(200, paper.scorecard())
         if path == "/api/status":
             return self._send_json(200, snapshot_status())
         if path == "/api/reports":
@@ -1561,11 +1461,6 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):  # noqa: N802 - stdlib signature
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
-        if path == "/api/daytrade/upload":
-            return self._post_upload()
-        if path.startswith("/api/daytrade/"):
-            return self._post_daytrade(path)
-
         if path == "/api/state":
             return self._post_state()
         if path == "/api/run":
@@ -1576,28 +1471,6 @@ class Handler(BaseHTTPRequestHandler):
             return self._send_json(*stop_run())
         if path == "/api/run/discard":
             return self._send_json(*discard_run())
-        if path == "/api/paper/reset":
-            import paper
-            paper.reset()
-            return self._send_json(200, {"ok": True, **paper.paper_overview()})
-        if path == "/api/paper/trade":
-            import paper
-            try:
-                body = json.loads(self._read_body().decode("utf-8") or "{}")
-            except json.JSONDecodeError:
-                return self._send_json(400, {"error": "invalid JSON"})
-            booked = paper.manual_trade(
-                ticker=body.get("ticker", ""),
-                action=body.get("action", ""),
-                size_pct=body.get("size_pct"),
-                stop_loss=body.get("stop_loss"),
-                take_profit=body.get("take_profit"),
-                horizon_days=body.get("horizon_days"),
-                note=body.get("note"),
-            )
-            if "error" in booked:
-                return self._send_json(400, booked)
-            return self._send_json(200, {"ok": True, **booked})
         return self._send_json(404, {"error": "not found"})
 
     # -- route handlers ---------------------------------------------------
@@ -1652,15 +1525,10 @@ def main() -> None:
 
     sched_thread =threading.Thread(target=_scheduler_loop, daemon=True, name="scheduler")
     sched_thread.start()
-    broker_thread = threading.Thread(target=_broker_loop, daemon=True, name="paper-broker")
-    broker_thread.start()
-    import daytrade
-    daytrade.set_stance_provider(long_term_stances)
-    daytrade.ENGINE.boot(lambda: union_tickers(load_state()))
 
     host, port = CONFIG["host"], CONFIG["port"]
     httpd = ThreadingHTTPServer((host, port), Handler)
-    print(f"Alpha-stack dashboard on http://{host}:{port}", file=sys.stderr)
+    print(f"Stonks portfolio analysis on http://{host}:{port}", file=sys.stderr)
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
