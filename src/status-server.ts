@@ -5830,13 +5830,10 @@ export function startStatusServer(d: StatusDeps): void {
         // Fall back to the stored proposal from /propose so the handoff uses
         // exactly what the owner approved even if Atlas omits fields.
         if (!briefing) briefing = (getRouterState('task:briefing') || '').trim();
-        if (contractRaw === undefined) {
-          const storedContract = (getRouterState('task:contract') || '').trim();
-          if (storedContract) contractRaw = storedContract;
-        }
+        // Never fall back to the last proposed/active project — the plan call
+        // must name its target explicitly or it is rejected.
         if (!rawPid && !rawName) {
-          rawPid = (getRouterState('task:proposed_project_id') || '').trim();
-          rawName = (getRouterState('task:proposed_project_name') || '').trim();
+          return error(res, 'project_id or project_name is required for the plan handoff (do not rely on the last proposed project)', 400);
         }
         const resolved = resolveHandoffTarget(rawPid, rawName);
         if (!resolved.target) return error(res, resolved.error || 'project not found', 400);
@@ -5844,6 +5841,12 @@ export function startStatusServer(d: StatusDeps): void {
         setActivePlan(target.id);
         setRouterState('task:project_id', target.id);
         if (briefing) setRouterState('task:briefing', briefing);
+        // The target project owns its contract — never inherit a stale global
+        // contract from an earlier proposal of a different project.
+        if (contractRaw === undefined) {
+          const targetContract = String((target as any).plan_contract || '').trim();
+          if (targetContract) contractRaw = targetContract;
+        }
         if (contractRaw !== undefined) {
           const pc = typeof contractRaw === 'string' ? contractRaw : JSON.stringify(contractRaw);
           updateProject(target.id, { plan_contract: pc } as any);

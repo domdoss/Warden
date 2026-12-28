@@ -571,7 +571,7 @@ STRATA_LAUNCH = {
     "nemochonk-ultra": [
         "env", "STRATA_EXPERIMENTAL_SM60=1",
         "bash", "-c",
-        "cd /home/dominic/.local/share/strata/components/control/0.1.90 && exec ./python/bin/python3.12 serve/server.py --engine strata --config /home/dominic/.local/share/strata/install/strata-nemochonk-ultra.json --port 8080",
+        "cd /home/dominic/.local/share/strata/components/control/0.1.96 && exec ./python/bin/python3.12 serve/server.py --engine strata --config /home/dominic/.local/share/strata/install/strata-nemochonk-ultra.json --port 8080",
     ],
     "muse-glimmer-1.5": [STRATA_BIN, "launch", "--family", "glimmer", "--model", "INT4-Q4_K", "--gpu", "1,2", "--yes", "--no-tui"],
 }

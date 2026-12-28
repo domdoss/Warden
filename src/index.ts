@@ -5392,6 +5392,12 @@ async function main(): Promise<void> {
   startLogCap(path.resolve(process.cwd(), 'logs', 'warden.log'));
 
   recoverPendingMessages();
+  // Resume a plan handoff that was requested before a restart/race, with the
+  // target project's own contract (the endpoint stores plan_requested=1).
+  if (getRouterState('task:plan_requested') === '1') {
+    setRouterState('task:plan_requested', '');
+    void runTaskmasterPlanning();
+  }
   startMessageLoop().catch((err) => {
     logger.fatal({ err }, 'Message loop crashed unexpectedly');
     process.exit(1);
