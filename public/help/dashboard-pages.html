@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Warden — Dashboard Page Editor (Beta)</title>
-<link rel="stylesheet" href="/css/style.css">
+<link rel="stylesheet" href="../css/style.css?v=4">
 <style>
   .help-page { background: var(--bg); }
   .help-shell { max-width: 880px; margin: 0 auto; padding: 28px 28px 80px; }
@@ -45,10 +45,25 @@
   .see-also-grid a strong { font-size: 13px; font-weight: 600; }
   .see-also-grid a small { color: var(--text-faint); font-family: var(--font-mono); font-size: 10px; }
 </style>
-</head>
+<script>
+  try {document.documentElement.dataset.theme=localStorage.getItem('dockbox-theme')==='light'?'light':'dark'} catch {}
+</script>
+<style>
+  body.help-page {overflow:auto;height:auto}
+  .help-page .help-hero-icon {box-shadow:none;background:var(--accent-soft);border:1px solid var(--line-accent)}
+  .help-page .help-hero h1 {font:700 32px/1.15 var(--display);letter-spacing:-.035em}
+  .help-page .help-shell {padding:clamp(16px,4vw,40px) clamp(15px,4vw,32px) 60px;overflow-wrap:anywhere}
+  .help-page .help-nav {flex-wrap:wrap;gap:7px;font-family:var(--font)}
+  .help-page .help-nav a {font-weight:600;color:var(--accent)}
+  @media(max-width:630px){
+    .help-page .help-hero {display:flex;flex-direction:column;align-items:start}
+    .help-page .help-shell [class*="-grid"] {grid-template-columns:minmax(0,1fr)}
+    .help-page pre {overflow:auto;max-width:100%}
+  }
+</style></head>
 <body class="help-page">
 <div class="help-shell">
-  <nav class="help-nav"><a href="/index.html">← Dashboard</a><span class="crumb">/ help / dashboard-pages</span></nav>
+  <nav class="help-nav"><a href="../index.html">← Dashboard</a><span class="crumb">/ help / dashboard-pages</span></nav>
   <header class="help-hero">
     <div class="help-hero-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg></div>
     <div><h1>Dashboard Page Editor</h1><p>Add or edit dashboard views safely with a beta → live pipeline. Broken drafts never reach the live dashboard unless you promote them.</p></div>
@@ -114,9 +129,9 @@
 
   <div class="help-section-label"><span>↗</span> See also</div>
   <div class="see-also-grid">
-    <a href="/help/settings.html"><strong>Settings</strong><small>model / ctx config</small></a>
-    <a href="/help/agents.html"><strong>Agents</strong><small>every sub-agent</small></a>
-    <a href="/help/skills.html"><strong>Skills</strong><small>workflow capture</small></a>
+    <a href="../help/settings.html"><strong>Settings</strong><small>model / ctx config</small></a>
+    <a href="../help/agents.html"><strong>Agents</strong><small>every sub-agent</small></a>
+    <a href="../help/skills.html"><strong>Skills</strong><small>workflow capture</small></a>
   </div>
 </div>
 </body>

@@ -46,7 +46,7 @@
     activityTimer: null,
     assistantName: 'WARDEN',
     localAssistantName: 'Warden',
-    // Server-reported timezone (America/Los_Angeles). Used to render chat timestamps
+    // Server-reported timezone (America/Vancouver). Used to render chat timestamps
     // in Warden's local time regardless of the viewer's browser/OS timezone — a
     // browser in PST (UTC-8) would otherwise show every message 1h behind PDT.
     timezone: '',
@@ -812,7 +812,7 @@
         <div class="hint">Assistant name, timezone. Changes propagate to all group WARDEN.md files on save.</div>
         <div class="setting-row"><label>Assistant</label><input class="input" id="sAssistantName" value="${escAttr(d.assistantName || '')}" placeholder="Warden"></div>
         <div class="setting-row"><label>Local name</label><input class="input" id="sLocalAssistantName" value="${escAttr(d.localAssistantName || '')}" placeholder="Warden"></div>
-        <div class="setting-row"><label>Timezone</label><input class="input" id="sTimezone" value="${escAttr(d.timezone || '')}" placeholder="America/Los_Angeles"></div>
+        <div class="setting-row"><label>Timezone</label><input class="input" id="sTimezone" value="${escAttr(d.timezone || '')}" placeholder="America/Vancouver"></div>
         <div class="save-row"><button class="btn btn-primary btn-sm" id="btnSaveGeneral">Save</button><span class="status" id="generalStatus"></span></div>
       </div>
 

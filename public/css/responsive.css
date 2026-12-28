@@ -1,402 +1,387 @@
-/* responsive.css — fluid layout for any viewport under the 1920×1080 design
- * target. Loaded AFTER style.css + userdash-extras.css (see the <link> in
- * index.html) so equal-specificity rules here win on source order. Pure
- * overrides — does not touch the base files, so it won't revert the notes tab
- * or any other view's CSS. Notes-tab selectors are no-ops where the elements
- * don't exist.
- *
- * The base shell (.app grid rail+1fr, .main) is already fluid; the cutoff below
- * 1920 came from view content with fixed multi-column grids sized for exactly
- * 1920×1080, with .content{overflow:hidden} clipping anything that didn't fit.
- * These breakpoints collapse those grids progressively from just under 1920
- * down to mobile so nothing is ever clipped, and let the few inherently-wide
- * surfaces (7-day calendar, mail row, tables) scroll instead of clip.
- */
-
-/* ── Global layout fixes (no breakpoint — correctness for ANY size). ──
- * .chat is a 3-row grid (auto 1fr auto) but has 5 children (chat-meta, messages,
- * thinking-bar, progress-panel, composer), so the composer lands in an
- * implicit auto row and the messages 1fr row won't shrink below its content
- * min-height. On a short window messages stays tall, pushes the composer off
- * the bottom, and .content{overflow:hidden} clips it → "no input bar". Use
- * minmax(0,1fr) so messages can shrink to 0 and scroll internally, and spell
- * out all 5 rows so the composer is always the last, always-visible row. */
-.chat { grid-template-rows: auto minmax(0, 1fr) auto auto auto; }
-
-/* Desktop rail (vertical): let the nav scroll when the window is too short for
- * all the buttons, instead of clipping the bottom ones. Scoped to >=721px so
- * it doesn't fight the mobile bottom-bar rail (which is horizontal). The
- * buttons must NOT shrink (flex-shrink:0) — they keep their 38px height and the
- * nav scrolls past them; otherwise flex compresses them into a clump. */
-@media (min-width: 721px) {
-  .rail { min-height: 0; }
-  .rail-nav { overflow-y: auto; overflow-x: hidden; min-height: 0; }
-  .rail-btn, .rail-group-label { flex-shrink: 0; }
+/* Common page layout */
+.content {flex:1}
+.view {padding:0 var(--padding) 28px;overflow:auto}
+.view > .chat-meta-row:first-child,.view-header,.talk-header {flex-wrap:wrap;gap:10px;align-items:center;padding:27px 0 22px}
+.view-header>div:not(.tr-title) {flex-wrap:wrap;min-width:0}
+.view-title,.talk-title,.view>.chat-meta-row:first-child>.chip:first-child {
+  color:var(--text);font:700 26px/1.25 var(--display);letter-spacing:-.04em;
+  padding:0;border:0;background:none;border-radius:0;text-transform:none;
+}
+.view-title,.talk-title {margin-right:auto}
+.view>:is(.chat-meta-row,.view-header) + div[style*="padding:14px"] {padding:0 1px 20px!important}
+.view :is(input,textarea,select) {max-width:100%}
+.view :is(.row,.task-bulk-actions,.account-section-head,.panel-header,.account-actions,.editor-card-header){flex-wrap:wrap}
+.btn {line-height:1.35;box-shadow:none}
+.btn.btn-primary,.btn.btn-accent {background:var(--primary);color:#fff;border-color:transparent;box-shadow:var(--shadow-1)}
+.btn.btn-primary:hover,.btn.btn-accent:hover {background:var(--primary-hover);filter:none}
+.btn.btn-sm {padding:7px 12px;font-size:12.5px}
+:is(.chat-meta-row,.view-header,.project-detail-actions,.modal-footer) .btn-ghost {border-color:var(--border);background:var(--surface)}
+.btn-ghost:hover {border-color:var(--border-hi)}
+.btn-danger:hover {background:var(--danger-soft);border-color:var(--danger);color:var(--danger)}
+.rail-logo .word {font-size:18px}
+#pickFiles:disabled {opacity:.5;cursor:progress}
+:where(.task-form,.account-section,.panel,.tr-step,.ig-card,.editor-card,.card,.project-card,.setting-card) {min-width:0;box-shadow:var(--shadow-1)}
+.view-body-padded,.view-body-padded>div,.view-header .model-select {min-width:0}
+.panel {border-radius:var(--r-lg);background:var(--surface);border:1px solid var(--border);overflow:hidden}
+.panel-header {display:flex;gap:10px;align-items:center;border-bottom:1px solid var(--border-soft);padding:14px 18px}
+.panel-title {font:700 16px var(--display);margin-right:auto}
+.panel-body {padding:16px 18px}
+.view :is(.empty-state,.task-empty) {padding:36px 18px;background:var(--surface);border:1px dashed var(--border);border-radius:var(--r-lg);grid-column:1/-1;color:var(--text-dim);text-align:center}
+.empty-title {font:600 17px var(--display)}
+.task-bulk-actions {margin-top:18px}
+.view .section-divider,.action-category-title,.ig-recent-head,.alarm-cal-heading {font:650 16px var(--display);color:var(--text);text-transform:none;letter-spacing:-.02em}
+.info-banner {font-size:13px;line-height:1.55;background:var(--accent-soft);color:var(--text-dim);border:1px solid var(--line-accent)}
+.info-banner>svg {color:var(--accent);flex:none}
+#view-actions .info-banner {border:none;background:none;padding:0;margin:0 0 16px}
+#view-actions .action-category-grid {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(255px,100%),1fr));gap:13px}
+.action-card {width:100%;text-align:left;color:var(--text);display:grid;grid-template-columns:38px 1fr;align-content:start;align-items:center;gap:4px 12px;padding:17px}
+.action-card:hover {border-color:var(--accent)}
+.action-icon {grid-row:1/3;align-self:start;font-size:17px}
+.action-name {font:700 15px var(--display)}
+.action-desc {line-height:1.45}
+#actionsSearch {max-width:460px;font-size:14px;padding:11px 14px}
+.imagegen-layout {padding:0 0 25px}
+.imagegen-controls {gap:0}
+.ig-preview {background-color:var(--surface);background-image:radial-gradient(var(--border) .9px,transparent .9px);background-size:17px 17px;min-height:clamp(330px,57dvh,720px);border-style:solid}
+.ig-preview>span {padding:9px 12px;background:var(--surface);border-radius:10px;font-size:14px}
+.ig-label {font-size:14px}
+.ig-label span {font-size:11px;text-transform:none;letter-spacing:0}
+#view-android>.view-header {order:-1}
+#view-android .pair-card {margin:0 0 18px!important}
+#view-android .view-body-padded {flex:auto;overflow:visible;min-height:auto;grid-template-columns:minmax(240px,1fr) minmax(310px,1.5fr) minmax(260px,1fr)!important}
+#view-android :is(select,input) {min-width:0}
+#view-bugloop .chat-meta-row select,#view-android :is(select,input),#android-chat,#view-android [style*="background:#0d1015"] {background:var(--surface)!important;color:var(--text)!important;border-color:var(--border)!important}
+#view-android [style*="border:1px"],#view-bugloop .chat-meta-row {border-color:var(--border)!important}
+#view-android [style*="color:#"],#view-bugloop .chat-meta-row span[style*="color:"] {color:var(--text-dim)!important}
+#mobile-status-pill,#phone-status-pill {color:#fff}
+#view-alphastack>.chat-meta-row {padding-left:var(--padding);padding-right:var(--padding)}
+#processLogsContent {margin:0!important}
+.pim-cal-grid {gap:1px;background:var(--border);border-radius:13px;overflow:hidden;border:1px solid var(--border);grid-template-columns:repeat(7,minmax(0,1fr))}
+.pim-cal-h {padding:11px 3px;background:var(--surface-2)}
+.pim-cal-cell {min-width:0;border:none;border-radius:0;background:var(--surface);min-height:clamp(72px,10dvh,126px);padding:9px;overflow:hidden;cursor:pointer}
+.pim-cal-cell.other {background:var(--bg);opacity:1;cursor:default}
+.pim-cal-cell.other .pim-cal-d {color:var(--text-faint)}
+.pim-cal-d {font:500 13px var(--font);display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%}
+.pim-cal-cell.today .pim-cal-d {background:var(--primary);color:#fff}
+.pim-cal-cell.selected,.pim-cal-cell:not(.other):hover {box-shadow:inset 0 0 0 1px var(--accent);background:var(--bg)}
+.pim-cal-ev {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#calPrev,#calNext {font-size:21px;line-height:1;padding:5px 12px}
+#calForm {margin-top:14px}
+#view-talk .talk-stage {flex:1;min-height:170px}
+.talk-orb {background:var(--primary);color:white;box-shadow:0 0 0 12px var(--accent-soft),0 0 0 26px color-mix(in srgb,var(--accent) 5%,transparent)}
+.talk-orb-wrap {margin:16px 0}
+.talk-state-label {font:600 16px var(--display);color:var(--text)}
+.talk-transcript {flex:1}
+#view-talk .talk-transcript:has(.talk-transcript-empty) {flex:.55}
+#view-talk .talk-model-select:has(option:only-child) {width:auto}
+#view-friends>.chat-meta-row+div {max-width:1020px}
+#view-friends .section-divider {border-top:1px solid var(--border);padding-top:17px}
+#view-friends .section-divider:first-child {margin:0;border:none}
+.account-section-head h3 {font:700 16px var(--display)}
+#view-accounts .accounts-grid {grid-template-columns:repeat(auto-fit,minmax(min(385px,100%),1fr))}
+#view-accounts .account-section {padding:20px}
+#view-activity .view-body-padded {gap:14px!important;grid-template-columns:minmax(0,1.5fr) minmax(270px,1fr)!important}
+#view-projects .project-list {grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr))}
+#projectDetailView {padding:4px 0 22px!important}
+.drawer-body {background:var(--bg);padding:0 22px 24px}
+.drawer-body > :not(.settings-shell):first-child {margin-top:20px}
+.settings-tabs {top:0;gap:4px;background:var(--bg);padding:14px 0;flex-wrap:wrap}
+.settings-tab {font-size:13px;border-radius:8px;flex:1 1 auto;white-space:nowrap}
+.settings-tab.active {background:var(--accent-soft);color:var(--accent);border-color:var(--line-accent)}
+.drawer-title,.modal-title {font:700 19px var(--display);letter-spacing:-.025em}
+.drawer-header,.modal-header {padding:17px 22px;border-color:var(--border)}
+.drawer-close {display:grid;place-items:center}
+.drawer-close svg {width:18px;height:18px}
+.drawer .setting-card {margin:0;padding:20px}
+.drawer .setting-card h3 {font:700 16px var(--display);letter-spacing:-.02em}
+.setting-row {margin:12px 0}
+.setting-row:last-child {margin-bottom:0}
+.setting-card .hint,.settings-lead,.settings-note {color:var(--text-dim);font-size:12.5px}
+.settings-panel .save-row {flex-wrap:wrap}
+.modal-body {padding:22px}
+.modal-footer {padding:15px 22px;flex-wrap:wrap}
+.modal-header h3 {margin-right:auto}
+#wizardModal .modal {max-width:650px}
+#wizardModal .crest {width:28px;height:30px}
+.wizard-step h2 {font:700 26px var(--display);letter-spacing:-.035em;margin-bottom:12px}
+.wizard-step .warn {color:var(--text);border-left:3px solid var(--danger);border-radius:6px;padding:13px 15px;background:var(--danger-soft)}
+.wizard-step {line-height:1.55;color:var(--text-dim)}
+.wizard-step p {margin:8px 0}
+.wizard-step ul {padding-left:18px;margin:8px 0}
+.wizard-step li {margin-bottom:4px}
+.wizard-step h3 {font:700 16px var(--display);margin-top:18px}
+.wizard-step strong {color:var(--text)}
+.wizard-step .wizard-ack {display:flex;gap:10px;padding:12px 14px;align-items:center;background:var(--surface-2);border:1px solid var(--border);border-radius:9px;color:var(--text);font-weight:500;font-size:13px;margin:15px 0 0;cursor:pointer}
+.wizard-step .wizard-ack input {height:17px;width:17px;margin:0;flex:none}
+.wizard-progress .step.done {background:var(--accent-dim)}
+.wizard-step .topics {display:flex;gap:10px;flex-wrap:wrap}
+.wizard-step .topics>a {padding:6px 10px;background:var(--accent-soft);border-radius:6px}
+.urow {display:flex;align-items:center;gap:12px;border:1px solid var(--border);background:var(--surface-2);border-radius:10px;padding:12px;margin-bottom:10px;cursor:pointer}
+.urow:hover {border-color:var(--accent)}
+.urow .avatar {border-radius:50%;padding:6px;color:var(--bg)}
+#switchUserModal h3 {margin:18px 0 8px;font:600 15px var(--display)}
+.modal .btn {white-space:normal}
+.toast-container {max-width:calc(100% - 36px)}
+.toast {overflow-wrap:anywhere}
+@media(max-height:810px) {
+  .rail-logo {min-height:68px}
+  .rail .rail-btn,.nav-set summary {min-height:36px}
+  .rail-group-label {margin-top:12px}
+  .rail .find-tools {margin-bottom:6px}
+  .tools-heading {padding-top:14px}
+  .rail-footer {min-height:64px;padding:6px 15px}
+}
+@media(max-width:1250px) {
+  :root {--rail-w:222px;--padding:24px}
+  .rail-logo {padding:0 19px}
+  .rail .rail-btn,.nav-set summary {gap:10px;padding:0 11px}
+  .subnav .rail-btn {font-size:12px;gap:7px}
+  #view-android .view-body-padded {grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important}
+  .skill-grid,.agent-grid {grid-template-columns:minmax(0,1fr)}
+  .tr-cols {grid-template-columns:minmax(0,1fr)}
+  .tr-pipe {grid-template-columns:repeat(auto-fit,minmax(min(270px,100%),1fr))}
+  .imagegen-layout {grid-template-columns:minmax(270px,1fr) minmax(0,1.2fr)}
+  .settings-grid,.council-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:980px) {
+  .app {grid-template-columns:minmax(0,1fr)}
+  .rail {position:fixed;z-index:52;inset:0 auto 0 0;width:min(300px,88vw);padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);visibility:hidden;transform:translateX(-100%);transition:transform .18s ease,visibility .18s}
+  .show-nav .rail {visibility:visible;transform:none}
+  .show-nav #navSheet {display:block;position:fixed;inset:0;background:var(--backdrop);z-index:51}
+  .rail .rail-btn,.nav-set summary {min-height:40px}
+  .app #closeRail {display:inline-flex;margin-left:auto}
+  .rail .find-tools kbd {display:none}
+  .app #btnSettingsMobile {display:inline-flex}
+  .topbar,.system-bar {padding:0 14px}
+  .system-bar {gap:12px}
+  .topbar-stats {gap:14px;padding-left:12px}
+}
+@media(max-width:720px) {
+  :root {--header-h:56px;--padding:16px;--mobile-h:calc(58px + env(safe-area-inset-bottom))}
+  .app {height:calc(100dvh - var(--mobile-h))}
+  .main {overflow:hidden}
+  .topbar {gap:2px;padding:0 9px}
+  .topbar .divider {margin:0 6px}
+  #locationGroup,.context,.app #btnNewThought,.app #btnClearConversation,.topbar>.divider {display:none}
+  .app #btnNewThoughtMobile,.app #btnClearConversationMobile {display:inline-flex}
+  .topbar .location {margin-left:5px}
+  .topbar .conversation-tools {gap:0}
+  .location strong {font-size:15px}
+  .mobile-bar {height:var(--mobile-h);display:flex;background:var(--rail-bg);padding:0 6px env(safe-area-inset-bottom);border-top:1px solid var(--border)}
+  .mobile-bar button {display:flex;flex:1;flex-direction:column;justify-content:center;align-items:center;gap:4px;color:var(--text-faint);font-size:11px;font-weight:500}
+  .mobile-bar button[aria-current],.mobile-bar .selected {color:var(--accent)}
+  .mobile-bar svg:not(.crest) {width:21px;height:21px}
+  .system-bar {min-height:32px;font-size:11px;padding:0 16px;border-top:none;gap:6px}
+  .system-bar svg:not(.crest) {width:13px;height:13px}
+  .topbar-stats,#activityLabel {display:none}
+  .system-bar:has(.dead,.pending) #activityLabel {display:inline}
+  #assistantName {font-size:10px;max-width:95px}
+  .chat {--measure:calc(100% - 32px);padding-bottom:8px}
+  .chat:not(:has(.msg)) {padding-bottom:6dvh}
+  .messages {padding:12px 16px;gap:10px}
+  .messages .msg {font-size:14px}
+  .messages .msg.user {max-width:95%}
+  .msg-empty .citadel {height:min(26dvh,54vw)}
+  .msg-empty h1 {font-size:clamp(22px,6.6vw,32px)}
+  .chat:not(:has(.msg)) .messages {margin-bottom:22px}
+  .chat .composer,.chat:not(:has(.msg)) .composer {padding:11px 9px 9px;border-radius:16px}
+  .chat .composer-tools,.chat:not(:has(.msg)) .composer-tools {margin-top:9px}
+  .chat:not(:has(.msg)) .starters {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));max-width:405px;margin-top:15px;gap:8px}
+  .starters button {font-size:12.5px;padding:11px 4px;justify-content:center;gap:6px}
+  .view-header,.view>.chat-meta-row:first-child,.talk-header {padding:17px 0}
+  .view-title,.talk-title,.view>.chat-meta-row:first-child>.chip:first-child {font-size:22px}
+  .chat-meta-row {gap:6px}
+  .chat-meta-row .btn-sm,.view-header .btn-sm {padding:7px 9px;font-size:12px}
+  .view-header>div,.chat-meta-row {flex-wrap:wrap!important}
+  .view-header>div:has(#projectGroupFilter),.talk-controls {margin:0;width:100%}
+  #projectGroupFilter {flex:1;min-width:80px!important}
+  .view .task-form,.mcp-add-form,.imagegen-layout,.settings-grid,.council-grid,.settings-grid-3,#view-android .view-body-padded,#view-phone .view-body-padded,#view-activity .view-body-padded {grid-template-columns:minmax(0,1fr)!important}
+  #view-activity .view-body-padded .panel {min-height:170px}
+  #view-activity .view-body-padded>div {min-height:auto!important}
+  .ig-preview {min-height:230px}
+  #view-imagegen .imagegen-layout {display:block}
+  .imagegen-output {margin-top:16px}
+  .pim-cal-cell {padding:4px 2px;min-height:54px;text-align:center}
+  .pim-cal-ev {font-size:9px;padding:2px}
+  .pim-mail-row {grid-template-columns:1fr}
+  #view-calendar .chat-meta-row {gap:4px}
+  #calTitle {flex:1 1 45%}
+  #view-calendar .chat-meta-row>.spacer {display:none}
+  .drawer {width:100%}
+  .drawer-header,.modal-header,.modal-footer {padding:13px 16px}
+  .drawer-body {padding:0 12px 28px}
+  .drawer .setting-card,.modal-body {padding:15px}
+  .modal-overlay {padding:10px;height:100dvh}
+  .modal-overlay .modal {max-height:94dvh;width:100%;margin:auto}
+  .modal-footer {gap:6px}
+  .settings-tabs {padding:9px 0;display:grid;grid-template-columns:repeat(3,1fr)}
+  .settings-tab {padding:7px 4px}
+  .setting-row {flex-direction:column;align-items:stretch;gap:6px}
+  .setting-row>label,.setting-row .input,.setting-row .select,.setting-row .input.small,.setting-row .select.small,.setting-row>span.dim,.setting-row>.dim.mono {flex:0 0 auto;width:100%;min-width:0;margin:0;overflow-wrap:anywhere}
+  .setting-row .select,.setting-row .input {min-height:40px}
+  .setting-row .switch {flex:0 0 auto}
+  .save-row,.settings-server-row {flex-wrap:wrap}
+  .settings-server-row .input:first-of-type {flex:1 1 100%}
+  .help-grid,.help-agent-grid,.deepdive-grid {grid-template-columns:minmax(0,1fr)}
+  .wizard-step {font-size:13px}
+  .wizard-step h2 {font-size:22px}
+  .wizard-dont-show {font-size:11px}
+  .finder {margin-top:6dvh}
+  #results {max-height:60dvh}
+}
+@media(max-height:650px) {
+  .chat:not(:has(.msg)) {padding-bottom:12px}
+  .msg-empty .citadel {height:21dvh}
+  .msg-empty h1 {font-size:24px}
+  .chat:not(:has(.msg)) .messages {margin-bottom:14px}
+  .chat:not(:has(.msg)) .starters {margin-top:12px}
+  .chat:focus-within .starters {display:none}
+  .chat:focus-within .citadel {display:none}
+  .chat .composer-tools,.chat:not(:has(.msg)) .composer-tools {margin-top:5px}
+}
+@media(max-height:510px) {
+  .chat:not(:has(.msg)) .starters,.chat .msg-empty .citadel {display:none}
+  .chat:not(:has(.msg)) .messages {margin:12px auto}
+  .chat {padding-bottom:6px}
+  .chat .composer-input-row #chatInput {max-height:16dvh}
+  .chat .oversight {margin:0 0 5px;max-height:12dvh}
+  .app {--header-h:44px;height:100dvh}
+  .mobile-bar {display:none}
+}
+@media(max-width:400px) {
+  .app .topbar .tool-icon {width:31px}
+  .topbar .divider {margin:0 3px}
+  #btnStop {font-size:0;gap:0;padding:7px}
+  .starters button {font-size:11.75px}
+}
+.drawer:not(.open) {box-shadow:none}
+.msg-empty h1 {letter-spacing:-.031em;word-spacing:.035em}
+.pim-mail-body iframe {display:block;width:100%;height:min(430px,50dvh);background:white;border:0;border-radius:6px}
+.pim-mail-row:not(.expanded) :is(.pim-mail-body,.pim-mail-meta) {display:none}
+.pim-mail-row.expanded :is(.pim-mail-body,.pim-mail-meta) {grid-column:1/-1}
+/* Fit the operational views to the available panel width. */
+#view-android canvas {min-width:0;width:0}
+#view-android textarea {background:var(--surface)!important;color:var(--text)!important}
+#mobile-frame[hidden], #view-android div:has(>#mobile-frame[hidden]) {display:none!important}
+#android-chat>div {color:var(--text)!important}
+#android-chat>div[style*="background"] {background:var(--surface-2)!important}
+#android-chat>div[style*="flex-end"] {background:var(--accent-soft)!important}
+#view-android .pair-card .pair-qr-wrap:has(.pair-qr-empty[style*="flex"]),.drawer .pair-qr-wrap:has(.pair-qr-empty[style*="flex"]) {display:none}
+#view-activity .panel {min-height:165px}
+#systemStatusKv {display:grid;grid-template-columns:auto minmax(0,1fr);gap:7px 10px}
+#systemStatusKv .k {color:var(--text-dim);text-transform:capitalize}
+#systemStatusKv .v {text-align:right;overflow-wrap:anywhere}
+#view-activity .badge,#activityStatusPill {color:var(--text-dim);background:var(--surface-2);padding:3px 9px;border-radius:7px;font-size:12px}
+#view-activity .task-empty {border:0;padding:16px 0}
+#view-activity .activity-item {display:block;overflow-wrap:anywhere;border:0;border-radius:0;padding:12px 0;line-height:1.5}
+#view-activity .activity-item+.activity-item {border-top:1px solid var(--border-soft)}
+#view-activity .row1 {display:flex;align-items:baseline;gap:4px 12px;flex-wrap:wrap}
+#view-activity .row1 .name {font-weight:650;font-size:13px}
+#view-activity .row1 .label,#view-activity .tools {color:var(--text-dim)}
+#view-activity .row1 .ts {margin-left:auto;color:var(--text-faint);font:11px var(--font-mono)}
+#view-activity .tools:not(:empty) {margin-top:5px}
+#view-activity .active .name::before {content:"";display:inline-block;width:7px;height:7px;margin:0 8px 1px 0;border-radius:50%;background:var(--ok)}
+#view-activity .view-body-padded {grid-template-rows:minmax(510px,1fr)}
+#view-activity .panel-body {font-size:13px}
+#view-social .bbs-frame {font-size:min(1.95dvh,14px);overflow:auto;max-height:100%}
+#view-social .bbs-screen {min-width:0;overflow:auto}
+#view-social .bbs-crt {container-type:inline-size}
+#view-social .bbs-frame {font-size:clamp(8px,min(1.95cqw,1.95dvh),15px)}
+#projectGroupFilter {width:auto;max-width:250px}
+#emailAccountSelect {width:min(54%,430px);margin-right:auto}
+#view-email .pim-empty {display:flex;flex-direction:column;align-items:center;gap:16px;padding:48px 18px;border:1px solid var(--border-soft);border-radius:var(--r-lg);background:var(--surface);text-align:center}
+#view-email .pim-empty:before,#projectList .empty-state:before,#taskList .task-empty:before {display:block;content:"";height:42px;width:42px;margin:0 auto 12px;background-color:var(--accent);mask:var(--empty-icon) center/contain no-repeat}
+#view-email .pim-empty:before {margin:0 auto;--empty-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' stroke='black' stroke-width='1.25' viewBox='0 0 24 24'%3E%3Crect x='2' y='4' width='20' height='16' rx='3'/%3E%3Cpath d='M2 7l10 7 10-7'/%3E%3C/svg%3E")}
+#projectList .empty-state:before {--empty-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' stroke='black' stroke-width='1.25' viewBox='0 0 24 24'%3E%3Cpath d='M2 6a2 2 0 012-2h6l2 3h8a2 2 0 012 2v9a2 2 0 01-2 2H4a2 2 0 01-2-2zM2 10h20'/%3E%3C/svg%3E")}
+#taskList .task-empty:before {--empty-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' stroke='black' stroke-width='1.25' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M12 6v6l4 3'/%3E%3C/svg%3E")}
+#projectList .empty-state,#taskList .task-empty {padding:clamp(45px,10dvh,110px) 18px;border:1px solid var(--border)}
+.project-card-top {flex-wrap:wrap}
+.project-card-name,.project-card-desc {overflow-wrap:anywhere}
+.project-card-name {font:700 17px var(--display)}
+.project-group-header {grid-column:1/-1}
+.project-status-badge.status-at-risk {color:var(--warn);background:var(--warn-soft)}
+.project-status-badge.status-blocked {color:var(--danger);background:var(--danger-soft)}
+#view-tasks .task-bulk-actions {display:flex;align-items:center;justify-content:end;gap:6px;flex-wrap:wrap}
+#view-tasks .task-bulk-actions .btn {font-size:12px;padding:6px 9px}
+#view-apikeys .view-body-padded>div:first-child {background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);padding:22px}
+#view-apikeys .view-body-padded>div:first-child>h3:first-child {display:none}
+#view-apikeys .view-body-padded {max-width:940px}
+#view-apikeys label {display:block;margin-bottom:5px}
+#view-blog .view-body-padded,#view-heartbeat .view-body-padded {max-width:1150px}
+#view-blog .editor-card {padding:16px}
+#view-phone .view-body-padded {align-content:start}
+#view-phone .view-body-padded>div {min-width:0;background:var(--surface);padding:18px;border:1px solid var(--border);border-radius:var(--r-lg)}
+#view-phone .view-body-padded .info-banner {background:var(--surface-2);border-color:var(--border)}
+.settings-shell .sticky-save {bottom:0;z-index:2;padding:14px 0;background:var(--bg)}
+.settings-shell .setting-row label.toggle-switch,.toggle-switch {flex:none;width:40px}
+.settings-shell .setting-row label.toggle-switch.big {width:56px}
+.toggle-switch:focus-within .toggle-slider {outline:2px solid var(--accent);outline-offset:3px}
+#switchUserModal .uid {margin-left:auto;color:var(--text-faint);font:12px var(--font-mono)}
+#switchUserModal .avatar {color:#17171a;font-weight:600}
+#switchUserModal .row {display:flex}
+#switchUserModal .row input {min-width:0}
+@media(max-width:720px){
+  #view-activity .view-body-padded {grid-template-rows:auto auto}
+  #view-email #emailAccountSelect {width:100%}
+  #view-activity .view-body-padded .panel {flex:none!important;min-height:auto;max-height:490px}
+  .system-bar #assistantName {max-width:80px}
+  .main:not(:has(#view-chat.active)) .location strong {display:none}
+  .main:not(:has(#view-chat.active)) .location #locationGroup:not(:empty){display:inline-block;font-size:13px;font-weight:500}
+  .location #locationGroup::after {display:none}
+  .main:has(#view-work.active,#view-social.active,#view-email.active) .location #locationGroup {display:none}
+  .main:has(#view-work.active,#view-social.active,#view-email.active) .location strong {display:block}
+}
+@media(max-width:480px){
+  #view-apikeys .view-body-padded>div:first-child {padding:14px}
+  #view-apikeys .view-body-padded div[style*="grid-template-columns"],#view-blog .view-body-padded div[style*="grid-template-columns"] {grid-template-columns:minmax(0,1fr)!important}
 }
 
-/* ── ≤1919: just under the 1920×1080 design — REFLOW instead of clip. The base
- *    rows are flex/nowrap and the content area is overflow:hidden, so below
- *    1920 the right edge of a row just gets cut off ("I lose things"). Wrap
- *    every header/action row so it shifts to a second line instead of being
- *    clipped. This is the single most important rule here. ── */
-@media (max-width: 1919px) {
-  .topbar { flex-wrap: wrap; row-gap: 4px; }
-  .topbar-actions { flex-wrap: wrap; row-gap: 4px; }
-  .chat-meta-row { flex-wrap: wrap; row-gap: 6px; }
-  .composer-tools { flex-wrap: wrap; }
-  /* Any other view header rows share the same pattern — wrap, don't clip. */
-  .view > .chat-meta-row,
-  .view > * + .chat-meta-row { flex-wrap: wrap; row-gap: 6px; }
+/* Small moments of motion only on the idle illustration and during voice capture. */
+.msg-empty .citadel {position:relative;pointer-events:auto;isolation:isolate;overflow:hidden}
+.msg-empty .citadel::after {content:"";position:absolute;inset:0;opacity:0;transition:opacity 1s;background:radial-gradient(ellipse 23% 52% at var(--beam,50%) 56%,#ef30231c,transparent)}
+.msg-empty .citadel i {width:2px;height:2px;border-radius:50%;background:#ff6548;box-shadow:0 0 5px #ff4623;position:absolute;opacity:0}
+[data-theme="light"] .msg-empty .citadel::after {background:radial-gradient(ellipse 23% 52% at var(--beam,50%) 56%,#4f99e611,transparent)}
+@media(prefers-reduced-motion:no-preference) {
+  [data-theme="dark"] .chat:not(:focus-within) .msg-empty .citadel i {animation:ember 11s infinite ease-in-out}
+  .chat:not(:focus-within) .citadel:hover::after {opacity:1}
+  .main:has(.dot.busy) .citadel {filter:brightness(1.05)}
+  .talk-orb:is(.state-listen,.state-speak) {animation:voice-pulse 2.6s ease-in-out infinite}
 }
-
-/* ── ≤1820: free topbar space, start collapsing the widest grid ── */
-@media (max-width: 1820px) {
-  .topbar-stats { display: none; }
-  .deepdive-grid { grid-template-columns: repeat(3, 1fr); }
+@keyframes ember {0%{transform:translateY(12px);opacity:0}35%{opacity:.65}80%,100%{transform:translate(15px,-58px);opacity:0}}
+@keyframes voice-pulse {50%{box-shadow:0 0 0 18px var(--accent-soft),0 0 0 40px color-mix(in srgb,var(--accent) 5%,transparent)}}
+.talk-orb.state-think {background:var(--surface);color:var(--accent)}
+.talk-orb.state-listen {background:var(--primary-hover)}
+.talk-orb.state-speak {background:var(--accent-dim)}
+/* Section switcher. A page with its own headline needs only the section in the bar. */
+.main:not(:has(#view-chat.active,#view-work.active,#view-email.active,#view-social.active,#view-calendar.active)) .location strong {display:none}
+.topbar #locationGroup:not(:empty) {color:var(--text-dim);display:inline-flex;gap:10px;align-items:center;font-size:13.5px;font-weight:500;padding:5px 0}
+.topbar #locationGroup:not(:empty)::after {display:inline-block;content:"";width:6px;height:6px;transform:rotate(45deg) translateY(-2px);border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor}
+.topbar #locationGroup:hover {color:var(--text)}
+.main:has(#view-work.active,#view-email.active,#view-social.active,#view-calendar.active) .location strong {display:block;border-left:1px solid var(--border);padding-left:14px}
+#view-apikeys .apikey-form {gap:16px!important}
+#view-blog .editor-card {overflow:visible}
+.help-callout-body,.help-hero-copy {min-width:0}
+.help-callout-body {overflow-wrap:anywhere}
+#helpModal .modal {max-width:860px}
+#helpModal .help-hero {flex-wrap:wrap}
+#helpModal .help-hero-copy {flex:1 1 280px}
+#helpModal .help-hero-cta {margin-right:0}
+#helpModal .agent-grid {grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr))}
+#helpModal .help-section-label {font:700 16px var(--display)}
+#helpModal .deepdive-grid {grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr))}
+#wizardModal .modal-header {position:relative;isolation:isolate;min-height:92px;background:var(--bg)}
+#wizardModal .modal-header::before {content:"";position:absolute;z-index:-1;inset:0 0 0 34%;background:url(../icons/watch.webp) right center/auto 100% no-repeat;mix-blend-mode:screen;mask-image:linear-gradient(90deg,transparent,#000 45% 77%,transparent 99%)}
+[data-theme=light] #wizardModal .modal-header::before {background-image:var(--scene);background-position:72% center;mix-blend-mode:multiply}
+#btnWizardClose {background:var(--glass);color:var(--text-dim)}
+#btnWizardClose:hover {color:var(--text)}
+@media(max-width:720px){
+ .topbar #locationGroup:not(:empty) {font-size:13px}
+ .main:has(#view-work.active,#view-email.active,#view-social.active,#view-calendar.active) .topbar #locationGroup {display:none}
+ .main:has(#view-work.active,#view-email.active,#view-social.active,#view-calendar.active) .location strong {border:0;padding-left:0}
+ #wizardModal .modal-header {min-height:64px}
+ #wizardModal .modal-header::before {inset:0 0 0 53%;opacity:.55}
+ #wizardModal .modal-header .modal-title {font-size:16px}
+ #helpModal .help-hero-icon {display:none}
+ #view-talk .talk-controls {flex-wrap:nowrap}
+ #view-talk .talk-controls select {min-width:0;max-width:50%;flex:1}
 }
-
-/* ── ≤1560: 3-col grids → 2, keep deepdive at 3 ── */
-@media (max-width: 1560px) {
-  .settings-grid { grid-template-columns: repeat(2, 1fr); }
-  .council-grid { grid-template-columns: repeat(2, 1fr); }
-}
-
-/* ── ≤1320: wide grids → 2, 2-col grids → 1 ── */
-@media (max-width: 1320px) {
-  .topbar { gap: 6px; padding: 0 8px; }
-  .topbar-name { font-size: 11px; }
-  .user-pill .uid { display: none; }
-
-  .deepdive-grid { grid-template-columns: repeat(2, 1fr); }
-  .settings-grid { grid-template-columns: 1fr; }
-  .council-grid { grid-template-columns: 1fr; }
-  .agent-grid { grid-template-columns: 1fr; }
-  .skill-grid { grid-template-columns: 1fr; }
-  /* .mcp-row is flex now (was flex with a stray grid rule that did nothing);
-     at narrow widths let the command/meta line shrink — it already ellipsizes. */
-
-  /* Chat header wraps instead of overflowing. */
-  .chat-meta-row { flex-wrap: wrap; row-gap: 6px; }
-}
-
-/* ── ≤1100: stack almost everything; wide surfaces scroll internally ── */
-@media (max-width: 1100px) {
-  .deepdive-grid { grid-template-columns: 1fr; }
-
-  /* Mail row: shrink the label column, keep the arrow. */
-  .pim-mail-row { grid-template-columns: 120px 1fr 56px; }
-
-  /* 7-day calendar: keep day cells readable and scroll horizontally instead of
-     squishing to nothing / being clipped by .content{overflow:hidden}. */
-  .pim-cal-grid { grid-template-columns: repeat(7, minmax(92px, 1fr)); overflow-x: auto; }
-  .pim-cal-cell { min-width: 0; }
-
-  /* Notes: hide the folder/tag sidebar, keep list + editor side by side. */
-  #view-notes .notes-side { display: none; }
-  #view-notes .notes-list-col { width: 200px; flex: 0 0 200px; }
-}
-
-/* ── ≤820: stack split layouts; calendar scrolls harder ── */
-@media (max-width: 820px) {
-  .pim-mail-row { grid-template-columns: 1fr; }
-  .pim-cal-grid { grid-template-columns: repeat(7, minmax(84px, 1fr)); }
-  /* Skills view: the two-column add-server / add-skill forms get cramped in
-     portrait — stack their fields. */
-  .mcp-add-form { grid-template-columns: 1fr; }
-
-  /* Notes: stack the list above the editor. */
-  #view-notes .notes-main { flex-direction: column; }
-  #view-notes .notes-list-col {
-    width: 100%; flex: 0 0 auto; max-height: 220px;
-    border-right: none; border-bottom: 1px solid var(--border, #2a2a2a);
-  }
-}
-
-/* ── ≤720: mobile refinement (base style.css turns the rail into a bottom bar) ── */
-@media (max-width: 720px) {
-  .topbar-title { font-size: 11px; }
-  .topbar-actions .tbtn { padding: 0 6px; }
-
-  .settings-grid,
-  .deepdive-grid,
-  .council-grid,
-  .agent-grid,
-  .skill-grid { grid-template-columns: 1fr; }
-  .accounts-grid { grid-template-columns: 1fr; }
-
-  .pim-cal-grid { grid-template-columns: repeat(7, minmax(64px, 1fr)); }
-  .pim-cal-ev { min-width: 0; }
-
-  .chat-meta-row { gap: 4px; }
-
-  /* Rail is now a horizontal bottom bar: scroll it sideways if there are too
-   * many buttons, and NEVER vertically. Buttons keep their size (no shrink).
-   * flex-start (not space-around) so the buttons line up and actually scroll
-   * instead of being spaced off the edges. */
-  .rail-nav {
-    overflow-x: auto; overflow-y: hidden;
-    /* min-width:0 is the key — without it the flex item expands to its 836px
-     * of buttons and gets clipped by the parent instead of scrolling inside
-     * the viewport width. */
-    min-width: 0;
-    justify-content: flex-start;
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
-  }
-  .rail-nav::-webkit-scrollbar { display: none; }
-  .rail-btn { flex-shrink: 0; }
-}
-
-/* ── Short windows (height): guarantee the composer stays visible. The
- *    thinking bar and progress panel sit between messages and the composer;
- *    if either grows tall it can squeeze out the input bar on a short window.
- *    Cap them so messages + composer always win the space. ── */
-@media (max-height: 700px) {
-  /* Short windows: the oversight rows sit between messages and the composer —
-   * cap them so messages + composer always win the space. */
-  .oversight-rows { max-height: 100px; overflow-y: auto; }
-  .thinking-bar { max-height: 60px; overflow-y: auto; }
-}
-@media (max-height: 520px) {
-  /* Very short: hide the oversight window entirely so only chat-meta +
-   * messages + composer remain. */
-  .oversight { display: none; }
-}
-
-/* ============================================================= ≤720: Mobile modals + settings sheet
- * Loaded last so these win on source order at equal specificity. Desktop is
- * untouched — every rule is scoped to max-width:720px.
- *
- * Why this block exists:
- *   .modal-overlay{position:fixed;inset:0;align-items:center} centers the
- *   modal against the LAYOUT viewport. On mobile the layout viewport is the
- *   tall one that includes the area behind the address bar, so the modal
- *   lands in the middle of a "virtual screen" taller than what's visible and
- *   leaves scrollable blank space below. Fix: size the overlay to the DYNAMIC
- *   viewport (100dvh = visible height), anchor the modal to the top, and let
- *   the overlay scroll internally if the body still overflows.
- *
- *   The settings drawer is position:absolute inside .main and hides with
- *   transform:translateX(100%). A transform on an absolutely-positioned
- *   element still contributes to scrollable overflow, so on mobile you could
- *   scroll sideways into the "hidden" drawer. Clip .main so the translate is
- *   actually clipped instead of scrollable. (Open, the drawer sits at right:0
- *   width:100%, so nothing visible is clipped.) */
-@media (max-width: 720px) {
-  /* ── App shell: prevent the rail's wide min-content buttons from forcing
-   *    the single-column grid track to expand past the viewport. Use 100%
-   *    (parent width) rather than 100vw so vertical scrollbars don't add
-   *    horizontal overflow. ── */
-  .app { grid-template-columns: minmax(0, 1fr); width: 100%; }
-  .rail { min-width: 0; }
-
-  /* ── Modals: anchor to the visible viewport, not the layout viewport ──
-   * Use width:100% (excludes scrollbar gutter) instead of 100vw, which
-   * includes the gutter and creates horizontal overflow once the modal body
-   * gets a vertical scrollbar. */
-  .modal-overlay {
-    position: fixed !important;
-    top: 0 !important; left: 0 !important;
-    width: 100% !important;
-    height: 100dvh !important;
-    align-items: center !important;
-    justify-content: center !important;
-    overflow-y: auto;
-    -webkit-overflow-scrolling: touch;
-    padding: 12px;
-    box-sizing: border-box;
-  }
-  .modal-overlay .modal {
-    max-height: 90dvh !important;
-    width: 100% !important;
-    max-width: 100% !important;
-    margin: auto;
-  }
-
-  /* ── Drawer: full-width overlay sheet on mobile ──
-   * Base .drawer is already fixed-position; on small screens force it to
-   * fill the viewport and prevent any residual horizontal overflow from the
-   * translated-off sheet. */
-  .main { overflow: hidden !important; }
-  .drawer {
-    width: 100% !important;
-    max-width: 100% !important;
-    border-left: none !important;
-  }
-  .drawer-header { height: 52px; padding: 0 12px; }
-  .drawer-title { font-size: 13px; }
-  .drawer-body {
-    padding: 14px 12px 28px;
-    gap: 16px;
-    /* drawer-body can scroll, but its children must not force horizontal size */
-    overflow-x: hidden;
-  }
-
-  /* ── Settings pane: redo for touch ── */
-  .setting-card {
-    padding: 14px;
-    border-radius: 10px;
-    max-width: 100%;
-  }
-  .setting-card h3 { font-size: 13px; margin-bottom: 6px; }
-  .setting-card .hint { font-size: 12px; line-height: 1.45; margin-bottom: 12px; }
-
-  /* Stack label OVER input — the 110px side label is too cramped in portrait. */
-  .setting-row {
-    flex-direction: column;
-    align-items: stretch !important;
-    gap: 4px;
-    margin-bottom: 12px;
-    max-width: 100%;
-  }
-  .setting-row label {
-    flex: 0 0 auto;
-    font-size: 11px;
-    margin-bottom: 2px;
-  }
-  .setting-row .select,
-  .setting-row .input,
-  .setting-row .select.small,
-  .setting-row .input.small {
-    width: 100%;
-    max-width: 100%;
-    flex: 0 0 auto;
-    min-height: 40px;
-    box-sizing: border-box;
-  }
-  .setting-row span.dim.mono,
-  .setting-row .select.small ~ span {
-    display: block;
-    max-width: 100%;
-    word-break: break-word;
-  }
-
-  /* Council: three seats in a row still fits portrait; enlarge the selects. */
-  .council-grid { grid-template-columns: repeat(3, 1fr); gap: 6px; }
-  .council-grid .select { min-height: 40px; }
-
-  .save-row { margin-top: 8px; }
-  .save-row .btn { min-height: 40px; flex: 1; }
-
-  /* ── New Thought: hide the chat-header button; a mobile-only one lives in
-   *    the composer tools (see index.html). Desktop keeps the header button. ── */
-  #btnNewThought { display: none !important; }
-  #btnNewThoughtMobile { display: inline-flex !important; }
-
-  /* Mobile-only topbar settings button (desktop uses .rail-footer #btnSettings). */
-  #btnSettingsMobile { display: inline-flex !important; }
-}
-
-/* Desktop default: the mobile-only composer New Thought button is hidden. */
-#btnNewThoughtMobile { display: none; }
-
-/* Desktop default: the mobile-only topbar settings button is hidden. */
-#btnSettingsMobile { display: none; }
-
-/* ============================================================= ≤720: Bottom-tab mobile shell
- * The desktop rail (16+ buttons) becomes a horizontally scrolling top strip on
- * mobile, which leaves four control bars fighting above the composer and the
- * nav a thumb-hostile scroll strip. This block turns the rail into a native-style
- * BOTTOM tab bar: three primary tabs (Chat / Alpha Stack / Talk) + a "More" tab
- * that opens a bottom sheet with every other view (rows generated from the rail
- * by app.js). The topbar is slimmed to status + Stop + theme + settings; the
- * rarely used Restart/Switch-user/Help buttons live in the sheet's actions.
- * Desktop is untouched: #btnNavMore and #navSheet are display:none outside this
- * media query. */
-#btnNavMore, #navSheet { display: none; }
-
-@media (max-width: 720px) {
-  /* Shell: main column takes the top, rail docks to the bottom in-flow (grid),
-   * so the composer can never slide under it. */
-  .app { grid-template-rows: minmax(0, 1fr) auto; }
-  .main { grid-row: 1; }
-  .rail {
-    grid-row: 2;
-    border-bottom: none;
-    border-top: 1px solid var(--border-soft);
-    padding-bottom: env(safe-area-inset-bottom);
-  }
-  .rail-logo { display: none; }
-  .rail-footer { display: none; }
-
-  /* Bottom bar: 4 equal tabs, icon over label, fat tap targets. */
-  .rail-nav {
-    justify-content: space-around;
-    align-items: stretch;
-    overflow: visible;
-    gap: 0;
-    padding: 2px 0;
-  }
-  .rail-nav > .rail-btn {
-    flex: 1 1 0;
-    flex-direction: column;
-    justify-content: center;
-    gap: 3px;
-    min-height: 50px;
-    padding: 6px 2px;
-    border-radius: 0;
-  }
-  .rail-btn svg { width: 20px; height: 20px; }
-  .rail-label { font-size: 9.5px; line-height: 1; }
-  /* Only the three primary tabs + More survive on mobile… */
-  .rail-nav > .rail-btn:not([data-view="chat"]):not([data-view="alphastack"]):not([data-view="talk"]):not(#btnNavMore) {
-    display: none;
-  }
-  #btnNavMore { display: inline-flex; }
-
-  /* …everything else lives in the sheet. */
-  #navSheet { display: block; }
-
-  /* Active tab: tinted text + soft pill, drop the old underline bar. */
-  .rail-btn.active { color: var(--accent); background: var(--accent-soft); border-radius: 10px; }
-  .rail-btn.active::before { display: none; }
-
-  /* Slim topbar: keep status dot, name, Stop, theme, settings. The rest is
-   * desktop furniture (Restart/Switch-user/Help live on desktop only). */
-  .topbar { min-height: 40px; }
-  #btnRestart, #btnSwitchUser, #btnHelp { display: none !important; }
-  .topbar-actions .tbtn { min-height: 32px; }
-  .topbar-actions .tbtn svg { width: 15px; height: 15px; }
-}
-
-/* More sheet — always hidden (display base above); styled regardless of
- * breakpoint so nothing flashes if it ever appears unscoped. */
-#navSheet { position: fixed; inset: 0; z-index: 999; }
-#navSheet .navsheet-backdrop { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.45); }
-#navSheet.open .navsheet { transform: translateY(0); }
-#navSheet:not(.open) .navsheet { transform: translateY(105%); }
-#navSheet .navsheet {
-  position: absolute; left: 0; right: 0; bottom: 0;
-  max-height: 72dvh; overflow-y: auto;
-  background: var(--surface, #16161d);
-  border-top: 1px solid var(--border-soft);
-  border-radius: 16px 16px 0 0;
-  padding: 6px 10px calc(10px + env(safe-area-inset-bottom));
-  transition: transform 0.18s ease;
-  -webkit-overflow-scrolling: touch;
-}
-#navSheet .navsheet-handle {
-  width: 38px; height: 4px; border-radius: 2px;
-  background: var(--border-soft, #333); margin: 6px auto 8px;
-}
-#navSheet .navsheet-group {
-  font-size: 10px; font-weight: 700; text-transform: uppercase;
-  letter-spacing: 0.08em; color: var(--text-faint, #666);
-  padding: 12px 10px 4px;
-}
-#navSheet .navsheet-row {
-  display: flex; align-items: center; gap: 12px;
-  width: 100%; min-height: 46px;
-  padding: 8px 10px;
-  background: transparent; border: none; border-radius: 8px;
-  color: var(--text, #e6e6e6); font-size: 14px; text-align: left;
-  cursor: pointer;
-}
-#navSheet .navsheet-row:active { background: var(--accent-soft, #1f2733); }
-#navSheet .navsheet-ic { display: inline-flex; color: var(--text-dim, #999); }
-#navSheet .navsheet-ic svg { width: 19px; height: 19px; }
-/* Only interactive when open (backdrop covers the viewport when it is). */
-#navSheet:not(.open) { pointer-events: none; }
-#navSheet:not(.open) .navsheet-backdrop { opacity: 0; }
-#navSheet.open .navsheet-backdrop { opacity: 1; transition: opacity 0.18s ease; }
-#navSheet .navsheet-backdrop { transition: opacity 0.18s ease; }

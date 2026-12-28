@@ -1014,6 +1014,7 @@ export function runAgent(input: AgentRunInput): Promise<AgentOutput> {
             pinnedTools: input.pinnedTools,
             verbose: input.verbose,
             sideTurn: input.sideTurn === true,
+            conversationId: (input as any).conversationId || 'main',
             maxOutputTokens: input.maxOutputTokens || '',
             model: input.model,
             vulkanModel: input.vulkanModel,
@@ -1100,6 +1101,7 @@ export function runAgent(input: AgentRunInput): Promise<AgentOutput> {
       pinnedTools: input.pinnedTools,
       verbose: input.verbose,
       sideTurn: input.sideTurn === true,
+            conversationId: (input as any).conversationId || 'main',
     });
     logger.info({ payloadLen: payload.length, historyLen: input.history?.length ?? 0 }, 'agent-spawn: writing payload to child stdin');
     try {

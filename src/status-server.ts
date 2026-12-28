@@ -390,11 +390,13 @@ interface StatusDeps {
   channels: Channel[];
   registeredGroups: () => Record<string, RegisteredGroup>;
   startedAt: number;
+  getActiveConversationId?: () => string;
   getMessagesForDashboard: (
     chatJid: string,
     since: string,
     limit?: number,
     idea?: string,
+    conversationId?: string,
   ) => NewMessage[];
   getAllTasks: () => ScheduledTask[];
   storeMessage: (msg: NewMessage) => void;
@@ -439,7 +441,7 @@ export function clearThinking(chatJid: string): void {
 }
 
 export function pushActivityLine(userId: string, line: string, chatJid: string): void {
-  const payload = JSON.stringify({ type: 'agent_activity', line, from: chatJid });
+  const payload = JSON.stringify({ type: 'agent_activity', line, from: chatJid, conversation_id: deps?.getActiveConversationId?.() || 'main' });
   for (const client of sseClients.get(userId) || []) {
     try { client.write(`data: ${payload}\n\n`); } catch {}
   }
@@ -459,7 +461,7 @@ export function pushActivityLine(userId: string, line: string, chatJid: string):
 // Live reply stream: pushed word-by-word as the seat generates, so the web and
 // Android chat render the answer incrementally instead of one blob at turn end.
 export function pushReplyStream(userId: string, text: string, chatJid: string): void {
-  const payload = JSON.stringify({ type: 'reply_stream', text, from: chatJid });
+  const payload = JSON.stringify({ type: 'reply_stream', text, from: chatJid, conversation_id: deps?.getActiveConversationId?.() || 'main' });
   // Broadcast to ALL connected SSE clients (they register under the
   // '__broadcast__' bucket — single-user, no per-user routing).
   for (const [, clients] of sseClients) {
@@ -511,6 +513,7 @@ export function pushNotification(
   const nid = `n-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const payload = JSON.stringify({
     ...data,
+    ...(data.type === 'chat_complete' ? {conversation_id: deps?.getActiveConversationId?.() || 'main'} : {}),
     id: nid,
     userId,
     timestamp: new Date().toISOString(),
@@ -898,6 +901,7 @@ function getStatusData() {
       livePhase: live.phase || '',
       liveTools: live.tools || [],
       liveTs: live.ts || 0,
+      liveConversationId: deps.getActiveConversationId?.() || 'main',
       liveStream: live.stream || '',
       liveStreamAt: live.streamAt || 0,
     };
@@ -1027,7 +1031,8 @@ async function handleMessages(
     const since = params.get('since') || '';
     const limit = parseInt(params.get('limit') || '50', 10);
     const idea = params.get('idea') || '';
-    const messages = deps.getMessagesForDashboard(jid, since, limit, idea || undefined)
+    const conversationId = params.get('conversation_id') || 'main';
+    const messages = deps.getMessagesForDashboard(jid, since, limit, idea || undefined, conversationId)
       // Hide legacy AWARENESS trigger rows (pre-2026-09-15 eyes detector) —
       // internal events, not user-facing chat.
       .filter((m: any) => !(m.content || '').startsWith('AWARENESS'));
@@ -1046,6 +1051,7 @@ async function handleMessages(
       thinking?: boolean | string;
       idea?: string;
       attachment?: string;
+      conversation_id?: string;
     };
     if (!body.text) return error(res, 'text required');
 
@@ -1220,6 +1226,7 @@ async function handleMessages(
       idea: body.idea || '',
       attachment: body.attachment || '',
       channel: 'web',
+      conversation_id: body.conversation_id || 'main',
     };
     deps.storeMessage(msg);
 

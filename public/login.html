@@ -1,22 +1,24 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#2563eb">
+<meta name="theme-color" content="#09090b">
 <meta name="mobile-web-app-capable" content="yes">
 <link rel="manifest" href="/manifest.json">
-<link rel="icon" type="image/png" href="/dockbox-logo.png">
-<link rel="apple-touch-icon" href="/dockbox-logo.png">
-<title>GrAIce - Login</title>
-<meta name="description" content="GrAIce - Secure AI Assistant Dashboard. Sign in to access your workspace.">
-<meta name="author" content="GrAIce">
+<link rel="icon" type="image/svg+xml" href="/icons/warden.svg">
+<link rel="apple-touch-icon" href="/icons/icon-192.png">
+<title>Warden OS - Login</title>
+<meta name="description" content="Warden OS - Secure AI Assistant Dashboard. Sign in to access your workspace.">
+<meta name="author" content="Warden OS">
 <meta name="robots" content="noindex, nofollow">
+<script>
+  try {document.documentElement.dataset.theme=localStorage.getItem('dockbox-theme')==='light'?'light':'dark'} catch {}
+</script>
+<link rel="stylesheet" href="/css/theme.css?v=4">
 <style>
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
-:root{--bg:#f8fafc;--surface:#fff;--border:#e2e8f0;--text:#0f172a;--text2:#475569;--text3:#94a3b8;--accent:#2563eb;--accent-hover:#1d4ed8;--admin-color:#6366f1;--danger:#ef4444;--shadow:0 1px 3px rgba(0,0,0,0.08)}
-/* Dark mode disabled on login */
-/* Light mode only on login page */
+:root {--admin-color:var(--primary);--shadow:var(--shadow-1)}
 .theme-btn{position:fixed;top:16px;right:16px;background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:8px;cursor:pointer;color:var(--text2);display:flex;align-items:center;justify-content:center;box-shadow:var(--shadow)}
 .theme-btn:hover{color:var(--text)}
 body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:var(--bg);color:var(--text);min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center}
@@ -55,9 +57,26 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 .fs-toggle svg{width:18px;height:18px}
 @media(max-width:768px){.fs-toggle{display:flex}}
 @media(display-mode:standalone){.fs-toggle{display:none}}
+
+body {font:14px var(--font);min-height:100dvh;padding:55px 0 70px}
+.login-container {max-width:720px;padding:0 16px}
+.login-logo h1 {font:750 33px var(--display);letter-spacing:-.035em}
+.login-logo h1 span {color:var(--accent)}
+.login-logo .citadel {height:min(27dvh,47vw,230px)}
+.user-card {width:150px;padding:24px 10px}
+.user-card:hover {border-color:var(--accent);box-shadow:var(--shadow-2)}
+.user-name {overflow-wrap:anywhere}
+.pw-submit {background:var(--primary);font:600 14px var(--font)}
+.pw-input {font-family:var(--font);background:var(--surface-2);color:var(--text)}
+.theme-btn {z-index:10}
+.modal-overlay.active {display:grid;place-items:center;overflow:auto;padding:20px 0}
+.modal-box {margin:0}
+.modal-backdrop {background:var(--backdrop);backdrop-filter:blur(5px)}
+@media(max-width:360px){.user-card{width:125px}}
 </style>
 </head>
 <body>
+<button class="theme-btn" id="themeBtn" title="Switch theme" aria-label="Switch theme"><svg id="themeIcon" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></svg></button>
 
 <button class="fs-toggle" id="fsToggle" title="Toggle fullscreen">
   <svg id="fsExpand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
@@ -67,8 +86,8 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 
 <div class="login-container">
   <div class="login-logo">
-    <img src="/dockbox-logo.png" alt="GrAIce" style="width:48px;height:48px;margin-bottom:8px">
-    <h1>GrAIce</h1>
+    <div class="citadel" aria-hidden="true"></div>
+    <h1>Warden <span>OS</span></h1>
     <p>Select your account</p>
   </div>
   <div class="user-grid" id="userGrid">
@@ -179,6 +198,11 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
       }
 
       grid.innerHTML = html || '<p style="color:var(--text3)">No accounts configured.</p>';
+      grid.querySelectorAll('.user-card').forEach(card => {
+        card.tabIndex=0;
+        card.setAttribute('role','button');
+        card.onkeydown=event => { if([' ','Enter'].includes(event.key)) {event.preventDefault();card.click()} };
+      });
     } catch(e) {
       console.error('loadAccounts error:', e);
       document.getElementById('userGrid').innerHTML = '<p style="color:var(--text3)">Failed to load accounts.</p>';
@@ -416,21 +440,18 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
   })();
 
   // Theme toggle
-  const saved = localStorage.getItem('dockbox-theme');
-  if (saved === 'dark') document.documentElement.classList.add('dark');
-  else if (saved === 'light') document.documentElement.classList.add('light');
   function updateIcon() {
-    const isDark = document.documentElement.classList.contains('dark') || (!document.documentElement.classList.contains('light') && window.matchMedia('(prefers-color-scheme:dark)').matches);
+    const isDark = document.documentElement.dataset.theme==='dark';
+    document.querySelector('[name="theme-color"]').content=isDark?'#09090b':'#f8fafd';
     var el = document.getElementById('themeIcon'); if (!el) return; el.innerHTML = isDark
       ? '<circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>'
       : '<path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/>';
   }
   updateIcon();
   var themeBtn = document.getElementById('themeBtn'); if (themeBtn) themeBtn.addEventListener('click', function() {
-    const isDark = document.documentElement.classList.contains('dark') || (!document.documentElement.classList.contains('light') && window.matchMedia('(prefers-color-scheme:dark)').matches);
-    document.documentElement.classList.remove('dark', 'light');
-    if (isDark) { document.documentElement.classList.add('light'); localStorage.setItem('dockbox-theme', 'light'); }
-    else { document.documentElement.classList.add('dark'); localStorage.setItem('dockbox-theme', 'dark'); }
+    const isDark = document.documentElement.dataset.theme==='dark';
+    document.documentElement.dataset.theme = isDark ? 'light' : 'dark';
+    try {localStorage.setItem('dockbox-theme',document.documentElement.dataset.theme)} catch {}
     updateIcon();
   });
 })();
@@ -498,8 +519,11 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
   }
 })();
 
-if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('/sw.js');
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  // The Warden host supplies the optional install worker.
+  navigator.serviceWorker.register('/sw.js').catch(error => {
+    console.info('Warden install support unavailable.', error.message);
+  });
 }
 </script>
 </body>

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Warden
+Comment=Warden personal AI agent
+Exec=Warden %U
+Icon=warden
+Terminal=false
+Categories=Utility;

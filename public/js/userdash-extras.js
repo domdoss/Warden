@@ -3,7 +3,7 @@
 // API paths rewritten from /api/users/{id}/* to the single-user /api/* routes.
 window.UserDash = (() => {
   // ---- single-user shims for groupware shell dependencies ----
-  let currentUser = { id: 'owner', name: 'Owner', color: '#7aa2f7' };
+  let currentUser = { id: 'owner', name: 'Owner', color: '#7aa2f7', allowed_sessions:[window.Warden.STATE.currentJid] };
   const userId = 'owner';
   function userSession() { return ''; }
   function navigateTo(view) { if (window.__localSwitchView) window.__localSwitchView(view); }
@@ -12,7 +12,27 @@ window.UserDash = (() => {
   function syncTypingIndicatorForSession() {} function refreshModelDropdowns() {}
   function loadConnectedAccounts() {} function loadEmailView() {} function loadCalendarEvents() {}
   function loadLogs() {} function renderSidebarNav() {} function toggleSidebar() {}
-  function toggleNavPin() {} function closePasswordModal() {} function sendPrompt() {}
+  function toggleNavPin() {} function closePasswordModal() {} function closePromptBuilder() {
+    document.getElementById('promptBuilderModal').classList.add('hidden');
+    currentPromptTemplate = null;
+  }
+  function filterPromptFiles() {
+    renderPromptFileList(document.getElementById('promptFileSearch').value.toLowerCase());
+  }
+  // The single-user client has one composer. Leave generated prompts editable before submitting.
+  function draftPrompt(text) {
+    navigateTo('chat');
+    const input = document.getElementById('chatInput');
+    input.value += (input.value.trim() ? '\n\n' : '') + text;
+    input.dispatchEvent(new Event('input', { bubbles:true }));
+    input.focus();
+    input.setSelectionRange(input.value.length,input.value.length);
+  }
+  function sendPrompt() {
+    const draft = document.getElementById('promptPreview').textContent;
+    closePromptBuilder();
+    draftPrompt(draft);
+  }
   function switchPaneTab() {} function togglePane() {}
   function toggleFullscreen() { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen(); }
   let currentView = 'chat';
@@ -1208,7 +1228,9 @@ window.UserDash = (() => {
       const r = await cachedFetch('/api/groups', { headers: { 'X-User-Session': userSession() } }, 5000);
       const d = await r.json();
       const sessions = currentUser ? (currentUser.allowed_sessions || []) : [];
-      projectGroupsCache =(d.groups || d || []).filter(function(g) { return sessions.includes(g.jid); });
+      const rows = Array.isArray(d) ? d : d.groups || [];
+      projectGroupsCache = rows.filter(g => sessions.includes(g.jid));
+      if (!projectGroupsCache.length) projectGroupsCache = sessions.map(jid => ({jid, name:jid}));
       const sel = document.getElementById('projectGroupFilter');
       if (sel) {
         sel.innerHTML = '<option value="">All Groups</option>' + projectGroupsCache.map(function(g) {
@@ -2626,11 +2648,11 @@ window.UserDash = (() => {
         <div class="action-category-grid">`;
 
       for (const a of items) {
-        html += `<div class="action-card" onclick="UserDash.openPromptBuilder('${escAttr(a.id)}')">
+        html += `<button type="button" class="action-card" onclick="UserDash.openPromptBuilder('${escAttr(a.id)}')">
           <div class="action-icon">${a.icon}</div>
           <div class="action-name">${esc(a.name)}</div>
           <div class="action-desc">${esc(a.desc)}</div>
-        </div>`;
+        </button>`;
       }
 
       html += `</div></div>`;
@@ -2650,16 +2672,7 @@ window.UserDash = (() => {
       return;
     }
 
-    // Zero-field actions send immediately without opening the modal
-    if (!action.fields || action.fields.length === 0) {
-      navigateTo('chat');
-      const input = document.getElementById('chatInput');
-      if (input) {
-        input.value = action.template;
-        sendChat();
-      }
-      return;
-    }
+    if (!action.fields || !action.fields.length) return draftPrompt(action.template);
 
     currentPromptTemplate = action;
     promptAttachedFiles = [];
@@ -2906,12 +2919,13 @@ window.UserDash = (() => {
         body: 'Setup completed: ' + _wizData.setup_date + '\nUser: ' + (_wizData.name || 'unknown') + '\n'
       });
     } catch (e) { console.warn('Failed to create .setup_complete:', e); }
-    // Send the setup prompt to chat
+    // Stage the setup prompt for review
     closeSetupWizard();
     const input = document.getElementById('chatInput');
     if (input) {
       input.value = 'Read user_profile.json in my workspace. Follow the instructions in /workspace/global/SETUP_WIZARD.md to set up my workspace using that profile data. Greet me by name.';
-      sendChat();
+      input.dispatchEvent(new Event("input"));
+      input.focus();
     }
   }
 
@@ -2942,9 +2956,9 @@ window.UserDash = (() => {
     allPromptFiles = [];
     const sessions = currentUser ? (currentUser.allowed_sessions || []) : [];
     const fetches = sessions.map(async (jid) => {
-      const g = groupsMap[jid];
-      const folder = g ? g.folder : jid;
-      const label = g ? g.name : jid;
+      const g = groupsMap[jid] || window.Warden.STATE.cachedStatus?.groups?.find(group => group.jid === jid);
+      const folder = g?.folder || jid;
+      const label = g?.name || jid;
       try {
         const r = await fetch(fileUrl('/api/files?path=' + encodeURIComponent(folder) + '&recursive=true'));
         const d = await r.json();
@@ -3258,10 +3272,24 @@ window.UserDash = (() => {
   }
 
   function initTalkView() {
-    if (talkInited) { talkPopulateSessions(); return; }
+    if (talkInited) return;
     talkInited = true;
 
     talkPopulateSessions();
+    const session = document.getElementById('talkSessionSelect');
+    if (session && session.options.length <= 1 && window.Warden) {
+      talkCurrentJid = window.Warden.STATE.currentJid;
+      session.replaceChildren(new Option(talkCurrentJid, talkCurrentJid));
+    }
+    const model = document.getElementById('talkModelSelect');
+    if (model) {
+      fetch('/api/ollama/test').then(r => r.ok ? r.json() : {}).then(data => {
+        for (const m of data.models || []) {
+          const id = typeof m === 'string' ? m : m.name;
+          if (id) model.add(new Option(data.friendlyNames?.[id] || id, id));
+        }
+      }).catch(() => {});
+    }
 
     const orb = document.getElementById('talkOrb');
     if (orb) orb.addEventListener('click', talkOrbClick);
@@ -3819,8 +3847,20 @@ window.UserDash = (() => {
       if (!hasFiles(e)) return;
       e.preventDefault();
       hide();
-      const files = Array.from(e.dataTransfer.files || []);
-      if (!files.length) return;
+      await attachFiles(Array.from(e.dataTransfer.files || []));
+    });
+    const picker = document.getElementById('chooseAttachments');
+    const pick = document.getElementById('pickFiles');
+    pick.addEventListener('click', () => picker.click());
+    picker.addEventListener('change', async () => {
+      const files = Array.from(picker.files);
+      picker.value = '';
+      await attachFiles(files);
+    });
+    async function attachFiles(files) {
+      if (!files.length || pick.disabled) return;
+      pick.disabled = true;
+      pick.setAttribute('aria-busy','true');
       const gFolder = groupsMap[currentSession]?.folder || currentSession || '';
       const paths = [];
       let failures = 0;
@@ -3828,6 +3868,8 @@ window.UserDash = (() => {
         try { paths.push(await uploadDroppedFile(f, gFolder)); }
         catch (err) { failures++; console.warn('drop upload failed:', f.name, err); }
       }
+      pick.disabled = false;
+      pick.removeAttribute('aria-busy');
       if (paths.length) {
         appendAttachedFilesToInput(paths);
         loadAllPromptFiles().then(() => {
@@ -3841,7 +3883,7 @@ window.UserDash = (() => {
               ' to ' + (gFolder || 'workspace'), 'success');
       }
       if (failures) toast(failures + ' file(s) failed to upload', 'error');
-    });
+    }
   }
 
   if (document.readyState === 'loading') {
@@ -3877,7 +3919,7 @@ window.UserDash = (() => {
     openPromptBuilder,
     updatePromptPreview,
     togglePromptFile,
-    sendPrompt,
+    sendPrompt, closePromptBuilder, filterPromptFiles,
     closeModal: function(id) { document.getElementById(id)?.classList.add('hidden'); },
     restoreProject: restoreProjectById,
     toggleAlarm,

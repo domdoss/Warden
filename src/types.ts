@@ -4,6 +4,7 @@ export const OWNER_JID = 'owner@local';
 
 export interface AgentInput {
   prompt: string;
+  conversationId?: string;
   /** Optional per-step tool subset (names). When set, the runner exposes only these tools. */
   tools?: string[];
   /** Max tokens one model reply may generate (settings: local:max_output_tokens). Blank = the runner's default. */
@@ -71,6 +72,7 @@ export interface NewMessage {
   attachment?: string;
   /** Source channel that delivered this message: 'telegram' | 'whatsapp' | 'slack' | 'web'. */
   channel?: string;
+  conversation_id?: string;
 }
 
 export interface ScheduledTask {

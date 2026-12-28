@@ -34,6 +34,7 @@ docker/*
 data/*
 !data/skills/
 !data/driving-forces/
+!data/services.json
 # Binary skill assets (fonts, PDFs) stay on disk but out of git.
 data/skills/**/*.ttf
 data/skills/**/*.otf

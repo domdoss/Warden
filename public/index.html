@@ -2,19 +2,20 @@
 <html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="robots" content="noindex, nofollow">
-<title>Warden — Dashboard</title>
-<link rel="stylesheet" href="/css/style.css?v=20261215a">
+<title>Warden OS</title>
+<script>if (location.protocol !== 'file:') document.write('<base href="/">');</script>
+<link rel="stylesheet" href="css/style.css?v=5">
 <!-- Prefetch all help pages in parallel in the background so they open
      instantly when the user clicks a help link. -->
-<link rel="prefetch" href="/help/not-a-chatbot.html">
-<link rel="prefetch" href="/help/agents.html">
-<link rel="prefetch" href="/help/council.html">
-<link rel="prefetch" href="/help/atlas.html">
-<link rel="prefetch" href="/help/skills.html">
-<link rel="prefetch" href="/help/settings.html">
-<link rel="prefetch" href="/help/safety.html">
+<link rel="prefetch" href="help/not-a-chatbot.html">
+<link rel="prefetch" href="help/agents.html">
+<link rel="prefetch" href="help/council.html">
+<link rel="prefetch" href="help/atlas.html">
+<link rel="prefetch" href="help/skills.html">
+<link rel="prefetch" href="help/settings.html">
+<link rel="prefetch" href="help/safety.html">
 <script>
 /* Dark is the default; light is opt-in via localStorage('dockbox-theme'). */
 (function(){
@@ -25,196 +26,185 @@
   } catch (e) { document.documentElement.setAttribute('data-theme', 'dark'); }
 })();
 </script>
-<link rel="stylesheet" href="/css/userdash-extras.css">
-<link rel="stylesheet" href="/css/responsive.css">
-<link rel="stylesheet" href="/css/warden-work-tab.css?v=1">
+<link rel="stylesheet" href="css/userdash-extras.css?v=5">
+<link rel="stylesheet" href="css/responsive.css?v=5">
+<link rel="stylesheet" href="css/warden-work-tab.css?v=5">
+<link rel="stylesheet" href="css/chats.css?v=6">
+<link rel="icon" href="icons/warden.svg" type="image/svg+xml">
+<meta name="theme-color" content="#0a0a0c">
 </head>
 <body>
 <div class="app" id="app">
 
-  <!-- Left sidebar: labeled, grouped navigation -->
-  <nav class="rail" aria-label="Primary">
-    <div class="rail-logo">
-      <div class="mark">W</div>
-      <div class="word">WARDEN<small>COMMAND DECK</small></div>
-    </div>
+  <nav class="rail" id="navigation" aria-label="Primary">
+    <div class="rail-logo"><svg xmlns="http://www.w3.org/2000/svg" class="crest" viewBox="0 0 42 44" fill="currentColor" aria-hidden="true"><path d="M0 1l9 9v6l12 5 12-5v-6l9-9-3 19-5 3-2 11-8 7V25l-3 2-3-2v16l-8-7-2-11-5-3zM12 13V7l9-5 9 5v6l-9 4z" fill-rule="evenodd"/><path d="M7 20l9 4v4l-7-4zm28 0-9 4v4l7-4z" fill="var(--rail-bg,#101012)"/></svg><span class="word">WARDEN<span>OS</span></span><button class="tool-icon" id="closeRail" aria-label="Close navigation"><svg class="ico " viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <button id="toolSearch" class="find-tools" aria-haspopup="dialog"><svg class="ico " viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 10.5a7.5 7.5 0 11-15 0 7.5 7.5 0 1115 0zM16 16l5 5"/></svg>Search<kbd>Ctrl K</kbd></button>
     <div class="rail-nav">
-      <div class="rail-group-label">Work</div>
-      <button class="rail-btn" data-view="work" data-tip="Warden Work">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="4" width="14" height="18" rx="2"/><path d="M9 4V2h6v2"/><path d="M9 11h6"/><path d="M9 15h6"/></svg>
-        <span class="rail-label">Work</span>
-      </button>
-      <div class="rail-group-label">Communicate</div>
-      <button class="rail-btn active" data-view="chat" data-tip="Chat">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>
+      <div class="rail-group-label">Workspace</div>
+      <div class="chat-section">
+        <div class="chat-heading">
+          <button class="rail-btn active" data-view="chat" data-tip="Chat">
+        <svg class="ico " viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.8 11.6c0 5-4 8.8-9.1 8.8a10 10 0 01-4.1-.9L3 21l1.4-4.6a8.6 8.6 0 01-1.5-4.8 9 9 0 0117.9 0zM8 10h8M8 14h5"/></svg>
         <span class="rail-label">Chat</span>
       </button>
-      <button class="rail-btn" data-view="marm" data-tip="MARM Memory">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a4 4 0 00-4 4v1a4 4 0 00-3 6.5A4 4 0 0012 21a4 4 0 007-6.5A4 4 0 0016 8V7a4 4 0 00-4-4z"/><circle cx="12" cy="12" r="2"/></svg>
-        <span class="rail-label">MARM</span>
+          <button id="railCompose" class="conv-new" title="New chat" aria-label="New chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6M18 3a2.12 2.12 0 0 1 3 3L11 16l-4 1 1-4Z"/></svg></button>
+          <button id="toggleChats" aria-controls="chatConvs" aria-expanded="true" aria-label="Recent chats"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+        </div>
+        <div id="chatConvs" class="chat-convs">
+          <div id="recentChats"></div>
+          <button id="allChats" aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4v5h5M3.5 9a9 9 0 1 1 1.5 9M12 7v5l3 2"/></svg>See more</button>
+        </div>
+      </div>
+<button class="rail-btn" data-view="work" data-tip="Warden Work">
+        <svg class="ico " viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8a2 2 0 012-2h14a2 2 0 012 2v10a2 2 0 01-2 2H5a2 2 0 01-2-2z M8 6V4a1 1 0 011-1h6a1 1 0 011 1v2M3 11q9 4 18 0M12 12v3"/></svg>
+        <span class="rail-label">Work</span>
       </button>
-      <button class="rail-btn rail-btn-red" data-view="android" data-tip="Android">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2" width="10" height="20" rx="2"/><line x1="11" y1="18" x2="13" y2="18"/></svg>
-        <span class="rail-label">Android</span>
-      </button>
-      <button class="rail-btn rail-btn-red" data-view="alphastack" data-tip="Alpha Stack">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l4-6 4 3 5-8 5 5"/><path d="M3 21h18"/></svg>
-        <span class="rail-label">Alpha Stack</span>
-      </button>
-      <button class="rail-btn" data-view="imagegen" data-tip="Image Gen">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
-        <span class="rail-label">Image Gen</span>
-      </button>
-      <button class="rail-btn" data-view="talk" data-tip="Talk">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z"/><path d="M19 10v2a7 7 0 01-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
-        <span class="rail-label">Talk</span>
-      </button>
-      <button class="rail-btn" data-view="phone" data-tip="Phone">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
-        <span class="rail-label">Phone</span>
-      </button>
-      <button class="rail-btn" data-view="email" data-tip="Email">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
-        <span class="rail-label">Email</span>
-      </button>
-
-      <div class="rail-group-label">Organize</div>
-      <button class="rail-btn" data-view="projects" data-tip="Projects">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+<button class="rail-btn" data-view="projects" data-tip="Projects">
+        <svg class="ico " viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6a2 2 0 012-2h5l2 3h7a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2zM3 10h18"/></svg>
         <span class="rail-label">Projects</span>
       </button>
-      <button class="rail-btn" data-view="calendar" data-tip="Calendar">
+<button class="rail-btn" data-view="calendar" data-tip="Calendar">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
         <span class="rail-label">Calendar</span>
       </button>
-
-      <div class="rail-group-label">Automate</div>
-      <button class="rail-btn" data-view="tasks" data-tip="Scheduled Tasks">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-        <span class="rail-label">Scheduled Tasks</span>
+<button class="rail-btn" data-view="email" data-tip="Email">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+        <span class="rail-label">Email</span>
       </button>
-      <button class="rail-btn" data-view="heartbeat" data-tip="Heartbeat">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
-        <span class="rail-label">Heartbeat</span>
+<button class="rail-btn" data-view="talk" data-tip="Talk">
+        <svg class="ico " viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10v4m4-8v12m5-16v20m5-15v10m4-7v4"/></svg>
+        <span class="rail-label">Talk</span>
       </button>
-      <button class="rail-btn" data-view="blog" data-tip="Blog Autoposter">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
-        <span class="rail-label">Blog</span>
-      </button>
-      <button class="rail-btn" data-view="alarms" data-tip="Alarms">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg>
-        <span class="rail-label">Alarms</span>
-      </button>
-      <button class="rail-btn" data-view="bugloop" data-tip="Bug Loop">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="6" width="8" height="14" rx="4"/><path d="M12 6a3 3 0 0 0-3-3H7"/><path d="M12 6a3 3 0 0 1 3-3h2"/><path d="M8 20v2"/><path d="M16 20v2"/><path d="M8 10h8"/><path d="M8 14h8"/></svg>
-        <span class="rail-label">Bug Loop</span>
-      </button>
-
-      <div class="rail-group-label">Configure</div>
-      <button class="rail-btn" data-view="apikeys" data-tip="API Keys">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 11-7.778 7.778 5.5 5.5 0 017.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>
-        <span class="rail-label">API Keys</span>
-      </button>
-      <button class="rail-btn" data-view="accounts" data-tip="Accounts">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-        <span class="rail-label">Accounts</span>
-      </button>
-      <button class="rail-btn" data-view="actions" data-tip="Actions">
+<button class="rail-btn" data-view="imagegen" data-tip="Image Gen">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+        <span class="rail-label">Image Gen</span>
+      </button><div class="rail-group-label tools-heading">Tools</div><details class="nav-set"><summary><svg class="ico " viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4h8a4 4 0 014 4v8a4 4 0 01-4 4H8a4 4 0 01-4-4V8a4 4 0 014-4zM9 9h6v6H9zM9 2v2m6-2v2M9 20v2m6-2v2M2 9h2m-2 6h2M20 9h2m-2 6h2"/></svg><span>Intelligence</span><svg class="ico chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></summary><div class="subnav">
+<button class="rail-btn" data-view="actions" data-tip="Actions">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-        <span class="rail-label">Actions</span>
+        <span class="rail-label">Quick Actions</span>
       </button>
-      <button class="rail-btn" data-view="friends" data-tip="Friends">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-        <span class="rail-label">Friends</span>
+<button class="rail-btn" data-view="marm" data-tip="MARM Memory">
+        <svg class="ico " viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6a3.5 3.5 0 00-7-.1 4 4 0 00-1 7 5 5 0 002 6 3.3 3.3 0 006-.6V6a3.5 3.5 0 017-.1 4 4 0 011 7 5 5 0 01-2 6 3.3 3.3 0 01-6-.6M4 13l3-1m10 0 3 1M8 7q0 3 4 3m0 6q0-2 3-2"/></svg>
+        <span class="rail-label">MARM Memory</span>
       </button>
-      <button class="rail-btn" data-view="social" data-tip="BotNet">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="18" rx="2"/><path d="M6 8h12"/><path d="M6 13l2 2 3-3"/></svg>
-        <span class="rail-label">BotNet</span>
-      </button>
-
-      <div class="rail-group-label">System</div>
-      <button class="rail-btn" data-view="services" data-tip="Services">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="7" rx="2"/><rect x="2" y="14" width="20" height="7" rx="2"/><line x1="6" y1="6.5" x2="6.01" y2="6.5"/><line x1="6" y1="17.5" x2="6.01" y2="17.5"/><path d="M10 6.5h7"/><path d="M10 17.5h7"/></svg>
-        <span class="rail-label">Services</span>
-      </button>
-      <button class="rail-btn" data-view="skills" data-tip="Skills">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+<button class="rail-btn" data-view="skills" data-tip="Skills">
+        <svg class="ico " viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h6v6H4zM14 14h6v6h-6zM4 14h6v6H4zM17 3v8m-4-4h8"/></svg>
         <span class="rail-label">Skills</span>
       </button>
-      <button class="rail-btn" data-view="activity" data-tip="Agent Activity">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
-        <span class="rail-label">Agent Activity</span>
-      </button>
-      <button class="rail-btn" data-view="logs" data-tip="Process Logs">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
-        <span class="rail-label">Process Logs</span>
-      </button>
-      <button class="rail-btn" data-view="training" data-tip="Training">
+<button class="rail-btn" data-view="training" data-tip="Training">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10L12 5 2 10l10 5 10-5z"/><path d="M6 12v5c0 1.7 2.7 3 6 3s6-1.3 6-3v-5"/></svg>
         <span class="rail-label">Training</span>
       </button>
-      <!-- Mobile-only: opens the bottom More sheet with every other view.
-           Hidden on desktop by responsive.css. -->
-      <button class="rail-btn" id="btnNavMore" data-tip="More">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
-        <span class="rail-label">More</span>
+<button class="rail-btn" data-view="alphastack" data-tip="Alpha Stack">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l4-6 4 3 5-8 5 5"/><path d="M3 21h18"/></svg>
+        <span class="rail-label">Alpha Stack</span>
       </button>
-    </div>
-    <div class="rail-footer">
-      <button class="rail-btn" id="btnAudit" data-tip="Run Audit">
+</div></details><details class="nav-set"><summary><svg class="ico " viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2L3 14h8l-1 8 11-12h-8l1-8Z"/></svg><span>Automation</span><svg class="ico chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></summary><div class="subnav">
+<button class="rail-btn" data-view="tasks" data-tip="Scheduled Tasks">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+        <span class="rail-label">Scheduled Tasks</span>
+      </button>
+<button class="rail-btn" data-view="heartbeat" data-tip="Heartbeat">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+        <span class="rail-label">Heartbeat</span>
+      </button>
+<button class="rail-btn" data-view="alarms" data-tip="Alarms">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg>
+        <span class="rail-label">Alarms</span>
+      </button>
+<button class="rail-btn" data-view="blog" data-tip="Blog Autoposter">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+        <span class="rail-label">Blog</span>
+      </button>
+<button class="rail-btn" data-view="bugloop" data-tip="Bug Loop">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="6" width="8" height="14" rx="4"/><path d="M12 6a3 3 0 0 0-3-3H7"/><path d="M12 6a3 3 0 0 1 3-3h2"/><path d="M8 20v2"/><path d="M16 20v2"/><path d="M8 10h8"/><path d="M8 14h8"/></svg>
+        <span class="rail-label">Bug Loop</span>
+      </button>
+</div></details><details class="nav-set"><summary><svg class="ico " viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 11a3 3 0 100 6 3 3 0 100-6M18 2a3 3 0 100 6 3 3 0 100-6M18 16a3 3 0 100 6 3 3 0 100-6M7 12l8.5-5.5M8 15l7 3"/></svg><span>Connections</span><svg class="ico chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></summary><div class="subnav">
+<button class="rail-btn" data-view="android" data-tip="Android">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2" width="10" height="20" rx="2"/><line x1="11" y1="18" x2="13" y2="18"/></svg>
+        <span class="rail-label">Android</span>
+      </button>
+<button class="rail-btn" data-view="phone" data-tip="Phone">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+        <span class="rail-label">Phone</span>
+      </button>
+<button class="rail-btn" data-view="friends" data-tip="Friends">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        <span class="rail-label">Friends</span>
+      </button>
+<button class="rail-btn" data-view="social" data-tip="BotNet">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="18" rx="2"/><path d="M6 8h12"/><path d="M6 13l2 2 3-3"/></svg>
+        <span class="rail-label">BotNet</span>
+      </button>
+<button class="rail-btn" data-view="accounts" data-tip="Accounts">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+        <span class="rail-label">Accounts</span>
+      </button>
+</div></details><details class="nav-set"><summary><svg class="ico " viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5a2 2 0 012-2h14a2 2 0 012 2v12a2 2 0 01-2 2H5a2 2 0 01-2-2Z M7 8l3 3-3 3m6 0h4"/></svg><span>System</span><svg class="ico chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></summary><div class="subnav">
+<button class="rail-btn" data-view="activity" data-tip="Agent Activity">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+        <span class="rail-label">Agent Activity</span>
+      </button>
+<button class="rail-btn" data-view="services" data-tip="Services">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="7" rx="2"/><rect x="2" y="14" width="20" height="7" rx="2"/><line x1="6" y1="6.5" x2="6.01" y2="6.5"/><line x1="6" y1="17.5" x2="6.01" y2="17.5"/><path d="M10 6.5h7"/><path d="M10 17.5h7"/></svg>
+        <span class="rail-label">Services</span>
+      </button>
+<button class="rail-btn" data-view="logs" data-tip="Process Logs">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+        <span class="rail-label">Process Logs</span>
+      </button>
+<button class="rail-btn" data-view="apikeys" data-tip="API Keys">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 11-7.778 7.778 5.5 5.5 0 017.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>
+        <span class="rail-label">API Keys</span>
+      </button>
+<button class="rail-btn" id="btnAudit" data-tip="Run Audit">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
         <span class="rail-label">Run Audit</span>
       </button>
-      <button class="rail-btn" id="btnSettings" data-tip="Settings">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-        <span class="rail-label">Settings</span>
-      </button>
-      <button class="rail-btn" id="btnAddPage" data-tip="Add Dashboard Page (Beta)">
+<button class="rail-btn" id="btnAddPage" data-tip="Add Dashboard Page (Beta)">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg>
         <span class="rail-label">Add Page</span>
       </button>
+</div></details>
+    </div>
+    <div class="rail-footer">
+      <button id="btnSwitchUser" title="Switch user">
+        <span class="identity" id="senderIcon"></span>
+        <span class="sender-info"><strong id="switchUserLabel">User</strong><span id="chipSession">owner@local</span></span>
+        <svg class="ico " viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 9l4-4 4 4m0 6-4 4-4-4"/></svg>
+      </button>
+      <button class="tool-icon" id="btnSettings" title="Settings" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
     </div>
   </nav>
-
-  <!-- Main column -->
+  <div id="navSheet" aria-hidden="true"></div>
   <div class="main">
     <header class="topbar">
-      <div class="topbar-title">
-        <span class="dot" id="statusDot"></span>
-        <span class="topbar-name" id="assistantName">WARDEN</span>
-        <span class="topbar-stats" id="topbarStats">
-          <span><b>uptime</b> <span id="statUptime">--</span></span>
-          <span><b>cpu</b> <span id="statCpu">--</span></span>
-          <span><b>mem</b> <span id="statMem">--</span></span>
-          <span><b>jobs</b> <span id="statTasks">--</span></span>
-        </span>
+      <button class="tool-icon" id="railToggle" title="Toggle navigation" aria-controls="navigation" aria-expanded="true"><svg class="ico " viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5a2 2 0 012-2h14a2 2 0 012 2v14a2 2 0 01-2 2H5a2 2 0 01-2-2zM9 3v18"/></svg></button>
+      <span class="divider"></span>
+      <div class="location"><button id="locationGroup" title="Browse this group" aria-haspopup="dialog"></button><strong id="viewName">Chat</strong>
+        <button id="chatSwitcher" title="Switch chat" aria-haspopup="dialog"><span id="chatTitle">Main chat</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+        <span class="context"><svg class="ico " viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3v12M18 9v1c0 5-12 1-12 7M9 18a3 3 0 11-6 0 3 3 0 016 0M21 6a3 3 0 11-6 0 3 3 0 016 0"/></svg><span id="chipIdea">root</span></span>
       </div>
       <div class="spacer"></div>
-      <div class="topbar-actions">
-        <button class="tbtn" id="btnStop" title="Stop the running agent" disabled>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
-          Stop
-        </button>
-        <button class="tbtn" id="btnRestart" title="Restart server">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 11-2.12-9.36L23 10"/></svg>
-          Restart
-        </button>
-        <button class="tbtn" id="btnSwitchUser" title="Switch user">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/></svg>
-          <span id="switchUserLabel">User</span>
-        </button>
-        <button class="tbtn" id="btnHelp" title="Help">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 015.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-          Help
-        </button>
-        <button class="tbtn" id="btnTheme" title="Toggle theme">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" id="themeIcon"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
-        </button>
-        <!-- Mobile-only settings button; desktop uses the one in .rail-footer -->
-        <button class="tbtn" id="btnSettingsMobile" title="Settings">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-        </button>
+      <button id="btnStop" aria-label="Stop agent" class="btn btn-danger btn-sm" title="Stop the running agent" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>Stop</button>
+      <div class="conversation-tools" id="chatMetaRow">
+        <button class="small-action conv-new" id="newChat" title="New chat" aria-label="New chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>New chat</span></button>
+        <details class="popup"><summary class="tool-icon" title="Conversation options" aria-label="Conversation options"><svg class="ico ellipsis" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h.1M12 12h.1M20 12h.1"/></svg></summary>
+          <div class="tool-menu">
+            <button id="editActiveChat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6M18 3a2.12 2.12 0 0 1 3 3L11 16l-4 1 1-4Z"/></svg>Edit chat</button>
+            <button id="btnNewThought" title="Reset working context and keep the log"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4v5h5M3.5 9a9 9 0 1 1 1.5 9"/></svg>New thought</button>
+            <button id="btnNewThoughtMobile" title="Reset working context and keep the log"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4v5h5M3.5 9a9 9 0 1 1 1.5 9"/></svg>New thought</button>
+            <a href="help/not-a-chatbot.html" target="_blank"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 015.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>Chat guide</a>
+            <button id="btnClearConversation" class="warning-item"><svg class="ico " viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 14a1 1 0 001 1h10a1 1 0 001-1l1-14M10 10v7M14 10v7"/></svg>Clear all chat history</button>
+            <button id="btnClearConversationMobile" class="warning-item"><svg class="ico " viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 14a1 1 0 001 1h10a1 1 0 001-1l1-14M10 10v7M14 10v7"/></svg>Clear all chat history</button>
+          </div>
+        </details>
+        <span class="divider"></span>
       </div>
+      <button class="tool-icon" id="btnHelp" title="Help" aria-label="Help"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 015.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg></button>
+      <button class="tool-icon" id="btnTheme" title="Switch to light mode" aria-label="Switch to light mode"><svg id="themeIcon" class="ico day" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 12a5 5 0 11-10 0 5 5 0 0110 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg><svg class="ico night" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 13A9 9 0 1111 3a7 7 0 0010 10Z"/></svg></button>
+      <button class="tool-icon" id="btnSettingsMobile" title="Settings" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
     </header>
 
     <div class="content">
@@ -225,27 +215,14 @@
       <!-- ===== Chat view ===== -->
       <section class="view active" id="view-chat">
         <div class="chat">
-          <div class="chat-meta-row" id="chatMetaRow">
-            <span class="chip" id="chipSession">owner@local</span>
-            <span class="chip" id="chipIdea">root</span>
-            <span class="spacer" style="flex:1"></span>
-            <button class="btn btn-ghost btn-sm" id="btnNewThought" title="Start a fresh thought (clears cursor)">New Thought</button>
-            <button class="btn btn-ghost btn-sm" id="btnClearConversation" title="Delete the stored conversation log and start completely fresh">Clear Conversation</button>
-          </div>
-
-          <div id="chatLockBanner" style="display:none;margin:0 0 10px;padding:9px 12px;border:1px solid #6b4a12;border-radius:8px;background:#2a1f0e;color:#e8c98a;font-size:13px">
-            <span id="chatLockBannerText"></span>
-          </div>
-
+          <div id="chatLockBanner" role="status" style="display:none"><span id="chatLockBannerText"></span></div>
           <div class="messages" id="messages">
             <div class="msg-empty" id="msgEmpty">
-              <div class="big">J</div>
-              <div>Ready.</div>
-              <div class="hint">Type a request below. This is not a chatbot — give it something to <em>do</em>. <a href="/help/not-a-chatbot.html" target="_blank">Read more</a>.</div>
+              <div class="citadel" aria-hidden="true"></div>
+              <h1>What are we working on<span>?</span></h1>
             </div>
           </div>
-
-          <div class="oversight" id="oversight">
+          <div class="oversight" id="oversight" aria-live="polite">
             <div class="oversight-head">
               <span class="live-dot" id="oversightDot"></span>
               <span class="oversight-title">Oversight</span>
@@ -253,25 +230,23 @@
             </div>
             <div class="oversight-rows" id="oversightRows"></div>
           </div>
-
           <div class="composer">
+            <div class="composer-input-row"><textarea id="chatInput" rows="1" aria-label="Message Warden" placeholder="Give Warden a task…"></textarea></div>
             <div class="composer-tools">
-              <button class="btn btn-ghost btn-icon" id="btnVoice" title="Voice input">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z"/><path d="M19 10v2a7 7 0 01-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
-              </button>
-              <!-- Mobile-only: relocated from the chat header (which wraps and
-                   creates blank space on phone). Hidden on desktop via CSS. -->
-              <button class="btn btn-ghost btn-sm" id="btnNewThoughtMobile" title="Start a fresh thought (clears cursor)">New Thought</button>
-              <button class="btn btn-ghost btn-sm" id="btnClearConversationMobile" title="Delete the stored conversation log and start completely fresh">Clear Conversation</button>
+              <input id="chooseAttachments" type="file" hidden multiple>
+              <button class="tool-icon" id="pickFiles" aria-label="Attach files" title="Upload files to the workspace"><svg class="ico " viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11L11 20a6 6 0 01-8.5-8.5L12 2a4 4 0 015.7 5.7l-9.5 9.5a2 2 0 01-2.9-2.9L14 6"/></svg></button>
+              <span class="divider"></span>
+              <button class="quick-link" data-go="actions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>Quick actions</button>
               <span class="spacer"></span>
+              <button class="tool-icon" id="btnVoice" aria-label="Open voice chat" title="Talk to Warden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z"/><path d="M19 10v2a7 7 0 01-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg></button>
+              <button class="btn btn-primary" id="btnSend" title="Send (Enter)"><svg class="ico " viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg><span class="sr-only" id="btnSendLabel">Send</span></button>
             </div>
-            <div class="composer-input-row">
-              <textarea id="chatInput" rows="1" placeholder="Message Warden"></textarea>
-              <button class="btn btn-primary" id="btnSend" title="Send">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
-                <span id="btnSendLabel">Send</span>
-              </button>
-            </div>
+          </div>
+          <div class="starters" aria-label="Prompt suggestions">
+            <button data-draft="Check my calendar and open tasks. Give me a prioritized plan for today and flag any conflicts."><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>Plan my day</button>
+            <button data-draft="Draft an email to "><svg class="ico " viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 5H5a2 2 0 00-2 2v12a2 2 0 002 2h12a2 2 0 002-2v-5M18 3a2.1 2.1 0 013 3L11 16l-4 1 1-4Z"/></svg>Draft an email</button>
+            <button data-draft="Research the following topic and summarize the key findings with sources. "><svg class="ico " viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 11-18 0 9 9 0 0118 0M3 12h18M12 3c5 5 5 13 0 18-5-5-5-13 0-18"/></svg>Research a topic</button>
+            <button data-draft="Help me write and test code for "><svg class="ico " viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7l-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></svg>Write code</button>
           </div>
         </div>
       </section>
@@ -279,7 +254,7 @@
       <!-- ===== Scheduled Tasks view ===== -->
       <section class="view" id="view-tasks">
         <div class="chat-meta-row">
-          <span class="chip">scheduled tasks</span>
+          <span class="chip">Scheduled tasks</span>
           <span class="spacer"></span>
           <button class="btn btn-primary btn-sm" id="btnNewTask">+ New Task</button>
           <button class="btn btn-ghost btn-sm" id="btnRefreshTasks">Refresh</button>
@@ -331,7 +306,7 @@
       <!-- ===== Accounts view ===== -->
       <section class="view" id="view-accounts">
         <div class="chat-meta-row">
-          <span class="chip">accounts</span>
+          <span class="chip">Accounts</span>
           <span class="spacer"></span>
           <button class="btn btn-ghost btn-sm" id="btnRefreshAccounts">Refresh</button>
         </div>
@@ -380,8 +355,8 @@
           <button class="btn btn-ghost btn-sm" id="btnCalSelect">Calendars</button>
           <button class="btn btn-ghost btn-sm" id="btnCalExport">Export .ics</button>
           <button class="btn btn-ghost btn-sm" id="calToday">Today</button>
-          <button class="btn btn-ghost btn-sm" id="calPrev">‹</button>
-          <button class="btn btn-ghost btn-sm" id="calNext">›</button>
+          <button class="btn btn-ghost btn-sm" id="calPrev" title="Previous month">‹</button>
+          <button class="btn btn-ghost btn-sm" id="calNext" title="Next month">›</button>
         </div>
         <div style="overflow-y:auto;padding:14px;flex:1;min-height:0">
           <div class="pim-cal-grid" id="calGrid"></div>
@@ -430,7 +405,7 @@
       <!-- ===== Skills view ===== -->
       <section class="view" id="view-skills">
         <div class="chat-meta-row">
-          <span class="chip">skills &amp; mcp</span>
+          <span class="chip">Skills &amp; MCP</span>
           <span class="spacer"></span>
           <button class="btn btn-ghost btn-sm" id="btnRefreshSkills">Refresh</button>
         </div>
@@ -463,7 +438,7 @@
           </details>
 
           <div class="section-divider" style="margin-top:24px">Installed features / skills</div>
-          <p class="dim mono" style="font-size:11px">Read-only status of built-in features and container skills. See <a href="/help/skills.html" target="_blank">Skills help</a>.</p>
+          <p class="dim mono" style="font-size:11px">Read-only status of built-in features and container skills. See <a href="help/skills.html" target="_blank">Skills help</a>.</p>
           <div class="skill-grid" id="skillGrid"></div>
 
           <details class="mcp-add-details" id="skillAddDetails" style="margin-top:14px">
@@ -493,7 +468,7 @@
       <!-- ===== Friends view ===== -->
       <section class="view" id="view-friends">
         <div class="chat-meta-row">
-          <span class="chip">friends</span>
+          <span class="chip">Friends</span>
           <span class="spacer"></span>
           <button class="btn btn-ghost btn-sm" id="btnRefreshFriends">Refresh</button>
         </div>
@@ -623,7 +598,7 @@
       <!-- ===== Activity view (Agents) ===== -->
       <section class="view" id="view-activity">
         <div class="view-header">
-          <h2 class="view-title">Agents</h2>
+          <h2 class="view-title">Agent activity</h2>
           <div style="display:flex;gap:8px;align-items:center">
             <span id="activityStatusPill" class="status-pill idle">idle</span>
             <button class="btn btn-ghost btn-sm" id="btnRefreshActivity" title="Refresh">⟳</button>
@@ -690,7 +665,7 @@
       <!-- ===== Alpha Stack view — embeds the stack's own webapp (127.0.0.1:8765) ===== -->
       <section class="view" id="view-alphastack">
         <div class="chat-meta-row">
-          <span class="chip">alpha stack</span>
+          <span class="chip">Alpha Stack</span>
           <span class="chip" id="alphaStackStatus">…</span>
           <span class="spacer"></span>
           <button class="btn btn-ghost btn-sm" id="btnAlphaStackRefresh">Refresh</button>
@@ -704,7 +679,7 @@
       <!-- ===== MARM view — embeds MARM's own Console webapp (127.0.0.1:8002) ===== -->
       <section class="view" id="view-marm">
         <div class="chat-meta-row">
-          <span class="chip">marm memory</span>
+          <span class="chip">MARM Memory</span>
           <span class="chip" id="marmHealth">…</span>
           <span class="spacer"></span>
           <button class="btn btn-ghost btn-sm" id="btnMarmRefresh">Refresh</button>
@@ -742,10 +717,10 @@
         </div>
       </section>
 
-      <!-- ===== Bug Loop view — embeds the local-bug-pipeline local-bug-pipeline webapp ===== -->
+      <!-- ===== Bug Loop view — embeds the MentaraIQ local-bug-pipeline webapp ===== -->
       <section class="view" id="view-bugloop">
         <div class="chat-meta-row">
-          <span class="chip">bug loop</span>
+          <span class="chip">Bug Loop</span>
           <span class="chip" id="bugloopStatus">…</span>
           <span class="spacer"></span>
           <button class="btn btn-ghost btn-sm" id="btnBugloopStart">Start</button>
@@ -761,7 +736,7 @@
           <span style="font-size:11px;color:#5f6b7a" id="bugloopModelHint"></span>
         </div>
         <div style="flex:1;min-height:0;display:flex;flex-direction:column">
-          <iframe id="bugloopFrame" title="local-bug-pipeline Bug Loop" style="flex:1;width:100%;border:0;display:none;background:var(--bg,#111)"></iframe>
+          <iframe id="bugloopFrame" title="MentaraIQ Bug Loop" style="flex:1;width:100%;border:0;display:none;background:var(--bg,#111)"></iframe>
           <div id="bugloopFallback" class="dim mono" style="font-size:12px;padding:14px;overflow-y:auto"></div>
         </div>
       </section>
@@ -885,7 +860,7 @@
       <!-- ===== Process Logs view ===== -->
       <section class="view" id="view-logs">
         <div class="chat-meta-row">
-          <span class="chip">process logs</span>
+          <span class="chip">Process logs</span>
           <span class="spacer"></span>
           <button class="btn btn-ghost btn-sm" id="btnRefreshLogs">Refresh</button>
           <span class="dim mono" style="font-size:10px">tail -n 200 warden.log</span>
@@ -1043,7 +1018,7 @@
 <!-- ==== ported view: apikeys ==== -->
       <section class="view" id="view-apikeys">
         <div class="view-header">
-          <h2 class="view-title">Keys</h2>
+          <h2 class="view-title">API keys</h2>
         </div>
         <div class="view-body-padded">
           <div class="usage-keys-section">
@@ -1179,7 +1154,7 @@
         <div class="view-body-padded">
           <div class="info-banner info-banner-subtle">
             <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-            <span>One-touch prompts. Click to customize and send to your assistant.</span>
+            <span>Choose a template to prepare a request. You can edit it in chat before sending.</span>
           </div>
           <div class="actions-search">
             <input type="text" id="actionsSearch" placeholder="Search actions..." class="actions-search-input">
@@ -1241,7 +1216,7 @@ Write what you want the AI to do periodically. For example:
         <div class="view-body-padded">
           <div class="info-banner">
             <div>
-              <strong>Nightly research &rarr; draft &rarr; post.</strong> Researches current AI/business news, writes one post in the example.com template, then either queues it for review or publishes to the live site.
+              <strong>Nightly research &rarr; draft &rarr; post.</strong> Researches current AI/business news, writes one post in the aionsystems.ca template, then either queues it for review or publishes to the live site.
               <div id="blogStatus" style="margin-top:4px;font-size:12px;opacity:.8"></div>
             </div>
           </div>
@@ -1277,7 +1252,7 @@ Write what you want the AI to do periodically. For example:
           <div class="talk-header">
             <h2 class="talk-title">Talk</h2>
             <div class="talk-controls">
-              <select id="talkModelSelect" class="talk-model-select" title="Model">
+              <select id="talkModelSelect" class="talk-model-select" title="Model"><option value="">Default model</option>
               </select>
               <select id="talkSessionSelect" class="talk-session-select" title="Chat session">
                 <option value="">Select session…</option>
@@ -1366,7 +1341,7 @@ Write what you want the AI to do periodically. For example:
                 style="flex:1;min-width:0;background:#0b0d10;border:1px solid #222;color:#ddd;padding:6px;border-radius:6px;font-size:12px">
             </div>
             <div style="margin-top:12px;border:1px solid #222;border-radius:12px;overflow:hidden;background:#000">
-              <img id="mobile-frame" alt="phone screen" style="display:block;width:100%;height:auto" src="/api/mobile/frame">
+              <img id="mobile-frame" onerror="this.hidden=true" onload="this.hidden=false" alt="phone screen" style="display:block;width:100%;height:auto" src="/api/mobile/frame">
             </div>
             <div style="margin-top:8px;font-size:12px;color:#888" id="mobile-meta"></div>
             <h3 class="alarm-cal-heading" style="margin-top:16px">Objective</h3>
@@ -1407,6 +1382,23 @@ Write what you want the AI to do periodically. For example:
 
     </div>
 
+    <footer class="system-bar">
+      <details class="popup" id="serverPopover">
+        <summary title="Server controls"><span class="dot pending" id="statusDot"></span><span id="assistantName">WARDEN</span><span id="connection">Connecting</span><svg class="ico " viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 14l5-5 5 5"/></svg></summary>
+        <div class="tool-menu">
+          <button id="pollNow"><svg class="ico " viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 3v6h-6M3 21v-6h6M4 9a8.5 8.5 0 0115-3l2 3M3 15l2 3a8.5 8.5 0 0015-3"/></svg>Check connection</button>
+          <button data-go="services"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="7" rx="2"/><rect x="2" y="14" width="20" height="7" rx="2"/><line x1="6" y1="6.5" x2="6.01" y2="6.5"/><line x1="6" y1="17.5" x2="6.01" y2="17.5"/><path d="M10 6.5h7"/><path d="M10 17.5h7"/></svg>Services</button>
+          <button id="btnRestart" class="warning-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 11-2.12-9.36L23 10"/></svg>Restart server</button>
+        </div>
+      </details>
+      <div id="topbarStats" class="topbar-stats">
+        <span>CPU <b id="statCpu">—</b></span>
+        <span>RAM <b id="statMem">—</b></span>
+        <span>Uptime <b id="statUptime">—</b></span>
+      </div>
+      <span class="spacer"></span>
+      <button class="activity-link" data-go="activity" title="Open agent activity"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg><span id="jobReadout"><b id="statTasks">—</b> jobs</span><span id="activityLabel">Agent activity</span><svg class="ico chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+    </footer>
     <!-- Drawer (settings / activity / etc — currently used for Settings) -->
     <div class="drawer-backdrop" id="drawerBackdrop"></div>
     <aside class="drawer" id="drawer" aria-label="Settings drawer">
@@ -1441,12 +1433,12 @@ Write what you want the AI to do periodically. For example:
           <h2>This is not a chatbot.</h2>
           <p>Warden is an autonomous agent system. It responds best to <strong>actionable requests</strong> — things you want <em>done</em>, not things you want to talk about.</p>
         </div>
-        <a class="help-hero-cta" href="/help/not-a-chatbot.html" target="_blank">Read the full guide <span aria-hidden="true">→</span></a>
+        <a class="help-hero-cta" href="help/not-a-chatbot.html" target="_blank">Read the full guide <span aria-hidden="true">→</span></a>
       </div>
 
       <div class="help-section-label"><span>01</span> The agents</div>
       <div class="agent-grid">
-        <a class="agent-tile" href="/help/agents.html" target="_blank">
+        <a class="agent-tile" href="help/agents.html" target="_blank">
           <div class="agent-tile-icon" style="--accent: var(--info);">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
           </div>
@@ -1455,7 +1447,7 @@ Write what you want the AI to do periodically. For example:
             <p>Opens URLs, takes screenshots, fetches HTML, clicks buttons, reads pages.</p>
           </div>
         </a>
-        <a class="agent-tile" href="/help/agents.html" target="_blank">
+        <a class="agent-tile" href="help/agents.html" target="_blank">
           <div class="agent-tile-icon" style="--accent: var(--ok);">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 5L2 7"/></svg>
           </div>
@@ -1464,7 +1456,7 @@ Write what you want the AI to do periodically. For example:
             <p>Inbox, unread counts, search, draft, send, plus reminders and calendar scheduling.</p>
           </div>
         </a>
-        <a class="agent-tile" href="/help/agents.html" target="_blank">
+        <a class="agent-tile" href="help/agents.html" target="_blank">
           <div class="agent-tile-icon" style="--accent: var(--accent);">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3v4a1 1 0 0 0 1 1h4"/><path d="M17 21H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2z"/><path d="M9 9h1"/><path d="M9 13h6"/><path d="M9 17h6"/></svg>
           </div>
@@ -1473,7 +1465,7 @@ Write what you want the AI to do periodically. For example:
             <p>Reads files, greps, reviews code or conversation. Also seats The Council.</p>
           </div>
         </a>
-        <a class="agent-tile agent-tile-council" href="/help/council.html" target="_blank">
+        <a class="agent-tile agent-tile-council" href="help/council.html" target="_blank">
           <div class="agent-tile-icon" style="--accent: var(--danger);">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 2 7l10 5 10-5-10-5z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg>
           </div>
@@ -1522,7 +1514,7 @@ In parallel, delegate to Atlas: (1) screenshot example.com, AND
         <div class="tip"><span class="tip-num">→</span><div><strong>Be specific.</strong> Include the file path, URL, or input data.</div></div>
         <div class="tip"><span class="tip-num">⇄</span><div><strong>Parallelize.</strong> "X AND Y in parallel" — independent tasks run concurrently.</div></div>
         <div class="tip"><span class="tip-num">!</span><div><strong>Read BLOCKED messages.</strong> If a tool fails, Warden says <code>BLOCKED</code> — don't retry blindly.</div></div>
-        <div class="tip"><span class="tip-num">●</span><div><strong>Watch the verbose bar.</strong> Below the composer — shows what Warden is doing right now.</div></div>
+        <div class="tip"><span class="tip-num">●</span><div><strong>Watch Oversight.</strong> Live progress appears above the composer while Warden works.</div></div>
       </div>
 
       <div class="help-section-label"><span>06</span> Settings worth knowing</div>
@@ -1555,20 +1547,20 @@ In parallel, delegate to Atlas: (1) screenshot example.com, AND
             <li>Make backups before letting it touch anything you care about.</li>
             <li>Don't run this on your only or work computer.</li>
           </ul>
-          <a href="/help/safety.html" target="_blank">Read the full safety guide →</a>
+          <a href="help/safety.html" target="_blank">Read the full safety guide →</a>
         </div>
       </div>
 
       <div class="help-deepdive">
         <div class="help-section-label"><span>↗</span> Deep dives</div>
         <div class="deepdive-grid">
-          <a href="/help/not-a-chatbot.html" target="_blank"><span>Not a chatbot</span><small>what Warden is and isn't</small></a>
-          <a href="/help/agents.html" target="_blank"><span>Agents</span><small>Atlas, Dexter, Iris, Artemis</small></a>
-          <a href="/help/council.html" target="_blank"><span>The Council</span><small>three-seat deliberation</small></a>
-          <a href="/help/atlas.html" target="_blank"><span>Asking Atlas</span><small>delegation patterns</small></a>
-          <a href="/help/skills.html" target="_blank"><span>Skills</span><small>create, activate, manage</small></a>
-          <a href="/help/safety.html" target="_blank"><span>Safety</span><small>guardrails and warnings</small></a>
-          <a href="/help/settings.html" target="_blank"><span>Settings</span><small>every option explained</small></a>
+          <a href="help/not-a-chatbot.html" target="_blank"><span>Not a chatbot</span><small>what Warden is and isn't</small></a>
+          <a href="help/agents.html" target="_blank"><span>Agents</span><small>Atlas, Dexter, Iris, Artemis</small></a>
+          <a href="help/council.html" target="_blank"><span>The Council</span><small>three-seat deliberation</small></a>
+          <a href="help/atlas.html" target="_blank"><span>Asking Atlas</span><small>delegation patterns</small></a>
+          <a href="help/skills.html" target="_blank"><span>Skills</span><small>create, activate, manage</small></a>
+          <a href="help/safety.html" target="_blank"><span>Safety</span><small>guardrails and warnings</small></a>
+          <a href="help/settings.html" target="_blank"><span>Settings</span><small>every option explained</small></a>
         </div>
       </div>
 
@@ -1638,9 +1630,9 @@ In parallel, delegate to Atlas: (1) screenshot example.com, AND
 
 <!-- ===== First-run Wizard Modal ===== -->
 <div class="modal-overlay" id="wizardModal">
-  <div class="modal" style="max-width:520px">
+  <div class="modal" role="dialog" aria-modal="true" aria-label="Welcome to Warden">
     <div class="modal-header">
-      <span class="modal-title">Welcome to Warden</span>
+      <svg xmlns="http://www.w3.org/2000/svg" class="crest" viewBox="0 0 42 44" fill="currentColor" aria-hidden="true"><path d="M0 1l9 9v6l12 5 12-5v-6l9-9-3 19-5 3-2 11-8 7V25l-3 2-3-2v16l-8-7-2-11-5-3zM12 13V7l9-5 9 5v6l-9 4z" fill-rule="evenodd"/><path d="M7 20l9 4v4l-7-4zm28 0-9 4v4l7-4z" fill="var(--rail-bg,#101012)"/></svg><span class="modal-title">Welcome to Warden</span>
       <button class="modal-close" id="btnWizardClose" title="Close">&times;</button>
     </div>
     <div class="modal-body" id="wizardBody">
@@ -1664,7 +1656,7 @@ In parallel, delegate to Atlas: (1) screenshot example.com, AND
 
 
 <!-- ==== ported modal: previewModal ==== -->
-<div class="modal-overlay hidden" id="previewModal">
+<div class="modal-overlay hidden sheet-modal" id="previewModal">
   <div class="modal-backdrop"></div>
   <div class="modal" role="dialog" aria-modal="true">
     <div class="modal-header">
@@ -1681,7 +1673,7 @@ In parallel, delegate to Atlas: (1) screenshot example.com, AND
 </div>
 
 <!-- ==== ported modal: quickTaskModal ==== -->
-<div class="modal-overlay hidden" id="quickTaskModal">
+<div class="modal-overlay hidden sheet-modal" id="quickTaskModal">
   <div class="modal-backdrop" onclick="UserDash.closeModal('quickTaskModal')"></div>
   <div class="modal" role="dialog" aria-modal="true" style="max-width:440px">
     <div class="modal-header">
@@ -1725,7 +1717,7 @@ In parallel, delegate to Atlas: (1) screenshot example.com, AND
 <!-- ==== ported modal: projectItemModal ==== -->
 <!-- Project create/edit modal (restored from index-old-root; the userdash refactor
      removed this modal, leaving the New/Edit Project buttons pointing at nothing) -->
-<div class="modal-overlay hidden" id="projectModal">
+<div class="modal-overlay hidden sheet-modal" id="projectModal">
   <div class="modal-backdrop"></div>
   <div class="modal" role="dialog" aria-modal="true" style="max-width:520px">
     <div class="modal-header">
@@ -1772,7 +1764,7 @@ In parallel, delegate to Atlas: (1) screenshot example.com, AND
   </div>
 </div>
 
-<div class="modal-overlay hidden" id="projectItemModal">
+<div class="modal-overlay hidden sheet-modal" id="projectItemModal">
   <div class="modal-backdrop"></div>
   <div class="modal" role="dialog" aria-modal="true" style="max-width:420px">
     <div class="modal-header">
@@ -1788,7 +1780,7 @@ In parallel, delegate to Atlas: (1) screenshot example.com, AND
 </div>
 
 <!-- ==== ported modal: promptBuilderModal ==== -->
-<div class="modal-overlay hidden" id="promptBuilderModal">
+<div class="modal-overlay hidden sheet-modal" id="promptBuilderModal">
   <div class="modal-backdrop"></div>
   <div class="modal prompt-builder-modal" role="dialog" aria-modal="true">
     <div class="modal-header">
@@ -1811,13 +1803,13 @@ In parallel, delegate to Atlas: (1) screenshot example.com, AND
     </div>
     <div class="modal-footer">
       <button class="btn btn-ghost" onclick="UserDash.closePromptBuilder()">Cancel</button>
-      <button class="btn btn-primary" onclick="UserDash.sendPrompt()">Send to Chat</button>
+      <button class="btn btn-primary" onclick="UserDash.sendPrompt()">Open in chat</button>
     </div>
   </div>
 </div>
 
 <!-- ==== ported modal: setupWizardModal ==== -->
-<div class="modal-overlay hidden" id="setupWizardModal">
+<div class="modal-overlay hidden sheet-modal" id="setupWizardModal">
   <div class="modal-backdrop"></div>
   <div class="modal prompt-builder-modal" role="dialog" aria-modal="true" style="max-width:520px">
     <div class="modal-header">
@@ -1833,7 +1825,7 @@ In parallel, delegate to Atlas: (1) screenshot example.com, AND
 </div>
 
 <!-- ==== ported modal: alarmModal ==== -->
-    <div class="modal-overlay hidden" id="alarmModal">
+    <div class="modal-overlay hidden sheet-modal" id="alarmModal">
       <div class="modal-backdrop"></div>
       <div class="modal" role="dialog" aria-modal="true" style="max-height:none;height:auto;max-width:420px">
         <div class="modal-header">
@@ -1893,22 +1885,52 @@ In parallel, delegate to Atlas: (1) screenshot example.com, AND
       </div>
     </div>
 
-<!-- Mobile "More" navigation sheet (≤720px) — rows are built from the rail
-     buttons at init by app.js, so it always matches the rail's contents. -->
-<div id="navSheet" aria-hidden="true">
-  <div class="navsheet-backdrop"></div>
-  <div class="navsheet" role="dialog" aria-modal="true" aria-label="All views">
-    <div class="navsheet-handle"></div>
-    <div class="navsheet-body"></div>
+<nav class="mobile-bar" aria-label="Shortcuts">
+  <button data-go="chat"><svg class="ico " viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.8 11.6c0 5-4 8.8-9.1 8.8a10 10 0 01-4.1-.9L3 21l1.4-4.6a8.6 8.6 0 01-1.5-4.8 9 9 0 0117.9 0zM8 10h8M8 14h5"/></svg>Chat</button>
+  <button data-go="alphastack"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l4-6 4 3 5-8 5 5"/><path d="M3 21h18"/></svg>Alpha Stack</button>
+  <button data-go="talk"><svg class="ico " viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10v4m4-8v12m5-16v20m5-15v10m4-7v4"/></svg>Talk</button>
+  <button id="btnNavMore" aria-controls="navigation" aria-expanded="false"><svg class="ico " viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg>More</button>
+</nav>
+<dialog id="chatHistory" class="chat-dialog" aria-labelledby="historyHeading">
+  <div class="chat-dialog-head">
+    <h2 id="historyHeading">Chats</h2>
+    <button class="conv-new"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>New chat</button>
+    <button class="conv-close" aria-label="Close chat list"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
   </div>
-</div>
+  <label class="conv-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 10.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 1 1 13 0Zm-1.7 4.8L21 21"/></svg><input type="search" id="findChat" placeholder="Search chat titles" aria-label="Search chat titles" autocomplete="off" autofocus></label>
+  <div id="chatResults"></div>
+</dialog>
+<dialog id="chatEditor" class="chat-dialog" aria-labelledby="editHeading">
+  <form id="editChatForm">
+    <div class="chat-dialog-head"><h2 id="editHeading">Edit chat</h2>
+      <button type="button" aria-label="Close editor" class="conv-close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </div>
+    <label for="editChatTitle">Chat title</label>
+    <input id="editChatTitle" autocomplete="off" required maxlength="160" autofocus>
+    <div class="conv-actions">
+      <button type="button" id="removeChat">Remove from list</button>
+      <button type="button" class="conv-close">Cancel</button>
+      <button class="conv-save" type="submit">Save</button>
+    </div>
+  </form>
+  <div id="removeChatStep" hidden>
+    <h2>Remove this chat?</h2>
+    <p>“<b id="removingTitle"></b>” will disappear from this browser. Its messages will stay on the server.</p>
+    <div class="conv-actions"><button id="cancelRemoval">Cancel</button><button class="conv-save" id="confirmRemoval">Remove</button></div>
+  </div>
+</dialog>
+<dialog class="finder" id="finder" aria-label="Find a tool">
+  <form method="dialog" class="finder-head"><svg class="ico " viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 10.5a7.5 7.5 0 11-15 0 7.5 7.5 0 1115 0zM16 16l5 5"/></svg><input id="query" type="search" autocomplete="off" placeholder="Search views and tools" aria-label="Search views and tools" aria-controls="results" role="combobox" aria-expanded="true"><button id="closeFinder" type="button">Esc</button></form>
+  <div id="results" role="listbox" aria-label="Tools"></div>
+</dialog>
 
-<script src="/js/pim.js"></script>
-<script src="/js/app.js?v=20261213a"></script>
-<script src="/js/warden-work-tab.js?v=1"></script>
-<script src="/js/userdash-utils.js"></script>
-<script src="/js/userdash-extras.js?v=20261129a"></script>
-<script src="/js/mobile.js"></script>
-<script src="/js/pair.js?v=20261130e"></script>
+<script src="js/pim.js?v=5"></script>
+<script src="js/app.js?v=8"></script>
+<script src="js/warden-work-tab.js?v=5"></script>
+<script src="js/userdash-utils.js?v=5"></script>
+<script src="js/userdash-extras.js?v=5"></script>
+<script src="js/mobile.js?v=5"></script>
+<script src="js/pair.js?v=5"></script>
+<script src="js/workspace.js?v=5"></script>
 </body>
 </html>

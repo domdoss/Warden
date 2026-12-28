@@ -1,0 +1,144 @@
+{
+  "groups": [
+    {
+      "id": "core",
+      "title": "Warden core"
+    },
+    {
+      "id": "text",
+      "title": "Text model"
+    },
+    {
+      "id": "visual",
+      "title": "Visual pipelines"
+    },
+    {
+      "id": "cloud",
+      "title": "CommunityTokens / cloud bots"
+    }
+  ],
+  "services": [
+    {
+      "id": "warden",
+      "name": "Warden orchestrator",
+      "group": "core",
+      "kind": "systemd",
+      "unit": "warden.service",
+      "ports": [
+        3200,
+        3201,
+        3202
+      ],
+      "description": "Dashboard :3200, cloud-bot gateway :3201, BC-AI wrapper :3202",
+      "healthPort": 3200,
+      "healthPath": "/api/status",
+      "actions": [
+        "restart"
+      ]
+    },
+    {
+      "id": "marm-memory",
+      "name": "MARM memory",
+      "group": "core",
+      "kind": "systemd",
+      "unit": "marm-memory.service",
+      "description": "Persistent memory service",
+      "actions": [
+        "start",
+        "stop",
+        "restart"
+      ]
+    },
+    {
+      "id": "shim",
+      "name": "LLM shim",
+      "group": "text",
+      "kind": "systemd",
+      "unit": "shim.service",
+      "ports": [
+        11435
+      ],
+      "description": "Ensures/launches the strata text model; shim on :11435",
+      "healthPort": 11435,
+      "healthPath": "/api/tags",
+      "actions": [
+        "start",
+        "stop",
+        "restart"
+      ]
+    },
+    {
+      "id": "strata",
+      "name": "Strata text model",
+      "group": "text",
+      "kind": "strata",
+      "ports": [
+        8080
+      ],
+      "description": "qwen4-35b-a3b-unlocked \u2014 shim-managed GPU process, unloaded for visual jobs",
+      "actions": []
+    },
+    {
+      "id": "imagegen",
+      "name": "Warden image pipeline (Qwen-Image 2.1 Turbo)",
+      "group": "visual",
+      "kind": "imagegen",
+      "description": "Warden-owned image pipeline: Qwen-Image 2.1 Turbo via sd-cli; unloads strata, renders, reloads strata",
+      "binary": "~/src/stable-diffusion.cpp/build-v100/bin/sd-cli",
+      "actions": []
+    },
+    {
+      "id": "comfyui",
+      "name": "ComfyUI image",
+      "group": "visual",
+      "kind": "systemd",
+      "unit": "comfyui.service",
+      "ports": [
+        8188
+      ],
+      "description": "Optional ComfyUI image backend; started per job and stopped after",
+      "healthPort": 8188,
+      "healthPath": "/system_stats",
+      "actions": [
+        "start",
+        "stop",
+        "restart"
+      ]
+    },
+    {
+      "id": "videogen",
+      "name": "Warden video pipeline (Wan 2.2)",
+      "group": "visual",
+      "kind": "videogen",
+      "description": "Warden-owned video pipeline: Wan 2.2 A14B T2V/I2V via sd-cli on two V100s; unloads strata, renders, reloads strata",
+      "actions": []
+    },
+    {
+      "id": "ct-agent",
+      "name": "CommunityTokens agent",
+      "group": "cloud",
+      "kind": "systemd",
+      "unit": "ct-agent.service",
+      "description": "Relays box warden / shared model bc-ai to communitytokens.org",
+      "actions": [
+        "start",
+        "stop",
+        "restart"
+      ]
+    },
+    {
+      "id": "bc-ai",
+      "name": "BC-AI wrapper (CommunityTokens)",
+      "group": "cloud",
+      "kind": "ct-wrapper",
+      "ports": [
+        3202
+      ],
+      "description": "OpenAI-compatible :3202 \u2014 text via Warden chat; image/video via local pipelines; auto-approves unless blocked",
+      "actions": [
+        "block",
+        "unblock"
+      ]
+    }
+  ]
+}

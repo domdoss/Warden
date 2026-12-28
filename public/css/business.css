@@ -1,3 +1,4 @@
+@import url("../fonts/fonts.css");
 /* Warden — Work. Clean, neutral, professional dashboard skin. */
 
 :root {
@@ -843,17 +844,17 @@ a:hover { text-decoration: underline; }
 
 /* ── Warden dashboard themes (used when embedded as the Work tab) ────── */
 [data-theme="warden-dark"] {
-  --bg: #0a0608;
-  --surface: #110a0c;
-  --surface-2: #180e11;
-  --surface-3: #1f1215;
-  --border: #3a1a22;
-  --border-strong: #5a2632;
+  --bg: #09090b;
+  --surface: #141417;
+  --surface-2: #1b1b1f;
+  --surface-3: #25252b;
+  --border: #2c2c31;
+  --border-strong: #424248;
   --text: #f5f5f5;
   --text-2: #a7a7ae;
-  --text-3: #6f6f78;
-  --accent: #e0243c;
-  --accent-hover: #ff4761;
+  --text-3: #909098;
+  --accent: #e52436;
+  --accent-hover: #ff3546;
   --accent-weak: rgba(224, 36, 60, 0.14);
   --accent-border: rgba(224, 36, 60, 0.42);
   --green: #2ecc71;
@@ -872,8 +873,8 @@ a:hover { text-decoration: underline; }
   --purple-bg: rgba(155, 109, 217, 0.15);
   --purple-border: rgba(155, 109, 217, 0.35);
   --gray: #a7a7ae;
-  --gray-bg: #1f1215;
-  --gray-border: #3a1a22;
+  --gray-bg: #25252b;
+  --gray-border: #2c2c31;
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.5);
   --shadow-md: 0 10px 30px rgba(0, 0, 0, 0.55);
   --focus: 0 0 0 3px rgba(224, 36, 60, 0.28);
@@ -881,19 +882,19 @@ a:hover { text-decoration: underline; }
 }
 
 [data-theme="warden-light"] {
-  --bg: #eef1f8;
+  --bg: #f8fafd;
   --surface: #ffffff;
-  --surface-2: #f2f5fb;
-  --surface-3: #e6ebf4;
-  --border: #dde3ee;
+  --surface-2: #f1f5fa;
+  --surface-3: #e7edf6;
+  --border: #dce3ee;
   --border-strong: #c4cedd;
-  --text: #171d2b;
-  --text-2: #576278;
-  --text-3: #8b94a6;
-  --accent: #0d9488;
-  --accent-hover: #0f766e;
-  --accent-weak: rgba(13, 148, 136, 0.11);
-  --accent-border: rgba(13, 148, 136, 0.35);
+  --text: #14233f;
+  --text-2: #43546f;
+  --text-3: #61728a;
+  --accent: #215bc6;
+  --accent-hover: #194aa8;
+  --accent-weak: rgba(33, 91, 198, 0.11);
+  --accent-border: rgba(33, 91, 198, 0.35);
   --green: #16a34a;
   --green-bg: rgba(22, 163, 74, 0.10);
   --green-border: rgba(22, 163, 74, 0.3);
@@ -909,12 +910,12 @@ a:hover { text-decoration: underline; }
   --purple: #7c3aed;
   --purple-bg: rgba(124, 58, 237, 0.10);
   --purple-border: rgba(124, 58, 237, 0.3);
-  --gray: #576278;
-  --gray-bg: #e6ebf4;
-  --gray-border: #dde3ee;
+  --gray: #43546f;
+  --gray-bg: #e7edf6;
+  --gray-border: #dce3ee;
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05);
   --shadow-md: 0 10px 30px rgba(0, 0, 0, 0.10);
-  --focus: 0 0 0 3px rgba(13, 148, 136, 0.22);
+  --focus: 0 0 0 3px rgba(33, 91, 198, 0.22);
   --code-bg: #0f172a;
 }
 
@@ -962,4 +963,64 @@ body.is-embed .workspace { padding: 12px 14px 14px; }
   .plan-scroll { padding: 12px 12px 16px; }
   .loop-top { align-items: flex-start; }
   .loop-top .btn { width: 100%; }
+}
+
+/* Work keeps two continuous surfaces with shared separators. */
+:root[data-theme="dark"],:root[data-theme="warden-dark"] {
+  --bg:#09090b;--surface:#141417;--surface-2:#1b1b1f;--surface-3:#25252b;
+  --border:#2c2c31;--border-strong:#424248;--text:#f6f5f6;--text-2:#b4b3bb;--text-3:#909098;
+  --accent:#e52436;--accent-hover:#ff3546;--accent-weak:#fd324218;--accent-border:#f5364536;
+  --image:url("../icons/watch.webp");--blend:screen;color-scheme:dark;
+}
+:root[data-theme="light"],:root[data-theme="warden-light"] {--image:url("../icons/citadel-light.webp");--blend:multiply;color-scheme:light}
+.select-wrap::after {content:"";position:absolute;right:10px;top:40%;width:6px;height:6px;border-bottom:1.5px solid var(--text-2);border-right:1.5px solid var(--text-2);transform:rotate(45deg);pointer-events:none}
+#planDesc:empty {display:none}
+body.is-embed .topbar {padding:10px 24px;min-height:68px;background:var(--bg)}
+body.is-embed .workspace {padding:0;gap:0;height:calc(100dvh - 68px)}
+.is-embed .pane {border:0;border-radius:0;background:var(--bg);box-shadow:none}
+.is-embed .chat-pane {border-right:1px solid var(--border)}
+.pane-head h1 {font:700 19px "DM Sans",var(--font);letter-spacing:-.025em}
+.pane-head {padding:18px 22px;border:0;min-height:72px}
+.plan-scroll {padding:0 22px 24px;gap:20px}
+.loop-card {box-shadow:none;padding:16px 18px;gap:15px}
+.stats {gap:0;border-bottom:1px solid var(--border);padding:4px 0 18px}
+.stat {display:flex;flex-direction:column-reverse;border:0;border-radius:0;background:transparent;box-shadow:none;padding:0 12px;border-left:1px solid var(--border)}
+.stat:first-child {border:0}
+.stat-value {font:650 24px "DM Sans",var(--font)}
+.stat-label {font-size:12px;color:var(--text-2)}
+.chat-pane .empty {max-width:100%;width:100%;padding:0 0 30px;line-height:1.55;color:var(--text-2);font-size:14px}
+.chat-pane .empty strong {display:block;color:var(--text);font:650 25px "DM Sans",var(--font);letter-spacing:-.04em;margin:10px 0}
+.chat-pane .empty::before {display:block;content:"";height:clamp(130px,24dvh,240px);background:var(--image) 65% 50% / auto 100% no-repeat;mix-blend-mode:var(--blend);mask-image:linear-gradient(90deg,transparent,black 14% 85%,transparent),linear-gradient(transparent,black 10% 75%,transparent);mask-composite:intersect}
+:root:is([data-theme="light"],[data-theme="warden-light"]) .chat-pane .empty::before {background-position:center}
+.composer {border:0;background:none;padding:12px 20px}
+.composer-box {background:var(--surface);border-radius:15px;padding:12px}
+.composer-box textarea {background:none}
+.send-btn {width:35px;height:35px;border-radius:10px}
+.send-btn svg {width:18px;height:18px}
+.plan-controls,.plan-controls .select-wrap {max-width:100%}
+.is-embed .model-pick-label {letter-spacing:.04em}
+.is-embed .model-pick select {background:var(--surface)}
+@media(max-width:960px) {
+  .is-embed .topbar {flex-wrap:nowrap;padding:8px 14px;gap:8px}
+  .is-embed .topbar-right {order:3}
+  .is-embed .model-pickers {padding:0}
+  .is-embed .model-pick {flex:1}
+  .is-embed .model-pick select {width:100%}
+  .is-embed .conn {display:none}
+  body.is-embed .workspace {height:auto;grid-template-columns:minmax(0,1fr)}
+  .is-embed .chat-pane {order:0;height:clamp(365px,56dvh,520px);border-right:none;border-bottom:1px solid var(--border)}
+  .chat-pane .empty::before {height:15dvh;max-height:120px}
+  .chat-pane .empty {padding:0;font-size:13px}
+  .chat-pane .empty strong {font-size:21px;margin:2px 0}
+  .pane-head {min-height:55px;padding:12px 16px}
+  .pane-head h1 {font-size:17px}
+  .messages {min-height:0}
+  .plan-scroll {padding:4px 16px 18px}
+  .plan-controls {flex:1;max-width:58%}
+  .plan-head {flex-wrap:nowrap}
+  .loop-top .btn {width:auto;flex:none}
+  .stats {grid-template-columns:repeat(4,minmax(0,1fr))}
+  .stat {padding:0 6px}
+  .stat-label {font-size:10px}
+  .filters {max-width:100%;overflow:auto}
 }

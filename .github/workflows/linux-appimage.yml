@@ -1,0 +1,27 @@
+name: Warden Linux AppImage
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+jobs:
+  appimage:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --include=dev && (cd container/agent-runner && npm ci --include=dev)
+      - run: npm run build:agent-runner && npx tsc
+      - name: Install build helpers
+        run: sudo apt-get update && sudo apt-get install -y rsync zstd libarchive-tools fuse libfuse2 python3
+      - name: Build AppImage
+        env:
+          WARDEN_SRC: ${{ github.workspace }}
+          WARDEN_DIST: ${{ github.workspace }}/release
+        run: NODE_BIN="$(command -v node)" bash packaging/appimage/build-appimage.sh || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Warden-Linux-x86_64
+          path: release/*
+          if-no-files-found: error

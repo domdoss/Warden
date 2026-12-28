@@ -442,7 +442,7 @@ function buildPrompt(newMessages: NewMessage[]): string {
   // any explicit context clear) drops history before the clear marker so a new
   // persona starts clean instead of inheriting the old conversation; the pending
   // cursor (last_agent_timestamp) is advanced separately on the clear.
-  const allHistory = getChatHistory(OWNER_JID, recentWindow() + 2) as unknown as NewMessage[];
+  const allHistory = getMessagesForDashboard(OWNER_JID, '', recentWindow() + 2, undefined, newMessages[0]?.conversation_id || 'main');
   const rawHistory = clearAt
     ? allHistory.filter((m) => (m.timestamp || '') > clearAt)
     : allHistory;
@@ -544,12 +544,15 @@ function maybeRefreshMarmGraph(): void {
 }
 
 /** Forward the bot's reply to every connected channel + persist to DB. */
+let activeConversationId = 'main';
+
 async function deliverReply(text: string): Promise<void> {
   const messageId = `bot-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
   const timestamp = new Date().toISOString();
   storeMessage({
     id: messageId,
     chat_jid: OWNER_JID,
+    conversation_id: activeConversationId,
     sender: 'assistant:local',
     sender_name: ASSISTANT_NAME,
     content: text,
@@ -3603,6 +3606,12 @@ async function processOwnerMessages(): Promise<void> {
     }
   }
 
+  // A turn may coalesce consecutive messages only from the same chat.
+  // Leave later chats behind the agent cursor for the next owner-loop tick.
+  const conversationId = pending[0]!.conversation_id || 'main';
+  const boundary = pending.findIndex(m => (m.conversation_id || 'main') !== conversationId);
+  if (boundary > 0) pending = pending.slice(0, boundary);
+
   // Task loop awaiting answers: if the user replied in chat, hand their text
   // to the loop (stores answers, un-defers tasks, re-arms the loop).
   try {
@@ -3673,7 +3682,7 @@ async function processOwnerMessages(): Promise<void> {
   try {
     const ask = (pending[pending.length - 1]?.content || '').trim();
     const recentIds = new Set<string>(
-      (getChatHistory(OWNER_JID, recentWindow() + 2) as unknown as NewMessage[]).map((m) => m.id),
+      getMessagesForDashboard(OWNER_JID, '', recentWindow() + 2, undefined, conversationId).map((m) => m.id),
     );
     const recall = await recalledHistorySection(ask, recentIds);
     if (recall) prompt = recall + prompt;
@@ -3745,6 +3754,7 @@ async function processOwnerMessages(): Promise<void> {
 
   const input: AgentInput = {
     prompt,
+    conversationId,
     sessionId: 'owner',
     workspaceRoot: WORKSPACE_ROOT,
     history: pending,
@@ -3834,6 +3844,7 @@ async function processOwnerMessages(): Promise<void> {
     taskPhase,
     verbose: true,
   };
+  activeConversationId = input.conversationId || 'main';
 
   agentProcessing = true;
   setRouterState('agent:processing', 'true');
@@ -5098,8 +5109,9 @@ async function main(): Promise<void> {
     channels,
     registeredGroups: () => ({ [OWNER_JID]: { name: 'Owner', folder: 'owner', trigger: '', added_at: '', isMain: true, requiresTrigger: false } }) as any,
     startedAt: Date.now(),
-    getMessagesForDashboard: (_jid: string, since: string, limit?: number, idea?: string) =>
-      getMessagesForDashboard(OWNER_JID, since, limit ?? 500, idea),
+    getActiveConversationId: () => activeConversationId,
+    getMessagesForDashboard: (_jid: string, since: string, limit?: number, idea?: string, conversationId?: string) =>
+      getMessagesForDashboard(OWNER_JID, since, limit ?? 500, idea, conversationId),
     getAllTasks: () => getAllTasks(),
     storeMessage,
     sendChannelMessage: async (jid: string, text: string, _senderName?: string) => {

@@ -46,7 +46,7 @@
     activityTimer: null,
     assistantName: 'WARDEN',
     localAssistantName: 'Warden',
-    // Server-reported timezone (America/Los_Angeles). Used to render chat timestamps
+    // Server-reported timezone (America/Vancouver). Used to render chat timestamps
     // in Warden's local time regardless of the viewer's browser/OS timezone — a
     // browser in PST (UTC-8) would otherwise show every message 1h behind PDT.
     timezone: '',
@@ -865,7 +865,7 @@
         <div class="setting-row"><label>Assistant</label><input class="input" id="sAssistantName" value="${escAttr(d.assistantName || '')}" placeholder="Warden"></div>
         <div class="setting-row"><label>Timezone</label>
           <select class="select" id="sTimezone">
-            <option value="America/Los_Angeles">America/Los_Angeles (PT)</option>
+            <option value="America/Vancouver">America/Vancouver (PT)</option>
             <option value="America/Los_Angeles">America/Los_Angeles (PT)</option>
             <option value="America/Edmonton">America/Edmonton (MT)</option>
             <option value="America/Denver">America/Denver (MT)</option>
@@ -1038,7 +1038,7 @@
     // option if it isn't in the curated list (preserves custom values).
     (function () {
       const _sel = $('sTimezone'); if (!_sel) return;
-      const _tz = d.timezone || 'America/Los_Angeles';
+      const _tz = d.timezone || 'America/Vancouver';
       if (!Array.from(_sel.options).some(o => o.value === _tz)) {
         const _o = document.createElement('option');
         _o.value = _tz; _o.textContent = _tz; _sel.appendChild(_o);
