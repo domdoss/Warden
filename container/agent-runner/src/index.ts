@@ -820,11 +820,8 @@ function drainIpcInput() {
                     // reach the running orchestrator (the "settings didn't apply" bug).
                     applySettingsSync(data);
                 } else if (data.type === 'interrupt') {
-                    // drainIpcInput only runs at boot / while idle, so any interrupt
-                    // file here was written after its turn already ended (e.g. a Stop
-                    // click while idle). Mid-turn interrupts are consumed by
-                    // drainInterruptOnly(); never let a stale one kill the next turn.
-                    log('Discarding stale interrupt signal from IPC');
+                    interruptRequested = true;
+                    log('Interrupt signal received via IPC');
                 }
             }
             catch (err) {
@@ -924,7 +921,7 @@ function applySettingsSync(data: any) {
     if (data.toolcallKeepAlive !== undefined) process.env.TOOLCALL_KEEP_ALIVE = data.toolcallKeepAlive ? String(data.toolcallKeepAlive) : '';
 }
 
-const IPC_RESULTS_DIR = path.join(IPC_DIR, 'results');
+const IPC_RESULTS_DIR = '/workspace/ipc/results';
 /**
  * Drain all pending IPC result files from tool executions.
  * Returns formatted result messages for injection into context.
@@ -1102,8 +1099,8 @@ function agentKernel(doneLine: string): string {
             earlier_fix_failed: 'confirm the change is present, trace the data flow end to end, fix the real cause',
         },
         sudo: {
-            who: 'on Linux the user types the password; macOS brew needs none',
-            run: 'on macOS use brew install <pkg> (no sudo, no prompt). On Linux sudo pacman -S <pkg> once, say a password prompt is waiting, and wait',
+            who: 'the user types the password',
+            run: 'sudo pacman -S <pkg> once, say a password prompt is waiting, and wait',
             fail: 'one attempt — report what is missing, continue with the rest',
         },
         memory: {
@@ -1406,7 +1403,7 @@ Decide on the first turn: when the ask needs an action, pick the tool and call i
   "user_files": "~/Warden — the user's files, uploads, deliverables",
   "local_file": "open a local file or app with open_app (xdg-open <absolute path>) — the browser tools only take http(s):// URLs, never file:// or a local path"
  },
- "sudo": "on macOS run brew install <pkg> (no sudo, no prompt). On Linux the user types the password: run the install once, say a prompt is waiting, end the turn",
+ "sudo": "the user types the password: run the install once, say a prompt is waiting, end the turn",
  "jobs": {
   "before": "list_running_agents — a running job that owns the outcome keeps it",
   "steer": "nudge_agent steers a job; stop_agent stops a stuck one",
@@ -5202,8 +5199,37 @@ const marmRecallSection = marmEnabled
         function appendStatus(entry) {
             writeStatus({ ...entry, fg: 1, ts: Date.now() });
         }
-        log(`Entering tool loop (max ${MAX_TOOL_ITERATIONS} iterations)`);
-        while (toolIteration < MAX_TOOL_ITERATIONS) {
+        // Cap handling: at each cap, judge whether the recent tool calls show a
+        // real loop (duplicate/repetitive reads) or steady progress. A looping
+        // turn is forced to answer; a productive one gets its budget extended
+        // instead of being cut off mid-job.
+        let toolLimit = MAX_TOOL_ITERATIONS;
+        const TOOL_LIMIT_HARD = MAX_TOOL_ITERATIONS * 4;
+        const recentToolSigs: string[] = [];
+        let capStopReason: 'loop' | 'hard' | '' = '';
+        const assessToolActivity = (sigs: string[]) => {
+            const tail = sigs.slice(-20);
+            const counts = new Map<string, number>();
+            for (const s of tail) counts.set(s, (counts.get(s) || 0) + 1);
+            const maxRepeat = counts.size ? Math.max(...counts.values()) : 0;
+            const uniqueRatio = tail.length ? counts.size / tail.length : 1;
+            const looping = tail.length > 0 && (maxRepeat >= 3 || uniqueRatio < 0.5);
+            return { looping, maxRepeat, uniqueRatio, tail: tail.length };
+        };
+        log(`Entering tool loop (max ${toolLimit} iterations)`);
+        while (true) {
+            if (toolIteration >= toolLimit) {
+                const a = assessToolActivity(recentToolSigs);
+                if (!a.looping && toolLimit < TOOL_LIMIT_HARD) {
+                    toolLimit = Math.min(TOOL_LIMIT_HARD, toolLimit + MAX_TOOL_ITERATIONS);
+                    log(`Tool cap ${toolIteration} reached with productive activity (unique=${(a.uniqueRatio * 100).toFixed(0)}%, maxRepeat=${a.maxRepeat}) — extending to ${toolLimit}`);
+                    appendStatus({ phase: 'tool', label: `Extended tool budget to ${toolLimit}...` });
+                } else {
+                    capStopReason = a.looping ? 'loop' : 'hard';
+                    log(`Tool cap ${toolIteration} reached — ${a.looping ? 'loop detected' : 'hard cap'} (unique=${(a.uniqueRatio * 100).toFixed(0)}%, maxRepeat=${a.maxRepeat}) — stopping`);
+                    break;
+                }
+            }
             toolIteration++;
             log(`Tool iteration ${toolIteration}`);
 
@@ -5697,6 +5723,9 @@ const marmRecallSection = marmEnabled
                     }
                     lastToolBatchWasError = toolResults.length > 0
                         && toolResults.every(r => /^Error/i.test(String(r.content).trim()));
+                    // Record tool signatures for the cap-time loop-vs-progress check.
+                    for (const tc of collectedToolCalls) recentToolSigs.push(toolSig(tc));
+                    if (recentToolSigs.length > 60) recentToolSigs.splice(0, recentToolSigs.length - 60);
                     // Track which delegates were actually invoked this turn (used by
                     // the narrated-delegation guard to tell a promise from a citation).
                     for (let k = 0; k < collectedToolCalls.length; k++) {
@@ -5910,7 +5939,7 @@ const marmRecallSection = marmEnabled
                 const errMsg = err.message || String(err);
                 const isRetryable = errMsg.includes('overloaded') || errMsg.includes('rate_limit') || errMsg.includes('Rate limit') || errMsg.includes('Service Unavailable') || errMsg.includes('500') || errMsg.includes('502') || errMsg.includes('503') || errMsg.includes('fetch failed') || errMsg.includes('ECONNRESET') || errMsg.includes('ECONNREFUSED') || errMsg.includes('timeout') || errMsg.includes('Stream silent') || errMsg.includes('terminated') || errMsg.includes('aborted') || errMsg.includes('AbortError');
                 log(`Warden error: ${errMsg} (retryable: ${isRetryable})`);
-                if (isRetryable && toolIteration < MAX_TOOL_ITERATIONS) {
+                if (isRetryable && toolIteration < toolLimit) {
                     const MAX_RETRIES = 5;
                     let retryOk = false;
                     for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
@@ -5994,6 +6023,8 @@ const marmRecallSection = marmEnabled
                                     // Model wants to call tools — full tool_calls for current turn
                                     messages.push({ role: 'assistant', content: retryContent || '', tool_calls: retryToolCalls });
                                     for (const tc of retryToolCalls) {
+                                        recentToolSigs.push(toolSig(tc));
+                                        if (recentToolSigs.length > 60) recentToolSigs.splice(0, recentToolSigs.length - 60);
                                         const name = tc.function?.name;
                                         const args = tc.function?.arguments || {};
                                         if (!name) { messages.push({ role: 'tool', content: 'Error: no tool name' }); continue; }
@@ -6044,15 +6075,18 @@ const marmRecallSection = marmEnabled
         // array at this point ends with role:'tool' results from the last executed
         // iteration, so the model has full context to summarize what state it left
         // things in.
-        if (toolIteration >= MAX_TOOL_ITERATIONS && !finalContent && !errorOutputWritten) {
+        if (toolIteration >= toolLimit && !finalContent && !errorOutputWritten) {
             log(`Tool cap hit with no final answer — forcing a no-tools round`);
             appendStatus({ phase: 'tool', label: 'Tool cap reached — forcing final answer...' });
             try {
-                const forcedMessages = trimMessagesToBudget(messages, orchestratorMsgBudgetChars(
+                const forcedBase = trimMessagesToBudget(messages, orchestratorMsgBudgetChars(
                     model,
                     estimateMessagesChars(messages[1]?.role === 'system' ? messages.slice(0, 3) : messages.slice(0, 2)),
                     JSON.stringify(await buildToolMenu()).length,
                 ));
+                const forcedMessages = capStopReason === 'loop'
+                    ? [...forcedBase, { role: 'user', content: '[Tool loop stopped: the last tool calls were repeating (loop detected). Assess whether the user still needs a reply. If yes, write the final response now with what was completed or where you are stuck. If no reply is needed, reply with exactly: NO_ANSWER_NEEDED]' }]
+                    : forcedBase;
                 const forcedBody: any = {
                     model,
                     messages: forcedMessages,
@@ -6113,8 +6147,13 @@ const marmRecallSection = marmEnabled
                     }
                 }
                 if (forcedText.trim()) {
-                    finalContent = forcedText;
-                    log(`Forced-answer round produced ${forcedText.length} chars (pre thinking-strip)`);
+                    if (capStopReason === 'loop' && /^NO_ANSWER_NEEDED\.?$/i.test(forcedText.trim())) {
+                        log('Loop-cap assessment: no answer needed — ending turn silently');
+                        finalContent = '';
+                    } else {
+                        finalContent = forcedText;
+                        log(`Forced-answer round produced ${forcedText.length} chars (pre thinking-strip)`);
+                    }
                 } else {
                     log(`Forced-answer round produced no text — falling back to placeholder`);
                 }
@@ -6206,7 +6245,9 @@ const marmRecallSection = marmEnabled
         // blind — the e2e harness also sequences turns on this line and needs
         // the complete content to grade the reply.
         log(`About to writeOutput. outputContent: "${(outputContent || '').slice(0, 8000)}"`)
-        if (!errorOutputWritten) {
+        if (!errorOutputWritten && capStopReason === 'loop' && !outputContent) {
+            log('Loop-cap assessment concluded no reply needed — skipping writeOutput');
+        } else if (!errorOutputWritten) {
             // `spontaneous:true` tells the host this OUTPUT came from an
             // inbox-digest turn (no user message triggered it). The host
             // suppresses channel delivery of spontaneous OUTPUT to avoid
