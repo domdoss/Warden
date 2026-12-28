@@ -33,7 +33,6 @@ export SD_BIN="${SD_BIN:-$APP/bin/sd-cli}"
 export OLLAMA_MODELS="$APP/ollama-models"
 export FASTEMBED_CACHE_PATH="$APP/fastembed-cache"
 export OLLAMA_HOST="127.0.0.1:11434"
-export WARDEN_IMAGEGEN_MODELS="$APP/imagegen/models"
 export WAN_T2V_DIR="$APP/models/wan2.2"
 export WAN_I2V_DIR="$APP/models/wan2.2-i2v"
 export WAN_VAE="$APP/models/wan2.2/wan_2.1_vae.safetensors"
@@ -81,6 +80,13 @@ RUNEOF
 #!/usr/bin/env bash
 set -euo pipefail
 . "$APP/warden-env.sh"
+# Prefer an Ollama already installed on the host (use its binary + its model store).
+for cand in /usr/bin/ollama /usr/local/bin/ollama "\$HOME/.local/bin/ollama"; do
+  if [ -x "\$cand" ]; then
+    unset OLLAMA_MODELS OLLAMA_HOST
+    exec "\$cand" serve "\$@"
+  fi
+done
 mkdir -p "$APP/ollama-models"
 exec "$USR/bin/ollama" serve "\$@"
 RUNEOF
@@ -286,8 +292,16 @@ esac
 sync_runtime
 . "$APP/warden-env.sh"
 mkdir -p "$APP/ollama-models"
-if [ -x "$USR/bin/ollama" ] && ! (exec 3<>/dev/tcp/127.0.0.1/11434) 2>/dev/null; then
-  "$USR/bin/ollama" serve >> "$WARDEN_HOME/logs/ollama.log" 2>&1 &
+if ! (exec 3<>/dev/tcp/127.0.0.1/11434) 2>/dev/null; then
+  HOST_OLLAMA=""
+  for cand in /usr/bin/ollama /usr/local/bin/ollama "$HOME/.local/bin/ollama"; do
+    if [ -x "$cand" ]; then HOST_OLLAMA="$cand"; break; fi
+  done
+  if [ -n "$HOST_OLLAMA" ]; then
+    env -u OLLAMA_MODELS -u OLLAMA_HOST "$HOST_OLLAMA" serve >> "$WARDEN_HOME/logs/ollama.log" 2>&1 &
+  elif [ -x "$USR/bin/ollama" ]; then
+    "$USR/bin/ollama" serve >> "$WARDEN_HOME/logs/ollama.log" 2>&1 &
+  fi
 fi
 cd "$APP"
 exec "$USR/bin/node" "$APP/dist/index.js" "$@"
