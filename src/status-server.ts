@@ -476,18 +476,11 @@ export function pushNotification(
     try {
       const title = data.type === 'task' ? 'Warden — reminder' : 'Warden — alarm';
       const body = (data.message || '').slice(0, 300);
-      if (process.platform === 'darwin') {
-        const script = `display notification ${JSON.stringify(body)} with title ${JSON.stringify(title)}`;
-        const child = spawn('osascript', ['-e', script], { detached: true, stdio: 'ignore' });
-        child.unref();
-        child.on('error', () => { /* osascript unavailable — SSE still delivered */ });
-      } else {
-        const child = spawn('notify-send', ['--app-name=Warden', '--icon=appointment-soon', title, body], {
-          detached: true, stdio: 'ignore',
-        });
-        child.unref();
-        child.on('error', () => { /* notify-send unavailable — SSE still delivered */ });
-      }
+      const child = spawn('notify-send', ['--app-name=Warden', '--icon=appointment-soon', title, body], {
+        detached: true, stdio: 'ignore',
+      });
+      child.unref();
+      child.on('error', () => { /* notify-send unavailable — SSE still delivered */ });
     } catch { /* never block notification delivery */ }
   }
 
@@ -702,7 +695,7 @@ function autoCommitGroupFile(filePath: string): void {
   try {
     execSync('git add -A && git diff --cached --quiet || git commit -m "Dashboard file change"', {
       cwd: groupDir, timeout: 5000, stdio: 'ignore',
-      env: { ...process.env, GIT_AUTHOR_NAME: 'Warden', GIT_AUTHOR_EMAIL: 'warden@local', GIT_COMMITTER_NAME: 'Warden', GIT_COMMITTER_EMAIL: 'warden@local' },
+      env: { ...process.env, GIT_AUTHOR_NAME: 'Warden', GIT_AUTHOR_EMAIL: 'dockbox@local', GIT_COMMITTER_NAME: 'Warden', GIT_COMMITTER_EMAIL: 'dockbox@local' },
     });
   } catch { /* non-fatal */ }
 }
@@ -847,6 +840,7 @@ function getStatusData() {
       livePhase: live.phase || '',
       liveTools: live.tools || [],
       liveTs: live.ts || 0,
+      liveConversationId: deps.getActiveConversationId?.() || 'main',
       liveStream: live.stream || '',
       liveStreamAt: live.streamAt || 0,
     };
@@ -1382,11 +1376,11 @@ async function handleFiles(
         // Auto-commit the revert — two-step to avoid shell interpolation.
         // stderr is piped so failures can be logged instead of swallowed.
         efs('git', ['add', '-A'], { cwd: groupDir, timeout: 5000, stdio: ['ignore', 'ignore', 'pipe'],
-          env: { ...process.env, GIT_AUTHOR_NAME: 'Warden', GIT_AUTHOR_EMAIL: 'warden@local', GIT_COMMITTER_NAME: 'Warden', GIT_COMMITTER_EMAIL: 'warden@local' },
+          env: { ...process.env, GIT_AUTHOR_NAME: 'Warden', GIT_AUTHOR_EMAIL: 'dockbox@local', GIT_COMMITTER_NAME: 'Warden', GIT_COMMITTER_EMAIL: 'dockbox@local' },
         });
         efs('git', ['commit', '-m', `Revert: ${fileInGroup} to ${body.hash.slice(0, 7)}`], {
           cwd: groupDir, timeout: 5000, stdio: ['ignore', 'ignore', 'pipe'],
-          env: { ...process.env, GIT_AUTHOR_NAME: 'Warden', GIT_AUTHOR_EMAIL: 'warden@local', GIT_COMMITTER_NAME: 'Warden', GIT_COMMITTER_EMAIL: 'warden@local' },
+          env: { ...process.env, GIT_AUTHOR_NAME: 'Warden', GIT_AUTHOR_EMAIL: 'dockbox@local', GIT_COMMITTER_NAME: 'Warden', GIT_COMMITTER_EMAIL: 'dockbox@local' },
         });
         return json(res, { ok: true });
       } catch (err: any) {
@@ -1724,6 +1718,163 @@ async function readToolPool(): Promise<string[]> {
     cachedToolPool = [];
   }
   return cachedToolPool;
+}
+
+
+// ── First-run setup: small Ollama models + OpenCode free cloud helper ──────
+const SETUP_OLLAMA_MODELS = [
+    { model: 'qwen3.5:0.8b', label: 'Small local model — Mercury (rolling conversation memory / compaction)' },
+    { model: 'qwen3-embedding:0.6b', label: 'Embeddings — semantic recall + tool selection' },
+];
+const SETUP_CLOUD_BASE = 'https://opencode.ai/zen/v1';
+const SETUP_CLOUD_FALLBACK_MODELS = [
+    'big-pickle', 'deepseek-v4.1-flash-free', 'mimo-v2.6-flash-free',
+    'flint-v1.1-free', 'iceman-free', 'nemotron-3.5-lightning-free',
+    'nemotron-3.5-super-vl-free', 'hy4-flash-free',
+];
+
+const MARM_EMBED_MODEL = 'Xenova/jina-embeddings-v2-small-en';
+
+function setupMarmCacheDir(): string {
+    return process.env.FASTEMBED_CACHE_PATH || path.join(os.homedir(), '.cache', 'fastembed');
+}
+
+function setupMarmRepoDir(cacheDir = setupMarmCacheDir()): string {
+    return path.join(cacheDir, `models--${MARM_EMBED_MODEL.replace('/', '--')}`);
+}
+
+function setupMarmEmbeddingsInstalled(cacheDir = setupMarmCacheDir()): { installed: boolean; rev: string } {
+    try {
+        const ref = fs.readFileSync(path.join(setupMarmRepoDir(cacheDir), 'refs', 'main'), 'utf8').trim();
+        if (!/^[0-9a-f]{40}$/.test(ref)) return { installed: false, rev: '' };
+        const snap = path.join(setupMarmRepoDir(cacheDir), 'snapshots', ref);
+        const ok = fs.existsSync(path.join(snap, 'config.json'))
+            && fs.existsSync(path.join(snap, 'tokenizer.json'))
+            && fs.existsSync(path.join(snap, 'onnx', 'model.onnx'));
+        return { installed: ok, rev: ref };
+    } catch {
+        return { installed: false, rev: '' };
+    }
+}
+
+async function setupDownloadMarmEmbeddings(): Promise<{ cacheDir: string; rev: string; model: string; alreadyInstalled: boolean }> {
+    const cacheDir = setupMarmCacheDir();
+    const cur = setupMarmEmbeddingsInstalled(cacheDir);
+    if (cur.installed) return { cacheDir, rev: cur.rev, model: MARM_EMBED_MODEL, alreadyInstalled: true };
+    const hdr = { 'User-Agent': 'warden-setup' };
+    const infoRes = await fetch(`https://huggingface.co/api/models/${MARM_EMBED_MODEL}`, { headers: hdr, signal: AbortSignal.timeout(20000) });
+    if (!infoRes.ok) throw new Error(`HuggingFace model info failed: ${infoRes.status}`);
+    const info: any = await infoRes.json();
+    const rev = String(info?.sha || '');
+    if (!/^[0-9a-f]{40}$/.test(rev)) throw new Error('HuggingFace returned an invalid revision');
+    const treeRes = await fetch(`https://huggingface.co/api/models/${MARM_EMBED_MODEL}/tree/${rev}?recursive=true`, { headers: hdr, signal: AbortSignal.timeout(20000) });
+    if (!treeRes.ok) throw new Error(`HuggingFace file list failed: ${treeRes.status}`);
+    const tree: any = await treeRes.json();
+    const wanted = new Set(['config.json', 'tokenizer.json', 'tokenizer_config.json', 'special_tokens_map.json', 'preprocessor_config.json']);
+    const files = new Set<string>();
+    if (Array.isArray(tree)) {
+        for (const e of tree) {
+            if (!e || e.type !== 'file') continue;
+            const rel = String(e.path || '');
+            if (wanted.has(rel) || /^onnx\/[^/]+\.onnx$/.test(rel)) files.add(rel);
+        }
+    }
+    if (!files.has('onnx/model.onnx')) files.add('onnx/model.onnx');
+    const snapDir = path.join(setupMarmRepoDir(cacheDir), 'snapshots', rev);
+    for (const rel of files) {
+        const dest = path.join(snapDir, rel);
+        if (!dest.startsWith(snapDir + path.sep)) throw new Error('bad file path');
+        fs.mkdirSync(path.dirname(dest), { recursive: true });
+        const r = await fetch(`https://huggingface.co/${MARM_EMBED_MODEL}/resolve/${rev}/${rel}`, {
+            headers: hdr,
+            signal: AbortSignal.timeout(10 * 60 * 1000),
+        });
+        if (!r.ok) throw new Error(`HuggingFace download failed for ${rel}: ${r.status}`);
+        const buf = Buffer.from(await r.arrayBuffer());
+        fs.writeFileSync(dest, buf);
+    }
+    const refsDir = path.join(setupMarmRepoDir(cacheDir), 'refs');
+    fs.mkdirSync(refsDir, { recursive: true });
+    // HF hub expects the ref file to contain exactly the 40-char revision (no newline).
+    fs.writeFileSync(path.join(refsDir, 'main'), rev);
+    return { cacheDir, rev, model: MARM_EMBED_MODEL, alreadyInstalled: false };
+}
+
+function setupOllamaBase(): string {
+    return (process.env.OLLAMA_NATIVE_URL || 'http://127.0.0.1:11434').replace(/\/+$/, '');
+}
+
+function setupStrataInstalled(): boolean {
+    const home = os.homedir();
+    return fs.existsSync(path.join(home, '.local', 'share', 'strata', 'terminal'))
+        || fs.existsSync(path.join(home, '.local', 'share', 'strata', 'Strata-data'))
+        || fs.existsSync(path.join(home, '.local', 'bin', 'strata'));
+}
+
+function setupEndpointsFile(): string {
+    return path.resolve(process.env.WARDEN_ENDPOINTS_FILE || path.join(process.cwd(), 'data', 'llm-endpoints.json'));
+}
+
+async function setupFetchJson(url: string, opts: RequestInit = {}, timeoutMs = 8000): Promise<{ ok: boolean; status: number; data: any; text: string }> {
+    try {
+        const r = await fetch(url, { ...opts, signal: AbortSignal.timeout(timeoutMs) });
+        const text = await r.text();
+        let data: any = null;
+        try { data = JSON.parse(text); } catch { /* non-json */ }
+        return { ok: r.ok, status: r.status, data, text };
+    } catch (e: any) {
+        return { ok: false, status: 0, data: null, text: String(e?.message || e) };
+    }
+}
+
+async function setupOllamaInstalled(): Promise<{ up: boolean; installed: Set<string> }> {
+    const installed = new Set<string>();
+    const r = await setupFetchJson(`${setupOllamaBase()}/api/tags`, {}, 3000);
+    if (r.ok && r.data && Array.isArray(r.data.models)) {
+        for (const m of r.data.models) {
+            const n = String(m?.name || '').trim();
+            if (!n) continue;
+            installed.add(n);
+            if (!n.includes(':')) installed.add(n + ':latest');
+        }
+        return { up: true, installed };
+    }
+    return { up: false, installed };
+}
+
+async function setupCloudModelRefs(): Promise<string[]> {
+    const out: string[] = [];
+    const base = `http://127.0.0.1:${process.env.SHIM_PORT || 11435}`;
+    const r = await setupFetchJson(`${base}/api/tags`, {}, 3000);
+    if (r.ok && r.data && Array.isArray(r.data.models)) {
+        for (const m of r.data.models) {
+            const n = String(m?.name || '');
+            if (n.startsWith('cloud/opencode/')) out.push(n);
+        }
+    }
+    return out;
+}
+
+async function setupDiscoverOpencodeModels(): Promise<string[]> {
+    const refs = await setupCloudModelRefs();
+    if (refs.length) return refs.map((x) => x.replace(/^cloud\/opencode\//, ''));
+    const r = await setupFetchJson(`${SETUP_CLOUD_BASE}/models`, {
+        headers: { 'User-Agent': 'opencode/latest/1.0/cli', 'x-opencode-client': 'cli' },
+    }, 8000);
+    const models: string[] = [];
+    if (r.ok && r.data && Array.isArray(r.data.data)) {
+        for (const m of r.data.data) {
+            const cost = (m?.cost?.text) || {};
+            const inp = cost?.input?.price;
+            const outp = cost?.output?.price;
+            const apis = m?.api || {};
+            if (inp === 0 && outp === 0 && (apis['chat-completions'] || apis.responses)) {
+                const id = String(m?.id || '').trim();
+                if (id && !models.includes(id)) models.push(id);
+            }
+        }
+    }
+    return models.length ? models : SETUP_CLOUD_FALLBACK_MODELS.slice();
 }
 
 async function handleSettings(res: http.ServerResponse): Promise<void> {
@@ -4612,6 +4763,112 @@ export function startStatusServer(d: StatusDeps): void {
         const viewerLocal = a === '127.0.0.1' || a === '::1' || a === 'localhost';
         return json(res, { ok: true, up, viewerLocal, url: consoleUrl });
       }
+      if (pathname === '/api/setup/models' && req.method === 'GET') {
+        const { up, installed } = await setupOllamaInstalled();
+        const models = SETUP_OLLAMA_MODELS.map((m) => ({
+          ...m,
+          installed: installed.has(m.model) || installed.has(m.model + ':latest') || installed.has(m.model.replace(/:latest$/, '')),
+        }));
+        const marmCache = setupMarmCacheDir();
+        const marmEmb = setupMarmEmbeddingsInstalled(marmCache);
+        return json(res, {
+          ok: true,
+          ollamaUrl: setupOllamaBase(),
+          ollamaUp: up,
+          models,
+          marmEmbeddings: { model: MARM_EMBED_MODEL, installed: marmEmb.installed, cacheDir: marmCache },
+          strataInstalled: setupStrataInstalled(),
+          cloudModels: await setupCloudModelRefs(),
+          endpointsFile: setupEndpointsFile(),
+        }, 200);
+      }
+      if (pathname === '/api/setup/pull' && req.method === 'POST') {
+        try {
+          const body = parseJson(await parseBody(req)) as Record<string, unknown>;
+          const model = String(body?.model || '');
+          if (!SETUP_OLLAMA_MODELS.some((m) => m.model === model)) {
+            return json(res, { ok: false, error: 'model not allowed' }, 400);
+          }
+          const r = await fetch(`${setupOllamaBase()}/api/pull`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name: model, stream: false }),
+            signal: AbortSignal.timeout(30 * 60 * 1000),
+          });
+          const text = await r.text();
+          if (!r.ok) return json(res, { ok: false, error: `ollama pull ${model} failed: ${text.slice(0, 400)}` }, 502);
+          return json(res, { ok: true, model }, 200);
+        } catch (e: any) {
+          return json(res, { ok: false, error: String(e?.message || e) }, 502);
+        }
+      }
+      if (pathname === '/api/setup/marm-embeddings' && req.method === 'POST') {
+        try {
+          const r = await setupDownloadMarmEmbeddings();
+          return json(res, { ok: true, ...r }, 200);
+        } catch (e: any) {
+          return json(res, { ok: false, error: String(e?.message || e) }, 502);
+        }
+      }
+      if (pathname === '/api/setup/cloud' && req.method === 'POST') {
+        try {
+          const file = setupEndpointsFile();
+          let cfg: any = {};
+          try { cfg = JSON.parse(fs.readFileSync(file, 'utf-8')); } catch { cfg = {}; }
+          if (!cfg || typeof cfg !== 'object') cfg = {};
+          if (!Array.isArray(cfg.endpoints)) cfg.endpoints = [];
+          const models = await setupDiscoverOpencodeModels();
+          const hasOc = cfg.endpoints.some((e: any) => {
+            if (!e || typeof e !== 'object') return false;
+            const proto = String(e.protocol || '').toLowerCase();
+            const id = String(e.id || '').toLowerCase();
+            return proto === 'opencode' || ['opencode', 'opencode-zen', 'opencode-free'].includes(id);
+          });
+          if (!hasOc) {
+            cfg.endpoints.push({
+              id: 'opencode',
+              name: 'OpenCode Zen (free) — cloud helper',
+              protocol: 'opencode',
+              baseUrl: SETUP_CLOUD_BASE,
+              apiKey: 'public',
+              models,
+              defaultModel: models[0],
+            });
+          } else {
+            for (const e of cfg.endpoints) {
+              if (!e || typeof e !== 'object') continue;
+              const proto = String(e.protocol || '').toLowerCase();
+              const id = String(e.id || '').toLowerCase();
+              if (proto === 'opencode' || ['opencode', 'opencode-zen', 'opencode-free'].includes(id)) {
+                if (!Array.isArray(e.models) || !e.models.length) e.models = models;
+                if (!e.defaultModel) e.defaultModel = e.models[0];
+              }
+            }
+          }
+          fs.mkdirSync(path.dirname(file), { recursive: true });
+          fs.writeFileSync(file, JSON.stringify(cfg, null, 2) + '\n', { mode: 0o600 });
+          const ref = `cloud/opencode/${models[0]}`;
+          const strataInstalled = setupStrataInstalled();
+          if (!strataInstalled) {
+            // No local Strata models on this box: wire the seats to the free cloud helper
+            // so first chat works. The shim also falls back to this endpoint for Strata names.
+            for (const key of [
+              'atlas:model', 'model:owner@local', 'vulkan:model', 'artemis:model', 'sentry:model',
+              'iris:model', 'taskmaster:model', 'task-loop:model', 'local:subagent_model',
+              'council:skeptic_model', 'council:pragmatist_model', 'council:synthesist_model',
+            ]) {
+              try { setRouterState(key, ref); } catch { /* ignore */ }
+            }
+          }
+          return json(res, {
+            ok: true, model: ref, models, strataInstalled,
+            endpoints: cfg.endpoints.map((e: any) => e?.id).filter(Boolean),
+            endpointsFile: file,
+          }, 200);
+        } catch (e: any) {
+          return json(res, { ok: false, error: String(e?.message || e) }, 500);
+        }
+      }
       if (pathname === '/api/settings' && req.method === 'GET')
         return handleSettings(res);
       if (pathname === '/api/settings' && req.method === 'POST')
@@ -5573,13 +5830,10 @@ export function startStatusServer(d: StatusDeps): void {
         // Fall back to the stored proposal from /propose so the handoff uses
         // exactly what the owner approved even if Atlas omits fields.
         if (!briefing) briefing = (getRouterState('task:briefing') || '').trim();
-        if (contractRaw === undefined) {
-          const storedContract = (getRouterState('task:contract') || '').trim();
-          if (storedContract) contractRaw = storedContract;
-        }
+        // Never fall back to the last proposed/active project — the plan call
+        // must name its target explicitly or it is rejected.
         if (!rawPid && !rawName) {
-          rawPid = (getRouterState('task:proposed_project_id') || '').trim();
-          rawName = (getRouterState('task:proposed_project_name') || '').trim();
+          return error(res, 'project_id or project_name is required for the plan handoff (do not rely on the last proposed project)', 400);
         }
         const resolved = resolveHandoffTarget(rawPid, rawName);
         if (!resolved.target) return error(res, resolved.error || 'project not found', 400);
@@ -5587,6 +5841,12 @@ export function startStatusServer(d: StatusDeps): void {
         setActivePlan(target.id);
         setRouterState('task:project_id', target.id);
         if (briefing) setRouterState('task:briefing', briefing);
+        // The target project owns its contract — never inherit a stale global
+        // contract from an earlier proposal of a different project.
+        if (contractRaw === undefined) {
+          const targetContract = String((target as any).plan_contract || '').trim();
+          if (targetContract) contractRaw = targetContract;
+        }
         if (contractRaw !== undefined) {
           const pc = typeof contractRaw === 'string' ? contractRaw : JSON.stringify(contractRaw);
           updateProject(target.id, { plan_contract: pc } as any);
@@ -6115,7 +6375,7 @@ export function startStatusServer(d: StatusDeps): void {
             res.end(JSON.stringify({ error: 'project not found' }));
             return;
           }
-          // Aggregate the sub-collections the warden projects tab expects on
+          // Aggregate the sub-collections the dockbox projects tab expects on
           // the detail object (deliverables, blockers, priorities, timesheet +
           // summary). Without these the home view's deliverable/blocker/time
           // panes render as empty "blanks" even though the rows exist. Each is

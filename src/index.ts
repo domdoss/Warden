@@ -109,7 +109,6 @@ import { Channel, NewMessage, OWNER_JID, AgentInput, ScheduledTask } from './typ
 import { logger } from './logger.js';
 import { isChatLocked, getChatLock, refreshChatLocks } from './chat-lock.js';
 import { renderTaskmasterSkills, saveTaskmasterSkills } from './taskmaster-skills.js';
-import { appleCalendarList, appleCalendarCreate, appleCalendarUpdate, appleCalendarDelete } from './providers/apple.js';
 import { captureScreenshotFromSecurityApp, captureWebcamFromSecurityApp, readHostImage } from './capture.js';
 import {
   myHostname,
@@ -265,7 +264,7 @@ async function embedTexts(texts: string[]): Promise<number[][] | null> {
       const res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model: RECALL_EMBED_MODEL, input: texts, options: { num_ctx: 512 } }),
+        body: JSON.stringify({ model: RECALL_EMBED_MODEL, input: texts }),
         signal: ctrl.signal,
       });
       if (!res.ok) return null;
@@ -1089,13 +1088,6 @@ export function buildAgentCallbacks(): CallbackMap {
     // ─── Calendar (local DB calendar_events table; OAuth-synced + agent-created) ──
     list_calendar_events: async (args: any) => {
       try {
-        if (process.platform === 'darwin') {
-          const events = await appleCalendarList(
-            String(args?.start || new Date(Date.now() - 86400000).toISOString()),
-            String(args?.end || new Date(Date.now() + 7 * 86400000).toISOString()),
-          );
-          return { ok: true, events };
-        }
         const dbEvents = listCalendarEvents({ start: args?.start, end: args?.end });
         const events = dbEvents.map((e) => ({
           title: e.title,
@@ -1118,10 +1110,6 @@ export function buildAgentCallbacks(): CallbackMap {
         const title = typeof args?.title === 'string' ? args.title : '';
         const start = typeof args?.start_time === 'string' ? args.start_time : '';
         if (!title || !start) return { ok: false, error: 'missing title/start_time' };
-        if (process.platform === 'darwin') {
-          const r = await appleCalendarCreate({ title, start, end: args?.end_time, all_day: args?.all_day === true, location: args?.location, description: args?.description, uid: args?.event_id });
-          return r?.ok ? { ok: true, eventId: r.event_id || r.uid, uid: r.uid } : { ok: false, error: r?.error || 'apple calendar create failed' };
-        }
         const icalUid = args?.event_id || `jarvis-evt-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
         const ev = createCalendarEvent({
           title,
@@ -1140,9 +1128,6 @@ export function buildAgentCallbacks(): CallbackMap {
       try {
         const id = typeof args?.event_id === 'string' ? args.event_id : '';
         if (!id) return { ok: false, error: 'missing event_id' };
-        if (process.platform === 'darwin') {
-          return await appleCalendarUpdate({ uid: id, title: typeof args?.title === 'string' ? args.title : undefined, start: typeof args?.start_time === 'string' ? args.start_time : undefined, end: typeof args?.end_time === 'string' ? args.end_time : undefined, all_day: typeof args?.all_day === 'boolean' ? args.all_day : undefined, location: typeof args?.location === 'string' ? args.location : undefined, description: typeof args?.description === 'string' ? args.description : undefined });
-        }
         const existing = getCalendarEvent(id)
           ?? (args?.uid ? getCalendarEvent(args.uid) : undefined)
           ?? getCalendarEventByIcalUid(id);
@@ -1163,7 +1148,6 @@ export function buildAgentCallbacks(): CallbackMap {
       try {
         const id = typeof args?.event_id === 'string' ? args.event_id : '';
         if (!id) return { ok: false, error: 'missing event_id' };
-        if (process.platform === 'darwin') return await appleCalendarDelete(id);
         const existing = getCalendarEvent(id) ?? getCalendarEventByIcalUid(id);
         if (!existing) return { ok: false, error: 'event not found' };
         return deleteCalendarEvent(existing.id) ? { ok: true } : { ok: false, error: 'event not found' };
@@ -3622,6 +3606,12 @@ async function processOwnerMessages(): Promise<void> {
     }
   }
 
+  // A turn may coalesce consecutive messages only from the same chat.
+  // Leave later chats behind the agent cursor for the next owner-loop tick.
+  const conversationId = pending[0]!.conversation_id || 'main';
+  const boundary = pending.findIndex(m => (m.conversation_id || 'main') !== conversationId);
+  if (boundary > 0) pending = pending.slice(0, boundary);
+
   // Task loop awaiting answers: if the user replied in chat, hand their text
   // to the loop (stores answers, un-defers tasks, re-arms the loop).
   try {
@@ -3671,12 +3661,6 @@ async function processOwnerMessages(): Promise<void> {
   // compaction (mercury:interval_minutes), so this idle-clear is redundant for
   // bloat and harmful for continuity. The dashboard dropdown still lets the
   // user opt back in (15/30/60/120/240 min) if they ever want it.
-  // A turn may coalesce consecutive messages only from the same chat.
-  // Leave later chats behind the agent cursor for the next owner-loop tick.
-  const conversationId = pending[0]!.conversation_id || 'main';
-  const boundary = pending.findIndex(m => (m.conversation_id || 'main') !== conversationId);
-  if (boundary > 0) pending = pending.slice(0, boundary);
-
   const latestUserTs = pending[pending.length - 1]!.timestamp;
   const idleRaw = getRouterState('atlas:context_idle_clear_minutes') || '';
   const idleMin = idleRaw === '' ? 0 : (parseInt(idleRaw, 10) || 0);
@@ -5408,6 +5392,12 @@ async function main(): Promise<void> {
   startLogCap(path.resolve(process.cwd(), 'logs', 'warden.log'));
 
   recoverPendingMessages();
+  // Resume a plan handoff that was requested before a restart/race, with the
+  // target project's own contract (the endpoint stores plan_requested=1).
+  if (getRouterState('task:plan_requested') === '1') {
+    setRouterState('task:plan_requested', '');
+    void runTaskmasterPlanning();
+  }
   startMessageLoop().catch((err) => {
     logger.fatal({ err }, 'Message loop crashed unexpectedly');
     process.exit(1);
