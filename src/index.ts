@@ -4827,11 +4827,10 @@ function seedPerAgentModelSettings(): void {
   // Taskmaster — the task-mode planning seat (flash @ 32K by default).
   seed('taskmaster:model', 'qwen3.8-flash-next-unsloth-ud-q4_k_xl');
   seed('local:taskmaster_ctx', '32768');
-  // Mercury runs a small LOCAL model by default (granite4.2:3b — the structured
-  // JSON contract was shaped around Granite), not the seat, so a background
-  // compaction never fights the chat seat for VRAM. Mode summary = compaction
-  // only, output lands in MARM.
-  seed('mercury:model', 'granite4.2:3b');
+  // Mercury runs the small local 0.8b model by default, not the seat, so a
+  // background compaction never fights the chat seat for VRAM. Mode summary =
+  // compaction only, output lands in MARM.
+  seed('mercury:model', 'qwen3.5:0.8b');
   seed('mercury:mode', 'summary');
   // boot — no blank anywhere: every dashboard model dropdown always shows a
   // concrete model. The user picks a small/cloud one afterward if they want.

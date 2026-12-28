@@ -66,6 +66,11 @@ _ep_lock = threading.Lock()
 
 
 _OC_FREE = {"t": 0.0, "models": []}
+_OC_FREE_FALLBACK = [
+    "big-pickle", "deepseek-v4.1-flash-free", "mimo-v2.6-flash-free",
+    "flint-v1.1-free", "iceman-free", "nemotron-3.5-lightning-free",
+    "nemotron-3.5-super-vl-free", "hy4-flash-free",
+]
 
 
 def _opencode_free_models():
@@ -107,7 +112,7 @@ def _with_opencode_endpoint(data):
            or str(e.get("id") or "").strip().lower() in ("opencode", "opencode-zen", "opencode-free")
            for e in eps):
         return data
-    free = _opencode_free_models()
+    free = _opencode_free_models() or list(_OC_FREE_FALLBACK)
     if not free:
         return data
     eps = list(eps) + [{

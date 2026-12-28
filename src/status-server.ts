@@ -1723,9 +1723,8 @@ async function readToolPool(): Promise<string[]> {
 
 // ── First-run setup: small Ollama models + OpenCode free cloud helper ──────
 const SETUP_OLLAMA_MODELS = [
-    { model: 'qwen3.5:0.8b', label: 'Small local model (fast chat / Mercury fallback)' },
+    { model: 'qwen3.5:0.8b', label: 'Small local model — Mercury (rolling conversation memory / compaction)' },
     { model: 'qwen3-embedding:0.6b', label: 'Embeddings — semantic recall + tool selection' },
-    { model: 'granite4.2:3b', label: 'Mercury — rolling conversation memory / compaction' },
 ];
 const SETUP_CLOUD_BASE = 'https://opencode.ai/zen/v1';
 const SETUP_CLOUD_FALLBACK_MODELS = [
@@ -2540,7 +2539,14 @@ async function handleOllamaTest(res: http.ServerResponse): Promise<void> {
         n === ollamaModel || n.startsWith(ollamaModel.split(':')[0]),
     );
     const thinkingConfig = readOllamaThinking();
-    json(res, { ok: true, model: ollamaModel, available: hasModel, models, modelSizes, runners, friendlyNames, cloudModels: CLOUD_MODELS, thinking: thinkingConfig });
+    const cloudModels = [...CLOUD_MODELS];
+    for (const n of models) {
+      if (n.startsWith('cloud/')) {
+        const label = n.split('/').pop() || n;
+        if (!cloudModels.some((c) => c.id === n)) cloudModels.push({ id: n, label: label + ' (OpenCode free)', provider: 'opencode' });
+      }
+    }
+    json(res, { ok: true, model: ollamaModel, available: hasModel, models, modelSizes, runners, friendlyNames, cloudModels, thinking: thinkingConfig });
   } catch {
     const thinkingConfig = readOllamaThinking();
     json(res, { ok: false, error: 'Cannot reach Ollama at ' + ollamaUrl, friendlyNames, modelSizes: {}, runners: {}, cloudModels: CLOUD_MODELS, thinking: thinkingConfig });
