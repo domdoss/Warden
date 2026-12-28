@@ -14,6 +14,7 @@
  */
 import http from 'http';
 import { execFile } from 'child_process';
+import fs from 'fs';
 import { promisify } from 'util';
 import { getAllTasks, updateTask } from './db.js';
 
@@ -91,6 +92,25 @@ function taskLabel(prompt: unknown, id: string): string {
 }
 
 async function timers(): Promise<Automation[]> {
+    if (process.platform === 'darwin') {
+        const dir = `${process.env.HOME || ''}/Library/LaunchAgents`;
+        let files: string[] = [];
+        try { files = fs.readdirSync(dir).filter((f) => /^com\.warden\..*\.plist$/.test(f)); } catch { /* none */ }
+        return files.map((f) => {
+            const label = f.replace(/\.plist$/, '');
+            return {
+                id: `timer:${label}`,
+                kind: 'timer' as const,
+                label: label.replace(/^com\.warden\./, ''),
+                schedule: 'launchd',
+                enabled: true,
+                lastRun: null,
+                nextRun: null,
+                detail: label,
+                description: `launchd ${label}`,
+            };
+        }).sort((a, b) => a.label.localeCompare(b.label));
+    }
     let rows: any[] = [];
     try {
         const { stdout } = await pexec(
@@ -199,6 +219,13 @@ export async function handleAutomationsRequest(
         const id = String(body?.id || '');
         try {
             if (id.startsWith('timer:')) {
+                if (process.platform === 'darwin') {
+                    const label = id.slice(6);
+                    const uid = process.getuid ? process.getuid() : 501;
+                    await pexec('launchctl', ['kickstart', '-k', `gui/${uid}/${label}`], { timeout: 20000 }).catch(() => undefined);
+                    writeJson(res, 200, { ok: true, id, enabled: true });
+                    return true;
+                }
                 const unit = id.slice(6);
                 const { stdout } = await pexec('systemctl', ['--user', 'is-enabled', unit], {
                     timeout: TIMEOUT,
@@ -232,6 +259,13 @@ export async function handleAutomationsRequest(
         const id = String(body?.id || '');
         try {
             if (id.startsWith('timer:')) {
+                if (process.platform === 'darwin') {
+                    const label = id.slice(6);
+                    const uid = process.getuid ? process.getuid() : 501;
+                    await pexec('launchctl', ['kickstart', '-k', `gui/${uid}/${label}`], { timeout: 30000 });
+                    writeJson(res, 200, { ok: true, id, started: label });
+                    return true;
+                }
                 const unit = id.slice(6);
                 const { stdout } = await pexec(
                     'systemctl',
