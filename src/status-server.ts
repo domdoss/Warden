@@ -6191,6 +6191,26 @@ export function startStatusServer(d: StatusDeps): void {
         setRouterState('task:proposed_project_id', resolved.target.id);
         setRouterState('task:proposed_project_name', resolved.target.name);
         setRouterState('task:briefing_pending', '1');
+        setRouterState('task:phase', 'briefing');
+        setRouterState('task:start_pending', '0');
+        setRouterState('task:handoff_confirmed', '0');
+        setRouterState('task:plan_requested', '');
+        // Show the proposal in chat so the owner can actually read what they
+        // are confirming. Stored as a task-loop notice (bot message) so it
+        // does not wake the chat seat as an owner/automation prompt.
+        try {
+          deps.storeMessage({
+            id: `task-proposal-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+            chat_jid: OWNER_JID,
+            sender: 'task-loop',
+            sender_name: 'Taskmaster',
+            content: `PROPOSED PLAN for ${resolved.target.name} (not started — reply yes to send it to Taskmaster):\n\n${briefing || JSON.stringify(contractRaw)}`,
+            timestamp: new Date().toISOString(),
+            is_from_me: false,
+            is_bot_message: true,
+            idea: '',
+          });
+        } catch { /* best effort */ }
         return json(res, { ok: true, proposed: true, phase: 'briefing', briefingChars: briefing.length, projectId: resolved.target.id, projectName: resolved.target.name, revision });
       }
       // Briefing -> planning: Atlas hands over BOTH the briefing and the target

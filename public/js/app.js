@@ -1662,7 +1662,7 @@
           </div>
           <div class="taskloop-meta" id="tlMeta"></div>
           <div class="setting-row"><label>Concurrent workers</label><select class="select" id="tlWorkers"><option value="1">1 (serial)</option><option value="2">2 (overlap)</option></select><span class="dim" style="font-size:11px">2 needs disjoint task scopes</span></div>
-          <div class="setting-row"><label>Cloud workers</label><select class="select" id="tlCloudWorkers"><option value="0">0 (off)</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select><span class="dim" style="font-size:11px">shared cloud cap: planning, reassessment, escalation</span></div>
+          <div class="setting-row"><label>Vulkan workers</label><select class="select" id="tlCloudWorkers"><option value="0">0 (off)</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select><span class="dim" style="font-size:11px">shared cloud cap: planning, Vulkan workers, escalation</span></div>
           <div class="save-row">
             <button class="btn btn-primary btn-sm" id="btnTlToggle" type="button">START</button>
             <span class="status" id="tlStatus"></span>

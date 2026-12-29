@@ -681,6 +681,7 @@
       loop.enabled, loop.phase, loop.projectId,
       loop.inProgress && loop.inProgress.id, loop.nextTask && loop.nextTask.id,
       loop.model, loop.lastCompletedAt, loop.intervalMinutes,
+      loop.workersLimit, loop.cloudWorkersLimit,
     ]);
     state.loop = loop;
     if (sig !== state.loopSig) {
@@ -740,8 +741,34 @@
         <span>Runs every <b>${esc(String(loop.intervalMinutes || 5))} min</b></span>
         ${lastDone ? `<span>${lastDone}</span>` : ''}
       </div>
+      <div class="loop-workers">
+        <label>Local workers
+          <span class="select-wrap select-wrap--sm"><select id="loopWorkersSel" aria-label="Local workers">${[1, 2].map((n) => `<option value="${n}"${Number(loop.workersLimit || 2) === n ? ' selected' : ''}>${n}</option>`).join('')}</select></span>
+        </label>
+        <label>Vulkan workers
+          <span class="select-wrap select-wrap--sm"><select id="loopCloudWorkersSel" aria-label="Vulkan workers">${[0, 1, 2, 3, 4].map((n) => `<option value="${n}"${Number(loop.cloudWorkersLimit || 0) === n ? ' selected' : ''}>${n}</option>`).join('')}</select></span>
+        </label>
+      </div>
     `;
     $('loopToggle').addEventListener('click', toggleLoop);
+    const lw = $('loopWorkersSel');
+    if (lw) lw.addEventListener('change', async (e) => {
+      try {
+        await api('/api/settings', { method: 'POST', body: { taskLoopWorkers: Number(e.target.value) || 1 } });
+        await loadLoop();
+        renderLoop();
+        toast('Local workers: ' + e.target.value, 'ok');
+      } catch (err) { toast('Workers: ' + err.message, 'err'); renderLoop(); }
+    });
+    const lc = $('loopCloudWorkersSel');
+    if (lc) lc.addEventListener('change', async (e) => {
+      try {
+        await api('/api/settings', { method: 'POST', body: { taskLoopCloudWorkers: Number(e.target.value) || 0 } });
+        await loadLoop();
+        renderLoop();
+        toast('Vulkan workers: ' + e.target.value, 'ok');
+      } catch (err) { toast('Vulkan workers: ' + err.message, 'err'); renderLoop(); }
+    });
   }
 
   async function toggleLoop() {

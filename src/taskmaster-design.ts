@@ -56,6 +56,8 @@ export interface Assignment {
   limits: Limits;
   onStall: string;
   deliver: string;
+  /** Preferred executor seat chosen by Taskmaster: local worker or cloud Vulkan. */
+  worker?: 'local' | 'vulkan';
   existing_id?: string;
   disposition?: string;
   parent_key?: string;
@@ -262,6 +264,7 @@ export function validateAssignment(ass: any, run?: RunDesign | null): string[] {
   if (!String(ass.ref || '').trim()) errs.push('assignment ref is required');
   if (!String(ass.title || '').trim()) errs.push(`assignment ${ass.ref || '?'} missing title`);
   if (!String(ass.description || '').trim() && !String(ass.brief || '').trim()) errs.push(`assignment ${ass.ref || '?'} needs description or brief`);
+  if (ass.worker !== undefined && !['local', 'vulkan'].includes(String(ass.worker))) errs.push(`assignment ${ass.ref || '?'} unknown worker ${String(ass.worker)}`);
   if (!Array.isArray(ass.scope) && !(ass.scope && typeof ass.scope === 'object')) errs.push(`assignment ${ass.ref || '?'} missing scope`);
   const scope = ass.scope || {};
   if (scope && typeof scope === 'object') {
@@ -473,6 +476,7 @@ export function assignmentToTaskItem(ass: Assignment, run?: RunDesign | null): a
     failurePolicy: 'diagnose-before-retry-v1',
     onStall: ass.onStall,
     deliver: ass.deliver,
+    worker: ass.worker === 'vulkan' ? 'vulkan' : 'local',
     designRef: run?.objective?.slice(0, 120),
   };
   return {

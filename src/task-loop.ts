@@ -64,8 +64,6 @@ const PRIORITY_RANK: Record<string, number> = { urgent: 0, high: 1, medium: 2, l
 export interface TaskLoopDeps {
   runWorker(prompt: string, model: string, opts?: { tools?: string[]; attemptId?: string; taskId?: string; projectId?: string }): Promise<{ content: string; exitCode: number | null; reportedError?: string | null; status?: string | null }>;
   notify(text: string, senderName?: string): void;
-  /** Deliver a message the chat seat (Atlas) picks up and answers. */
-  wakeSeat?: (text: string) => void;
   /** Kill the live worker child (STOP button / loop disabled). */
   killWorker?: () => void;
   /** Taskmaster's revised description is a recovery suggestion only.
@@ -172,6 +170,8 @@ export interface EscalationRecord {
   summary: string;
   at: number;
   startedAt?: number;
+  /** True when Taskmaster assigned this task directly to Vulkan. */
+  direct?: boolean;
 }
 
 export interface TaskLoopState {
@@ -215,6 +215,8 @@ export interface TaskLoopState {
   buildProbes?: Record<string, { fingerprint: string; ok: boolean; output: string; at: number }>;
   /** Fingerprint of workspace before a task's worker ran (handoff baseline). */
   baselineFingerprints?: Record<string, string>;
+  /** One automatic Taskmaster re-open per task when a review blocker pauses the plan. */
+  reviewReplans?: Record<string, number>;
 }
 
 /**
@@ -1177,6 +1179,42 @@ function vulkanModel(): string {
   return (getRouterState('vulkan:model') || '').trim().replace(/^local:/, '').trim();
 }
 
+function taskAssignedToVulkan(task: WorkTask): boolean {
+  try {
+    const h = JSON.parse(String((task as any).harness || '{}'));
+    const w = String(h?.worker || '').toLowerCase();
+    return w === 'vulkan' || w === 'cloud';
+  } catch { return false; }
+}
+
+function ensureAssignedVulkanEscalations(run: Run, queue: Queue): boolean {
+  const { state } = run;
+  state.escalations ??= {};
+  let changed = false;
+  const model = vulkanModel();
+  if (!model) return false;
+  const cloud = isCloudModel(model);
+  if (cloud && getCloudWorkersLimit() <= 0) return false;
+  for (const task of queue.live) {
+    if (task.status !== 'pending' || !queue.ready(task) || Number(task.deferred)) continue;
+    if (!taskAssignedToVulkan(task)) continue;
+    if (state.escalations[task.id]) continue;
+    state.escalations[task.id] = {
+      used: true,
+      status: 'pending',
+      model,
+      cloud,
+      diagnostic: `Taskmaster assigned this assignment to Vulkan (exceeds local executor capability): ${oneLine(task.description || task.title, 600)}`,
+      summary: oneLine(task.summary || task.title, 500),
+      at: Date.now(),
+      direct: true,
+    };
+    changed = true;
+  }
+  if (changed) writeTaskLoopState(state);
+  return changed;
+}
+
 function escalationTargetFor(run: Run, task: WorkTask): { model: string; cloud: boolean } | null {
   const existing = run.state.escalations?.[task.id];
   if (existing?.used) return null;
@@ -1344,13 +1382,19 @@ function buildWorkerPrompt(task: WorkTask, run: Run, checklist: string, attempt?
   }
   const esc = attempt?.escalation ? state.escalations?.[task.id] : undefined;
   const escalationLines = esc
-    ? [
-        `Escalation attempt: the previous worker (${attempt?.previousModel || workerModel(run.cfg)}) failed this task; this is the single escalation attempt on ${attempt?.model || esc.model}.`,
-        `Failing diagnostic:
+    ? esc.direct
+      ? [
+          `Vulkan assignment: Taskmaster assigned this task to the Vulkan cloud seat (${attempt?.model || esc.model}); local workers continue in parallel.`,
+          `Taskmaster context: ${String(esc.diagnostic || '').slice(-3500)}`,
+          'Solve the task end-to-end within the approved scope/checks; if blocked, end with BLOCKED: <specific failure and what you tried>.',
+        ]
+      : [
+          `Escalation attempt: the previous worker (${attempt?.previousModel || workerModel(run.cfg)}) failed this task; this is the single escalation attempt on ${attempt?.model || esc.model}.`,
+          `Failing diagnostic:
 ${String(esc.diagnostic || '').slice(-3500)}`,
-        `Previous summary: ${String(esc.summary || '').slice(-1200)}`,
-        'Diagnose the failing diagnostic first. Use a different approach; if the same failure cannot be overcome, end with BLOCKED: <specific failure and what you tried>.',
-      ]
+          `Previous summary: ${String(esc.summary || '').slice(-1200)}`,
+          'Diagnose the failing diagnostic first. Use a different approach; if the same failure cannot be overcome, end with BLOCKED: <specific failure and what you tried>.',
+        ]
     : [];
   return [
     `Warden job ${jobId} | [${task.id}] ${task.title} | Working directory: ${cwd}`,
@@ -2962,6 +3006,43 @@ export function classifyReviewBlocker(summary: string): 'infrastructure' | 'owne
   return 'product';
 }
 
+function requeueReviewBlockersForTaskmaster(run: Run): boolean {
+  const { state, projectId } = run;
+  state.reviewReplans ??= {};
+  const targets = projectTasksFor(projectId).filter((t) => {
+    if (t.status !== 'review') return false;
+    if ((state.reviewReplans?.[t.id] || 0) >= 1) return false;
+    return classifyReviewBlocker(t.summary || '') !== 'owner';
+  });
+  if (!targets.length) return false;
+  for (const t of targets) {
+    state.reviewReplans[t.id] = 1;
+    const lkey = lineageKey(t);
+    state.lineageRounds ??= {};
+    state.replanRetries ??= {};
+    state.lineageStarts ??= {};
+    // Give Taskmaster one fresh reassessment while keeping the lineage counters
+    // intact (reset only to the last allowed round/attempt, not to zero).
+    state.lineageRounds[lkey] = Math.min(Number(state.lineageRounds[lkey] || 0), MAX_TASK_REASSESSMENTS - 1);
+    state.replanRetries[t.id] = Math.min(Number(state.replanRetries[t.id] || 0), MAX_TASK_REASSESSMENTS - 1);
+    state.lineageStarts[lkey] = Math.min(Number(state.lineageStarts[lkey] || 0), MAX_WORKER_ATTEMPTS - 1);
+    if (state.failedRetries) delete state.failedRetries[t.id];
+    updateWorkTask(t.id, {
+      status: 'failed',
+      summary: `Review blocker reopened for Taskmaster reassessment: ${oneLine(t.summary || t.title, 360)}`,
+    } as any);
+    recordDecision(run, {
+      gap: `Review-blocked task [${t.id}] needs a fresh Taskmaster revision`,
+      action: 'replan',
+      expected: `Taskmaster reassesses [${t.id}] and replaces or splits the assignment`,
+      taskId: t.id,
+    });
+    notify(run, `↻ [${t.id}] Review blocker reopened — asking Taskmaster for a fresh revision.`);
+  }
+  writeTaskLoopState(state);
+  return true;
+}
+
 function recoverInfrastructureReviews(run: Run): boolean {
   const { state, projectId } = run;
   state.infraAllowances ??= {};
@@ -3229,6 +3310,7 @@ function finishPlan(run: Run, summary: string): null {
   state.lineageRounds = {};
   state.lineageStarts = {};
   state.escalations = {};
+  state.reviewReplans = {};
   state.validatedSig = undefined;
   state.budgetStartedAt = null;
   state.budgetTurns = 0;
@@ -3370,10 +3452,6 @@ async function advance(run: Run): Promise<number | null> {
   const sample = (blockers.length ? blockers : remaining).slice(0, 6)
     .map(t => `[${t.id}] ${queue.blockers.get(t.id) || oneLine(t.title, 60)}`);
   const message = `Resolve blocked prerequisites: ${sample.join(', ')}.`;
-  if (notifySeatOnStart && run.deps.wakeSeat) {
-    notifySeatOnStart = false;
-    try { run.deps.wakeSeat(message); } catch { /* status and plan still record the blocker */ }
-  }
   return pausePlan(run, message);
 }
 
@@ -3733,6 +3811,7 @@ async function runCoordinator(run: Run): Promise<number | null> {
     }
     if (reconcileObjective(run, queue)) continue;
     if (await preferHostObservation(run, queue)) continue;
+    ensureAssignedVulkanEscalations(run, queue);
     // Claim local and cloud attempts from their independent pools. Failed
     // tasks marked for escalation become pending with a pinned escalation model
     // and are claimed here without waiting for every local task to finish.
@@ -3807,13 +3886,13 @@ async function runCoordinator(run: Run): Promise<number | null> {
       if (!ownsPlan(run)) return null;
       continue;
     }
+    if (blockers.length && requeueReviewBlockersForTaskmaster(run)) {
+      if (!ownsPlan(run)) return null;
+      continue;
+    }
     const sample = (blockers.length ? blockers : remaining).slice(0, 6)
       .map((t) => `[${t.id}] ${queue.blockers.get(t.id) || oneLine(t.title, 60)}`);
     const message = `Resolve blocked prerequisites: ${sample.join(', ')}.`;
-    if (notifySeatOnStart && run.deps.wakeSeat) {
-      notifySeatOnStart = false;
-      try { run.deps.wakeSeat(message); } catch { /* status and plan still record the blocker */ }
-    }
     return pausePlan(run, message);
   }
   return null;
