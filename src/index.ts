@@ -4126,6 +4126,7 @@ async function runTaskmasterPlanning(): Promise<void> {
     logger.info({ projectId: active.id, tasksApplied: appliedTaskCount }, 'task mode: committed Taskmaster two-pass plan');
   } catch (err) {
     planFailed = true;
+    workerSummary = `Planning error: ${String((err as any)?.message || err).slice(0, 500)}`;
     logger.warn({ err }, 'task mode: Taskmaster planning failed');
   } finally {
     if (tmHeartbeat) clearInterval(tmHeartbeat);
@@ -4165,7 +4166,9 @@ async function runTaskmasterPlanning(): Promise<void> {
   try {
     const content = planChanged
       ? `Taskmaster finished the plan update.${workerSummary ? ` Summary: ${workerSummary}` : ''} Report to the owner what changed and ask whether to start it (yes / hit START).`
-      : `Taskmaster finished but made NO changes to any project/task (plan unchanged).${workerSummary ? ` It said: ${workerSummary}` : ''} Do NOT say the plan was authored and do NOT ask to start the loop. Tell the owner planning FAILED and nothing was written.`;
+      : planFailed
+        ? `Taskmaster planning FAILED: ${workerSummary || 'unknown error'}. Nothing was written to any project/task. Do NOT say the plan was authored and do NOT ask to start the loop. Tell the owner planning failed and include this error.`
+        : `Taskmaster finished but made NO changes to any project/task (plan unchanged).${workerSummary ? ` It said: ${workerSummary}` : ''} Do NOT say the plan was authored and do NOT ask to start the loop. Tell the owner planning FAILED and nothing was written.`;
     storeMessage({
       id: `taskmaster-result-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       chat_jid: OWNER_JID,
