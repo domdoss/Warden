@@ -1049,6 +1049,10 @@ function getStatusData() {
     },
     progress: getProgressHistory(),
     chatLocked: getChatLock(),
+    taskMode: {
+      enabled: getRouterState('task:mode') === '1',
+      phase: getRouterState('task:phase') || '',
+    },
     groups: groupList,
     timestamp: new Date().toISOString(),
     ollamaChatModel: process.env.OLLAMA_CHAT_MODEL || OLLAMA_CHAT_MODEL,

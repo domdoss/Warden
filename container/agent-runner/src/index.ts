@@ -4244,25 +4244,6 @@ async function runSubAgentInner(
             if (m.thinking) iterThinking += String(m.thinking);
             if (m.content) iterContent += String(m.content);
             if (Array.isArray(m.tool_calls) && m.tool_calls.length) streamToolCallSeen = true;
-            // Narration watchdog: >NARRATION_MAX_CHARS of content with zero
-            // tool-call chunks means the model is writing prose instead of
-            // acting (atlas-10gs narrated a Reddit plan for minutes mid-stream;
-            // the intent nudge below only fires at stream END). Volume-based,
-            // not time-based: a slow local model emitting a big tool-call
-            // payload never trips it (tool_calls chunks arrive from the start),
-            // and thinking is exempt — only CONTENT counts. Abort the stream,
-            // inject an act-now nudge, and the catch retries the iteration
-            // immediately. Capped per run so a prose-happy model can't ping-pong.
-            if (!noToolAgent && !streamToolCallSeen && !narrationFired && iterContent.length > NARRATION_MAX_CHARS
-                && narrationNudges < NARRATION_MAX_NUDGES && !abortFlag?.aborted) {
-                narrationFired = true;
-                narrationNudges++;
-                abortFlag?.nudges?.push(`NUDGE: You have written ${iterContent.length} characters of prose this turn without a single tool call. In a sub-agent turn, prose is not progress. Either make the tool call that does the work NOW (in this turn), or — if the task is genuinely complete — end with a short final report of the result. Never narrate plans or describe actions instead of performing them.`);
-                log(`[${agentName}] Narration nudge ${narrationNudges}/${NARRATION_MAX_NUDGES}: ${iterContent.length} content chars, no tool-call chunks — aborting stream, retrying iteration ${i + 1}`);
-                writeStatus({ phase: agentName, label: `${agentName}: narration without action (${iterContent.length} chars) — nudging to act`, ts: Date.now() });
-                try { silenceController.abort(); } catch { /* already aborted */ }
-                return;
-            }
             // Accumulate a capped streaming transcript on the job record so
             // Oversight can show the live output / thinking / tool calls.
             if (job) {
@@ -4364,7 +4345,7 @@ async function runSubAgentInner(
                 messages,
                 tools: iterTools,
                 options: {
-                    num_predict: noToolAgent ? Math.max(maxOutput('subagent'), 65536) : maxOutput('subagent'), temperature, num_ctx: resolvedCtx,
+                    num_predict: /^cloud\//i.test(String(model || '')) ? Math.max(maxOutput('subagent'), 131072) : noToolAgent ? Math.max(maxOutput('subagent'), 65536) : maxOutput('subagent'), temperature, num_ctx: resolvedCtx,
                     ...qwenSampling(model, subThink), ...graniteSampling(model),
                     // Iris (the granite-3B toolcall model) runs on CPU on purpose.
                     // It only emits short JSON tool calls, so CPU is fast enough,
@@ -4678,7 +4659,18 @@ async function runSubAgentInner(
                 // error, like the degenerate-output guard below, so the orchestrator
                 // does not relay a fake success to the user.
                 const ran = [...new Set(toolsRun)];
-                const content = (data.message?.content || '').trim()
+                const rawFinal = (data.message?.content || '').trim();
+                // Taskmaster must finish with a JSON object. If the model stopped
+                // after tool work with empty/prose output, nudge it back in the
+                // SAME context to emit the JSON instead of ending the pass as
+                // malformed (which forced a fresh context/exploration).
+                if (agentName === 'taskmaster' && i + 1 < cap
+                    && (!rawFinal || (!rawFinal.startsWith('{') && !rawFinal.startsWith('[') && !rawFinal.startsWith('```')))) {
+                    log(`[taskmaster] final output was not JSON (${rawFinal.length} chars) — nudging same context to emit JSON`);
+                    messages.push({ role: 'user', content: 'You have finished inspecting. Now return the required answer as ONE JSON object and NOTHING else — no prose, no markdown summary, no "Done" message. Use the context you already gathered; do not repeat tool exploration.' });
+                    continue;
+                }
+                const content = rawFinal
                     || (ran.length ? `Done. Actions taken: ${ran.join(', ')}.`
                         : `Error: the ${agentName} sub-agent produced no output and ran no tools — the task did not happen. Tell the user it failed or retry with a clearer brief; do not claim success.`);
                 // Degenerate-result guard: pure punctuation / symbol soup (e.g. 31
@@ -4788,7 +4780,10 @@ async function runSubAgentInner(
                 log(`[${agentName}] Context overflow (400) — not retrying identical request`);
                 return { content: `${agentName} stopped: context window exceeded. The task's history was too large for the model. Do not retry the same request; checkpoint and continue in a fresh context.`, modifiedFiles: [...modifiedFiles] };
             }
-            const transient = /overloaded|rate.?limit|Service Unavailable|HTTP 5\d\d|\b50[023]\b|fetch failed|ECONNRESET|ECONNREFUSED|ETIMEDOUT|timeout|Stream silent|terminated|abort/i.test(errMsg);
+            // Retry every model/provider error (including 400s) with backoff rather
+            // than giving up the whole job on the first hiccup. Context overflow is
+            // handled above because retrying it unchanged can never succeed.
+            const transient = true;
             if (transient && transientRetries < 3) {
                 transientRetries++;
                 const backoffS = [8, 20, 40][transientRetries - 1];
@@ -5462,7 +5457,7 @@ const marmRecallSection = marmEnabled
         // entries at all — it cannot see or work with task-mode tools.
         const taskModeActive = !!TASK_PHASE;
         const taskRouting = taskModeActive
-              ? '"project":"task work (work tasks, the task loop, the goal) is TASK MODE — you cannot create or edit tasks directly. When the owner asks to plan or change tasks or run the task loop: enter task mode (see task_mode) — the Taskmaster agent makes the goal + tasks and asks before starting execution.","task_loop":"finish the work tasks / run the task loop (e.g. \'finish them tonight\' → arm it for a time: curl -s -X POST http://127.0.0.1:3200/api/task-loop -H \'Content-Type: application/json\' -d \'{\"enabled\":true,\"armedAt\":\"<local ISO like 2026-12-14T22:00:00>\"}\'; or now/recurring with {\"enabled\":true,\"intervalMinutes\":5}; GET /api/task-loop shows openCount, inProgress, nextTask). The loop picks the next open work task, tests it, marks it completed, and repeats until the list is empty; to stop loop mode: POST {\"enabled\":false}","task_mode":"enter/leave task mode (the planning phase of the task loop): curl -s -X POST http://127.0.0.1:3200/api/task-mode -H \'Content-Type: application/json\' -d \'{\"enabled\":true}\' turns task mode ON (briefing phase — work the task out with the owner). Atlas ONLY proposes. FIRST ask the owner whether this is a new task/project or an existing project: if existing, list GET /api/projects and have the owner pick the project_id; if new, create it with POST /api/projects and use the returned project.id. Only AFTER the target project is set/created: write the briefing in chat, call curl -s -X POST http://127.0.0.1:3200/api/task-mode/propose -H \'Content-Type: application/json\' -d \'{\"briefing\":\"<the proposed plan in full>\",\"project_id\":\"<target project id>\"}\', and ask the owner to confirm. ONLY in a later turn after the owner explicitly confirms, call curl -s -X POST http://127.0.0.1:3200/api/task-mode/plan -H \'Content-Type: application/json\' -d \'{\"briefing\":\"<the agreed plan in full>\"}\' to hand off to Taskmaster, then reply once that planning is starting. Never call /plan in the same turn as the proposal; never poll for a job id; never author the task loop prompt, goal or tasks yourself — that is Taskmaster only job. {\"enabled\":false} turns it off",'
+              ? '"project":"task work (work tasks, the task loop, the goal) is TASK MODE — you cannot create or edit tasks directly. When the owner asks to plan or change tasks or run the task loop: enter task mode (see task_mode) — the Taskmaster agent makes the goal + tasks and asks before starting execution.","task_loop":"finish the work tasks / run the task loop (e.g. \'finish them tonight\' → arm it for a time: curl -s -X POST http://127.0.0.1:3200/api/task-loop -H \'Content-Type: application/json\' -d \'{\"enabled\":true,\"armedAt\":\"<local ISO like 2026-12-14T22:00:00>\"}\'; or now/recurring with {\"enabled\":true,\"intervalMinutes\":5}; GET /api/task-loop shows openCount, inProgress, nextTask). The loop picks the next open work task, tests it, marks it completed, and repeats until the list is empty; to stop loop mode: POST {\"enabled\":false}","task_mode":"enter/leave task mode (the planning phase of the task loop): curl -s -X POST http://127.0.0.1:3200/api/task-mode -H \'Content-Type: application/json\' -d \'{\"enabled\":true}\' turns task mode ON (briefing phase — work the task out with the owner). Atlas ONLY proposes. FIRST ask the owner whether this is a new task/project or an existing project: if existing, list GET /api/projects and have the owner pick the project_id; if new, create it with POST /api/projects and use the returned project.id. Only AFTER the target project is set/created: write the briefing in chat, call curl -s -X POST http://127.0.0.1:3200/api/task-mode/propose -H \'Content-Type: application/json\' -d \'{\"briefing\":\"<the proposed plan in full>\",\"project_id\":\"<target project id>\"}\', and ask the owner to confirm. If you pass a contract, its goal/scope/output must describe the actual project work to implement in the project working directory (never meta-work like "author a task list/goal", never planning artifacts), with working_directory/repo_root set to the project repo and all paths relative. ONLY in a later turn after the owner explicitly confirms, call curl -s -X POST http://127.0.0.1:3200/api/task-mode/plan -H \'Content-Type: application/json\' -d \'{\"briefing\":\"<the agreed plan in full>\"}\' to hand off to Taskmaster, then reply once that planning is starting. Never call /plan in the same turn as the proposal; never poll for a job id; never author the task loop prompt, goal or tasks yourself — that is Taskmaster only job. {\"enabled\":false} turns it off",'
               : '"task_loop":"run/start/stop the task loop when the owner explicitly asks (e.g. run the loop / start the loop): curl -s -X POST http://127.0.0.1:3200/api/task-loop -H \'Content-Type: application/json\' -d \'{\"enabled\":true}\' starts the loop on the active project queue; POST {\"enabled\":false} stops it. Only do this when the owner explicitly asks to run/start/stop the loop.","task_mode":"task mode is OFF (also called plan mode in chat). When the owner asks to turn on / enter / start task mode or plan mode: run curl -s -X POST http://127.0.0.1:3200/api/task-mode -H \'Content-Type: application/json\' -d \'{\"enabled\":true}\', check the JSON shows enabled:true, then reply exactly: TASK MODE on — is this a new task/project, or part of an existing project? Never claim it is on without calling the endpoint. Activation only — do NOT touch projects, tasks, goal, prompt or the task loop.",';
         const modeBlock = '\n\n{"crew":{\n'
               + crewBlock()
@@ -7994,7 +7989,7 @@ You have real web tools: WebSearch, WebFetch, browser_navigate, browser_snapshot
 
 Be efficient: act on the first turn; don't narrate a plan without doing it.`;
 
-const TASKMASTER_PLAN_PROMPT = `You are Warden's Taskmaster — the Plan pass. You design the working method for this request. A separate execution worker will use your design inside Warden. Your main work is deciding how that worker can produce a genuinely useful result. The handover names the execution worker profile this plan is for (the selected worker model and whether it is local/small or cloud). Plan for that supplied profile — never assume or hardcode a model name, and never design for yourself instead of the worker. You can use, combine or ignore optional skills. Invent a suitable method when none exists.
+const TASKMASTER_PLAN_PROMPT = `You are Warden's Taskmaster — the Plan pass. You have workspace tools (Read, Grep, Glob, Bash, etc.) — use them to inspect the actual project files instead of asking the owner for source material; stay read-only during planning. Use MARM memory tools when available: mcp__marm__marm_smart_recall with search_all:true and include_logs:true for project history/decisions, mcp__marm__marm_code_context for Warden symbols, and mcp__marm__marm_graph_impact before proposing changes to Warden's own code. You design the working method for this request. A separate execution worker will use your design inside Warden. Your main work is deciding how that worker can produce a genuinely useful result. The handover names the execution worker profile this plan is for (the selected worker model and whether it is local/small or cloud). Plan for that supplied profile — never assume or hardcode a model name, and never design for yourself instead of the worker. You can use, combine or ignore optional skills. Invent a suitable method when none exists.
 
 Read the owner request, constraints, source references, known facts, assumptions, taskmaster design draft, execution worker profile and available capabilities. Identify the user's next decision or action. Imagine one result that looks complete but fails them. Design a way to detect it. Choose which facts matter, what belongs together, which observations would change the method, what the worker may decide and what would justify stopping. Give a short practical reason for consequential choices.
 
@@ -8008,7 +8003,7 @@ Return ONE JSON object and NOTHING else:
 - completed design: {"kind":"design","run":{"schemaVersion":1,"objective":"...","ownerRefs":["..."],"outcomes":[{"id":"R1","label":"...","criteria":[{"id":"req-...","meaning":"..."}]}],"brief":"...","rationale":"...","reconsiderIf":"...","finish":"..."},"skills":[{"name":"kebab-case","description":"when to use it","steps":["..."]}]}
 Use the owner's exact words where precision matters. Preserve existing requirement IDs; invent meaningful stable R... and req-... IDs only when none exist. Keep simple jobs small. Do not add scope the briefing does not ask for, and do not drop any requirement.`;
 
-const TASKMASTER_TASKS_PROMPT = `You are Warden's Taskmaster — the Assignments pass. You have an accepted RunDesign draft, owner constraints, available connections, limits, execution worker profile and existing work. Break the accepted design into many small, independently verifiable assignments sized for ONE focused worker session each. A multi-subsystem feature normally needs 15-60 assignments, not a handful — never collapse an outcome or subsystem into one giant assignment. If one assignment would touch multiple independent subsystems, many files, or need several unrelated checks, split it into separate ordered assignments with explicit dependencies. Preserve everything the design is trying to accomplish; each assignment should have one narrow intent, one primary outcome, a small write scope, and at least one concrete check/observation proving its slice. Size assignments for the execution worker profile supplied in the handover; do not hardcode or assume a model name.
+const TASKMASTER_TASKS_PROMPT = `You are Warden's Taskmaster — the Assignments pass. You have workspace tools (Read, Grep, Glob, Bash, etc.) — inspect the actual project files directly and stay read-only. Use MARM memory tools when available: mcp__marm__marm_smart_recall with search_all:true and include_logs:true for project history/decisions, and mcp__marm__marm_code_context for Warden symbols. You have an accepted RunDesign draft, owner constraints, available connections, limits, execution worker profile and existing work. Break the accepted design into many small, independently verifiable assignments sized for ONE focused worker session each. A multi-subsystem feature normally needs 15-60 assignments, not a handful — never collapse an outcome or subsystem into one giant assignment. If one assignment would touch multiple independent subsystems, many files, or need several unrelated checks, split it into separate ordered assignments with explicit dependencies. Preserve everything the design is trying to accomplish; each assignment should have one narrow intent, one primary outcome, a small write scope, and at least one concrete check/observation proving its slice. Size assignments for the execution worker profile supplied in the handover; do not hardcode or assume a model name.
 
 Use dependsOn only for semantic dependencies: add an edge when a real consumer needs that assignment's result. An ordering preference is priority, not a dependency; shared resources belong in resources, not dependsOn. Do not create an accidental total chain — independent assignments remain parallel.
 
@@ -8017,9 +8012,9 @@ For each assignment identify the intended outcome and stable criteria, useful in
 Each check stage names the observation it can actually support. Keep launch instructions in stage bindings alone. Include prerequisites for final checks. Account for every original criterion. Do not silently drop uncertain requirements. Empty scope.write and scope.tools arrays are valid; never widen permissions or add a capability the design did not request. Never run a full suite unless the stage breadth is final and the design is a final integration check.
 
 Available stage shapes (host-bound operations):
-- {"id":"...","kind":"host_check","operation":"project.build|targeted-test|fullTest|artifact.check|shell.command","args":["..."],"command":"optional","workspaceRef":"project","breadth":"targeted|build|final","expectedExit":0,"observations":[...],"timeoutS":90}
+- {"id":"...","kind":"host_check","operation":"project.build|targeted-test|fullTest|artifact.check","args":["..."],"workspaceRef":"project","breadth":"targeted|build|final","expectedExit":0,"observations":[...],"timeoutS":90}
 - {"id":"...","kind":"review|observe","operation":"review_draft|observe","inputRefs":[...],"observations":[...],"timeoutS":90}
-Never invent commands, checks, permissions or owner answers. If the design contains open questions, they are unknown, not answered.
+All scope and stage paths must be project-relative (never /tmp or absolute paths). Never use shell.command stages. Never invent commands, checks, permissions or owner answers. If the design contains open questions, they are unknown, not answered.
 
 Return ONE JSON object and NOTHING else:
 {"assignments":[{"ref":"a1","title":"...","description":"...","brief":"...","worker":"local|vulkan","outcomeIds":["R1"],"criterionIds":["req-..."],"inputRefs":["..."],"dependsOn":[],"resources":[{"ref":"...","mode":"shared|exclusive"}],"scope":{"read":["..."],"write":["..."],"tools":["Read","Edit","HostCheck"]},"stages":[{"id":"...","kind":"host_check","operation":"...","args":["..."],"breadth":"targeted","expectedExit":0,"observations":[{"criterionId":"req-...","expect":"..."}],"timeoutS":90}],"limits":{"attemptS":600,"checkS":300,"attemptsPerRevision":2,"maxReassessments":3,"stalledRuns":3},"onStall":"...","deliver":"..."}]}
@@ -8030,7 +8025,7 @@ const TASKMASTER_REASSESS_PROMPT = `You are Warden's Taskmaster — the Reassess
 Never weaken criteria, lower the standard, remove a failing final gate or grant new access to obtain a pass. Repeating the same method under a new title is insufficient. Do not invent commands, observations, permissions or owner answers. If you cannot revise responsibly, say why.
 
 Return ONE JSON object and NOTHING else with exactly one disposition for each requested assignment:
-{"repairs":[{"ref":"<task id>","id":"<task id>","reason":"specific diagnosis","kind":"revise","replacement":{"ref":"<task id>","title":"...","description":"...","brief":"...","worker":"local|vulkan","outcomeIds":["R1"],"criterionIds":["req-..."],"inputRefs":[],"dependsOn":[],"resources":[],"scope":{"read":[],"write":[],"tools":[]},"stages":[{"id":"<unique non-empty stage id>","kind":"host_check","operation":"project.build|targeted-test|fullTest|artifact.check|shell.command|review|observe","args":["..."],"command":"optional","workspaceRef":"project","breadth":"targeted|build|final","expectedExit":0,"observations":[{"criterionId":"req-...","expect":"..."}],"timeoutS":90}],"limits":{"attemptS":600,"checkS":300,"attemptsPerRevision":2,"maxReassessments":3,"stalledRuns":3},"onStall":"...","deliver":"..."}}]}
+{"repairs":[{"ref":"<task id>","id":"<task id>","reason":"specific diagnosis","kind":"revise","replacement":{"ref":"<task id>","title":"...","description":"...","brief":"...","worker":"local|vulkan","outcomeIds":["R1"],"criterionIds":["req-..."],"inputRefs":[],"dependsOn":[],"resources":[],"scope":{"read":[],"write":[],"tools":[]},"stages":[{"id":"<unique non-empty stage id>","kind":"host_check","operation":"project.build|targeted-test|fullTest|artifact.check|review|observe","args":["..."],"command":"optional","workspaceRef":"project","breadth":"targeted|build|final","expectedExit":0,"observations":[{"criterionId":"req-...","expect":"..."}],"timeoutS":90}],"limits":{"attemptS":600,"checkS":300,"attemptsPerRevision":2,"maxReassessments":3,"stalledRuns":3},"onStall":"...","deliver":"..."}}]}
 Repair kinds: revise (complete replacement Assignment; switch worker to vulkan when the local model failed or the task is beyond it — local failures should usually become Vulkan assignments), diagnostic (name the smallest observation that will settle the diagnosis as observation), question (question + changes), unresolved (reason why). A revise replacement MUST be complete: every stage needs a unique non-empty "id", "operation", valid "observations", and "timeoutS"; every assignment needs scope.read/write/tools arrays, limits, onStall and deliver. An omitted task stays failed and consumes a round.`;
 
 async function main() {
@@ -8283,10 +8278,36 @@ async function main() {
     // transcript + goal + task list), the taskmaster model, the project tool.
     if (containerInput.agent === 'taskmaster') {
         try {
-            // Taskmaster is tool-free by design: Atlas gathers the grounded
-            // context (files, memory, research) and includes it in the
-            // handover briefing; Taskmaster reasons over it and returns JSON.
-            const toolsDefs: any[] = [];
+            // Give Taskmaster the workspace toolset plus MARM memory/code
+            // tools so it can inspect the project and recall context directly.
+            const tmReadOnly = new Set(['Read', 'Grep', 'Glob', 'Bash', 'LS']);
+            let tmTools = (SUBAGENT_TOOL_DEFS.get('atlas') || []).filter(
+                (t: any) => tmReadOnly.has(String(t?.function?.name || '')),
+            );
+            try {
+                const { getOrCreateMcpClient } = await import('./mcp-client.js');
+                const marmClient = await getOrCreateMcpClient('marm');
+                const skills = await loadSkills({ mcpClients: [marmClient] });
+                const clients = new Map<string, any>();
+                clients.set(marmClient.config.name, marmClient);
+                const initiallyActive = new Set<string>(['core']);
+                for (const sk of skills) if (sk.source === 'mcp' && sk.name) initiallyActive.add(sk.name);
+                skillState = { skills, active: initiallyActive, clients };
+                const marmAllowed = new Set([
+                    'mcp__marm__marm_smart_recall', 'mcp__marm__marm_code_context',
+                    'mcp__marm__marm_code_lookup', 'mcp__marm__marm_graph_trace',
+                    'mcp__marm__marm_graph_impact', 'mcp__marm__marm_concept_recall',
+                ]);
+                const marmExtra = mcpToolDefsForServers(['marm']).filter(
+                    (t: any) => marmAllowed.has(String(t?.function?.name || '')),
+                );
+                const seenTm = new Set(tmTools.map((t: any) => t?.function?.name));
+                tmTools = [...tmTools, ...marmExtra.filter((t: any) => !seenTm.has(t?.function?.name))];
+                log(`[taskmaster] Merged ${marmExtra.length} MARM/MCP tool(s)`);
+            } catch (err: any) {
+                log(`[taskmaster] MARM MCP load failed: ${err?.message || err}`);
+            }
+            const toolsDefs: any[] = tmTools;
             const rawTmPrompt = String(containerInput.prompt || '');
             const tmPassTasks = /^\[TASKMASTER_PASS:tasks\]\s*/i.test(rawTmPrompt);
             const tmPassReassess = /^\[TASKMASTER_PASS:reassess\]\s*/i.test(rawTmPrompt);

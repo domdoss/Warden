@@ -407,7 +407,6 @@
   function updateOverlay() {
     // Never block the Work view while a request/task is running; sending stays
     // guarded by state.busy, but the owner can inspect the current request.
-    if ($('busyOverlay')) $('busyOverlay').hidden = true;
     document.body.classList.remove('is-locked');
     state.overlayShown = false;
   }
@@ -681,7 +680,8 @@
       loop.enabled, loop.phase, loop.projectId,
       loop.inProgress && loop.inProgress.id, loop.nextTask && loop.nextTask.id,
       loop.model, loop.lastCompletedAt, loop.intervalMinutes,
-      loop.workersLimit, loop.cloudWorkersLimit,
+      loop.workersLimit, loop.cloudWorkersLimit, loop.cloudActive,
+      JSON.stringify((loop.cloudRequests || []).map((r) => [r.id, r.kind, r.model, r.label, r.startedAt])),
     ]);
     state.loop = loop;
     if (sig !== state.loopSig) {
@@ -738,6 +738,7 @@
         <span>Task loop <b>${esc(optLabel(state.models.taskloop) || 'Atlas (inherit)')}</b></span>
         ${tmCloud ? '<span class="cloud-note">Taskmaster cloud — plans without local VRAM.</span>' : ''}
         ${vkCloud ? '<span class="cloud-note">Vulkan cloud — handles escalated failures.</span>' : ''}
+        <span>Cloud <b>${esc(String(Number(loop.cloudActive || 0) + '/' + Number(loop.cloudWorkersLimit || 0)))}</b>${(loop.cloudRequests || []).length ? ' <span class="dim">' + esc((loop.cloudRequests || []).map((r) => String(r.kind || 'cloud') + ' ' + String(r.model || '').replace(/^cloud\//, '')).join(', ')) + '</span>' : ''}</span>
         <span>Runs every <b>${esc(String(loop.intervalMinutes || 5))} min</b></span>
         ${lastDone ? `<span>${lastDone}</span>` : ''}
       </div>

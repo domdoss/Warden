@@ -3,6 +3,8 @@
 export const OWNER_JID = 'owner@local';
 
 export interface AgentInput {
+  /** True for internal handoff turns whose streamed text must not reach chat. */
+  silentTurn?: boolean;
   prompt: string;
   conversationId?: string;
   /** Optional per-step tool subset (names). When set, the runner exposes only these tools. */

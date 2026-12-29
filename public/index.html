@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex, nofollow">
 <title>Warden OS</title>
 <script>if (location.protocol !== 'file:') document.write('<base href="/">');</script>
-<link rel="stylesheet" href="css/style.css?v=10">
+<link rel="stylesheet" href="css/style.css?v=11">
 <!-- Prefetch all help pages in parallel in the background so they open
      instantly when the user clicks a help link. -->
 <link rel="prefetch" href="help/not-a-chatbot.html">
@@ -205,6 +205,7 @@
       <section class="view active" id="view-chat">
         <div class="chat">
           <div id="chatLockBanner" role="status" style="display:none"><span id="chatLockBannerText"></span></div>
+          <div id="planBanner" class="plan-banner" role="status" style="display:none"><span id="planBannerText">Task mode on</span></div>
           <div class="messages" id="messages">
             <div class="msg-empty" id="msgEmpty">
               <div class="citadel" aria-hidden="true"></div>
@@ -225,6 +226,7 @@
               <input id="chooseAttachments" type="file" hidden multiple>
               <button class="tool-icon" id="pickFiles" aria-label="Attach files" title="Upload files to the workspace"><svg class="ico " viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11L11 20a6 6 0 01-8.5-8.5L12 2a4 4 0 015.7 5.7l-9.5 9.5a2 2 0 01-2.9-2.9L14 6"/></svg></button>
               <span class="divider"></span>
+              <button class="plan-pill" id="planPill" type="button" title="Toggle task mode (plan before executing)">Task</button>
               <button class="quick-link" data-go="actions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>Quick actions</button>
               <span class="spacer"></span>
               <button class="tool-icon" id="btnVoice" aria-label="Open voice chat" title="Talk to Warden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z"/><path d="M19 10v2a7 7 0 01-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg></button>
@@ -1299,6 +1301,7 @@ Write what you want the AI to do periodically. For example:
       <div id="topbarStats" class="topbar-stats">
         <span>CPU <b id="statCpu">—</b></span>
         <span>RAM <b id="statMem">—</b></span>
+        <span>Cloud <b id="statCloud">—</b></span>
         <span>Uptime <b id="statUptime">—</b></span>
       </div>
       <span class="spacer"></span>
@@ -1830,8 +1833,8 @@ In parallel, delegate to Atlas: (1) screenshot example.com, AND
 </dialog>
 
 <script src="js/pim.js?v=5"></script>
-<script src="js/app.js"></script>
-<script src="js/warden-work-tab.js?v=6"></script>
+<script src="js/app.js?v=24"></script>
+<script src="js/warden-work-tab.js?v=3"></script>
 <script src="js/userdash-utils.js?v=5"></script>
 <script src="js/userdash-extras.js?v=7"></script>
 <script src="js/mobile.js?v=5"></script>

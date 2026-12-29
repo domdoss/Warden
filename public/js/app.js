@@ -371,6 +371,15 @@
         setText($('statMem'), d.system.memPercent + '%');
       }
       setText($('statTasks'), d.runningJobs != null ? d.runningJobs : '--');
+      const tlStat = d.taskLoop || {};
+      if ($('statCloud')) setText($('statCloud'), Number(tlStat.cloudActive || 0) + '/' + Number(tlStat.cloudWorkersLimit || 0));
+      if (d.taskMode) {
+        STATE.planPhase = String(d.taskMode.phase || '');
+        if (typeof d.taskMode.enabled === 'boolean' && d.taskMode.enabled !== STATE.planMode) {
+          STATE.planMode = d.taskMode.enabled;
+        }
+        renderPlanMode();
+      }
 
       // dot — compare before assigning so the pulse animation doesn't restart
       const dot = $('statusDot');
@@ -486,6 +495,27 @@
           html: ovRowHtml('task loop', '', 'waiting for owner input', String(tl.waitingReason || 'owner_input'), 'stalled'),
         });
       }
+      // Cloud requests: Taskmaster planning/reassessment and Vulkan workers/
+      // escalations are separate from local worker attempts, so surface each
+      // one directly with its model and elapsed time.
+      const cloudReqs = Array.isArray(tl.cloudRequests) ? tl.cloudRequests : [];
+      for (const r of cloudReqs) {
+        if (!r) continue;
+        tlVisible = true;
+        const kind = String(r.kind || 'cloud');
+        const role = (kind === 'planning' || kind === 'reassessment') ? 'taskmaster' : 'vulkan';
+        const model = String(r.model || '').replace(/^cloud\//, '');
+        const elapsed = r.startedAt ? ovDur((Date.now() - Number(r.startedAt)) / 1000) : '';
+        const metaBits = [];
+        if (model) metaBits.push(model);
+        if (kind) metaBits.push(kind);
+        if (elapsed) metaBits.push(elapsed);
+        items.push({
+          key: 'cloud:' + String(r.id || (role + ':' + kind)),
+          cls: 'ov-row tl cloud', agent: role, title: String(r.label || kind),
+          html: ovRowHtml(role, r.label || kind, kind, metaBits.join(' · '), ''),
+        });
+      }
       // Each local/cloud worker gets its own row (task and seat model).
       for (const w of tlWorkers) {
         tlVisible = true;
@@ -569,6 +599,9 @@
     if (jobCount) countBits.push(`${jobCount} job${jobCount > 1 ? 's' : ''}`);
     if (fg) countBits.push('reply in progress');
     if (tlVisible && tl) countBits.push(tl.phase ? `loop ${tl.phase}` : 'task loop');
+    const cloudActiveN = Number((tl && tl.cloudActive) || 0);
+    const cloudLimitN = Number((tl && tl.cloudWorkersLimit) || 0);
+    if (cloudActiveN > 0) countBits.push(`cloud ${cloudActiveN}/${cloudLimitN}`);
     setText(countEl, countBits.join(' · '));
 
     // Reconcile keyed row nodes in place: identical rows are never replaced,
@@ -722,12 +755,15 @@
         el.appendChild(bubble);
       }
       const text = qs('.msg-text', bubble);
+      bubble._lastLiveAt = Date.now();
       if (text && text._renderedMd !== live) {
         text._renderedMd = live;
         text.innerHTML = renderMarkdown(live);
         el.scrollTop = el.scrollHeight;
       }
-    } else if (bubble && !live) {
+    } else if (bubble && !live && Date.now() - (bubble._lastLiveAt || 0) > 20000) {
+      // Keep the streamed bubble while its stored message is still landing;
+      // only reap it after a long silence with no persisted message.
       bubble.remove();
     }
   }
@@ -804,9 +840,15 @@
     if (pill) {
       pill.textContent = STATE.planMode ? 'Task mode' : 'Task';
       pill.classList.toggle('active', STATE.planMode);
+      pill.title = STATE.planMode ? 'Task mode on — click to turn off' : 'Task mode off — click to turn on';
     }
     if (btn) btn.classList.toggle('btn-plan-on', STATE.planMode);
-    if (banner) banner.style.display = STATE.planMode ? '' : 'none';
+    if (banner) {
+      banner.style.display = STATE.planMode ? '' : 'none';
+      const phase = String(STATE.planPhase || '').trim();
+      const txt = $('planBannerText');
+      if (txt) txt.textContent = 'Task mode ON' + (phase ? ' — ' + phase.replace(/_/g, ' ') : '') + ' · Taskmaster plans, the task loop executes';
+    }
     if (input) input.placeholder = STATE.planMode ? 'Describe what you want to plan…' : 'Give Warden a task…';
     if (sendLabel) sendLabel.textContent = STATE.planMode ? 'Task' : 'Send';
   }
@@ -887,6 +929,7 @@
         STATE.chatLastTs = msgs[msgs.length - 1].timestamp;
         // If we got a bot message, we're no longer waiting
         if (msgs.some(m => m.is_bot_message)) {
+          qsa('.msg.bot.streaming', $('messages')).forEach(n => n.remove());
           STATE.waitingForReply = false;
           waitingForReply = false;
           hideTypingIndicator();
@@ -6136,6 +6179,9 @@
 
     // Chat composer
     $('btnSend').addEventListener('click', sendChat);
+    if ($('btnPlanMode')) $('btnPlanMode').addEventListener('click', togglePlanMode);
+    if ($('planPill')) $('planPill').addEventListener('click', togglePlanMode);
+    renderPlanMode();
     const ta = $('chatInput');
     ta.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendChat(); }

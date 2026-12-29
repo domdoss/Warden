@@ -563,25 +563,39 @@ textarea { resize: vertical; min-height: 34px; line-height: 1.5; }
 .chat-input-area { display: flex; flex-direction: column; }
 
 /* --- plan mode toggle ------------------------------------------------------ */
-.plan-pill {
+.composer-tools button.plan-pill {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 3px 10px;
-  border-radius: 999px;
-  border: 1px solid var(--border-hi);
-  background: var(--bg-elev);
-  color: var(--text-faint);
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: .02em;
-  transition: all .15s ease;
+  height: 35px;
+  width: auto;
+  padding: 0 14px !important;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: none;
+  color: var(--text-dim);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: none;
+  transition: background-color .14s, color .14s, border-color .14s;
 }
-.plan-pill.active {
-  border-color: #ffd23f;
-  background: rgba(255, 210, 63, .18);
+.composer-tools button.plan-pill:hover { background: var(--surface-2); color: var(--text); }
+.composer-tools button.plan-pill.active {
+  border-color: rgba(255, 210, 63, .4);
+  background: rgba(255, 210, 63, .1);
   color: #ffe27a;
-  box-shadow: 0 0 10px rgba(255, 210, 63, .65), 0 0 22px rgba(255, 210, 63, .35);
+  box-shadow: none;
+}
+.composer-tools button.plan-pill.active::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #ffd23f;
+  box-shadow: 0 0 5px rgba(255, 210, 63, .7);
 }
 .btn-plan-on {
   border-color: #ffd23f !important;
@@ -1814,3 +1828,5 @@ ul.tight li { margin-bottom: 4px; }
 .service-state-blocked, .service-state-degraded { background: var(--warn-soft); color: var(--warn); }
 .service-state-error { background: var(--danger-soft); color: var(--danger); }
 .service-state-stopped { background: var(--surface-2); color: var(--text-dim); }
+
+.plan-banner { width: var(--measure); max-width: calc(100% - 32px); align-self: center; background: rgba(255, 210, 63, .12); border: 1px solid #ffd23f; color: #ffe27a; padding: 8px 12px; border-radius: 10px; font-size: 12.5px; font-weight: 600; box-shadow: 0 0 14px rgba(255, 210, 63, .25); }

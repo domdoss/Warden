@@ -1064,6 +1064,50 @@ def translate_chat(body: dict, upstream_model: str, include_usage: bool = True,
             nm["tool_calls"] = tcs
         messages.append(nm)
 
+    if for_cloud:
+        # DeepSeek requires every assistant tool_call to be followed by a tool
+        # message for that exact id before any later non-tool message. Parallel
+        # or skipped tool executions can leave a dangling tool_call; repair the
+        # sequence with synthetic error tool results so the request is valid.
+        repaired = []
+        i = 0
+        while i < len(messages):
+            m = messages[i]
+            repaired.append(m)
+            if m.get("role") == "assistant" and m.get("tool_calls"):
+                ids = [str(tc.get("id")) for tc in m["tool_calls"]]
+                idset = set(ids)
+                seen = set()
+                j = i + 1
+                while j < len(messages) and messages[j].get("role") == "tool":
+                    tid = str(messages[j].get("tool_call_id"))
+                    if tid in idset and tid not in seen:
+                        repaired.append(messages[j])
+                        seen.add(tid)
+                    j += 1
+                for tid in ids:
+                    if tid not in seen:
+                        repaired.append({"role": "tool", "tool_call_id": tid, "content": "{\"error\":\"tool result missing\"}"})
+                i = j
+            else:
+                i += 1
+        # Drop orphan tool messages that precede any assistant tool call.
+        cleaned = []
+        pending = set()
+        for m in repaired:
+            if m.get("role") == "assistant" and m.get("tool_calls"):
+                pending = set(str(tc.get("id")) for tc in m["tool_calls"])
+                cleaned.append(m)
+            elif m.get("role") == "tool":
+                tid = str(m.get("tool_call_id"))
+                if tid in pending:
+                    pending.discard(tid)
+                    cleaned.append(m)
+            else:
+                pending = set()
+                cleaned.append(m)
+        messages = cleaned
+
     out = {"model": upstream_model, "messages": messages, "stream": bool(body.get("stream"))}
 
     tools = body.get("tools")

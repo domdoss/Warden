@@ -1,5 +1,5 @@
 /**
- * One active project, one worker at a time. The host owns task status and
+ * One active project with independent local and cloud worker pools. The host owns task status and
  * acceptance. Completion requires checking the assembled result against the
  * original objective. Reviewers provide findings, never commands or new powers.
  */
@@ -31,7 +31,7 @@ import { parsePlanContract, resolveWorkingDirectory } from './plan-contract.js';
 import { getSyncAgentActivity, sendSyncAgentNudge } from './agent-spawn.js';
 import { normalizeTaskVerification } from './task-verification.js';
 import { deriveTaskHarness } from './taskmaster-scaffold.js';
-import { resolveStageCommand, resolveStageCommandArgv } from './taskmaster-design.js';
+import { displayArgv, resolveHostStage, resolveStageCommand, type HostStageBinding } from './taskmaster-design.js';
 import {
   isCloudModel,
   getCloudWorkersLimit,
@@ -61,17 +61,27 @@ const STATE_FILE = path.join(LOOP_DIR, 'state.json');
 
 const PRIORITY_RANK: Record<string, number> = { urgent: 0, high: 1, medium: 2, low: 3 };
 
+interface TaskRevision {
+  id: string;
+  title?: string;
+  description?: string;
+  test_command?: string | null;
+  definition_of_done?: string[];
+  tools?: string[];
+  scope?: string;
+  harness?: string;
+}
+
 export interface TaskLoopDeps {
   runWorker(prompt: string, model: string, opts?: { tools?: string[]; attemptId?: string; taskId?: string; projectId?: string }): Promise<{ content: string; exitCode: number | null; reportedError?: string | null; status?: string | null }>;
   notify(text: string, senderName?: string): void;
   /** Kill the live worker child (STOP button / loop disabled). */
   killWorker?: () => void;
-  /** Taskmaster's revised description is a recovery suggestion only.
-   *  Existing callers may return other fields, which cannot alter the gates. */
+  /** Propose revisions. The host validates them before changing a task. */
   reassessFailed?: (
     projectId: string | null,
     failed: Array<{ id: string; title: string; description: string; error: string; workerOutput: string }>,
-  ) => Promise<Array<{ id: string; title?: string; description?: string; test_command?: string | null; definition_of_done?: string[]; tools?: string[]; scope?: string; harness?: string }>>;
+  ) => Promise<Array<TaskRevision>>;
 }
 
 let deps: TaskLoopDeps | null = null;
@@ -98,6 +108,7 @@ interface FollowUp {
 
 interface Receipt {
   inputs: string;
+  revision?: string;
   files: string[];
   check?: string;
   report?: string;
@@ -513,10 +524,10 @@ function parseScope(raw: unknown): Scope | null {
     try { value = JSON.parse(value); } catch { return null; }
   }
   if (!value || typeof value !== 'object') return null;
-  const reads = (value as any).reads;
-  const writes = (value as any).writes;
+  const reads = value.reads ?? value.read;
+  const writes = value.writes ?? value.write;
   const validPath = (p: unknown) => typeof p === 'string' && !!p
-    && !p.includes('\\') && !p.includes('*')
+    && !p.includes('\\') && !/[*?[\]{}\0\r\n]/.test(p) && !path.win32.isAbsolute(p)
     && !p.split('/').some((v) => !v || v === '.' || v === '..');
   if (!Array.isArray(reads) || !Array.isArray(writes)) return null;
   if (!reads.every(validPath) || !writes.every(validPath)) return null;
@@ -527,26 +538,52 @@ function pathsOverlap(a: string, b: string): boolean {
   return a === b || a.startsWith(b + '/') || b.startsWith(a + '/');
 }
 
-// Conservative pilot policy: missing/invalid scope is exclusive; two writers
-// are never admitted together; writes may not intersect the sibling's reads.
-function scopeCompatible(a: WorkTask, b: WorkTask): boolean {
-  if (a.id === b.id) return false;
-  if (a.parent_id && (a.parent_id === b.id || a.parent_id === b.parent_id)) return false;
-  if (b.parent_id && b.parent_id === a.id) return false;
-  const x = parseScope((a as any).scope);
-  const y = parseScope((b as any).scope);
-  if (!x || !y) return false;
-  // Pilot overlap rule: allow two disjoint writers only when neither write
-  // set overlaps the sibling's reads or writes. Unknown scope stays exclusive.
-  return !x.writes.some((w) => y.writes.some((r) => pathsOverlap(w, r)))
-    && !x.writes.some((w) => y.reads.some((r) => pathsOverlap(w, r)))
-    && !y.writes.some((w) => x.reads.some((r) => pathsOverlap(w, r)));
+// A missing or ambiguous scope is exclusive in both execution pools.
+function executionScope(task: WorkTask): Scope | null {
+  const raw = parseTaskHarness(task)?.scope;
+  if (!raw) return parseScope((task as any).scope);
+  const declared = parseScope(raw);
+  if (!declared || !(task as any).scope) return declared;
+  const row = parseScope((task as any).scope);
+  if (!row) return null;
+  return {
+    reads: [...new Set([...declared.reads, ...row.reads])],
+    writes: [...new Set([...declared.writes, ...row.writes])],
+  };
 }
+
+function resourceModes(task: WorkTask): Map<string, 'shared' | 'exclusive'> {
+  const h = parseTaskHarness(task);
+  const modes = new Map<string, 'shared' | 'exclusive'>();
+  for (const list of [h?.resourceModes, h?.resources]) {
+    if (!Array.isArray(list)) continue;
+    for (const item of list) {
+      const ref = typeof item === 'string' ? item : item?.ref;
+      if (!ref || (typeof item === 'string' && modes.has(ref))) continue;
+      if (modes.get(ref) !== 'exclusive') modes.set(ref, item.mode === 'shared' ? 'shared' : 'exclusive');
+    }
+  }
+  return modes;
+}
+
+function scopeCompatible(a: WorkTask, b: WorkTask): boolean {
+  if (a.id === b.id || a.parent_id === b.id || b.parent_id === a.id) return false;
+  if (a.parent_id && a.parent_id === b.parent_id) return false;
+  const x = executionScope(a), y = executionScope(b);
+  if (!x || !y) return false;
+  const other = resourceModes(b);
+  for (const [ref, mode] of resourceModes(a)) {
+    if (other.has(ref) && (mode === 'exclusive' || other.get(ref) === 'exclusive')) return false;
+  }
+  const conflicts = (writes: string[], paths: string[]) => writes.some(w => paths.some(p => pathsOverlap(w, p)));
+  return !conflicts(x.writes, [...y.reads, ...y.writes]) && !conflicts(y.writes, x.reads);
+}
+
 
 // One build/test/check command at a time per canonical project workspace.
 const workspaceGates = new Map<string, Promise<void>>();
 async function withWorkspaceGate<T>(projectId: string, signal: AbortSignal, fn: () => Promise<T>): Promise<T> {
-  const key = path.resolve(workingDirectory(projectId));
+  const key = workingDirectory(projectId);
   const prior = workspaceGates.get(key) || Promise.resolve();
   let release!: () => void;
   const mine = new Promise<void>((resolve) => { release = resolve; });
@@ -780,6 +817,8 @@ interface RunCheckOptions {
   requestId?: string;
   attemptId?: string;
   inputs?: string;
+  stageId?: string;
+  timeoutMs?: number;
   /** Canonical host operation argv (no shell interpolation). */
   argv?: { exe: string; args: string[] };
 }
@@ -788,10 +827,8 @@ export function runTestCommand(cmd: string, cwd: string | undefined, signal: Abo
   return new Promise(resolve => {
     const id = opts.id || `check-${Date.now().toString(36)}-${randomBytes(4).toString('hex')}`;
     const workDir = cwd || process.cwd();
-    const displayCmd = opts.argv
-      ? [opts.argv.exe, ...opts.argv.args.map((a) => /^[A-Za-z0-9_@%+=:,./-]+$/.test(a) ? a : `'${a.replace(/'/g, `'\\''`)}'`)].join(' ')
-      : cmd;
-    const base = { id, requestId: opts.requestId || '', taskId: opts.taskId || '', attemptId: opts.attemptId || '', command: displayCmd, cwd: workDir, inputs: opts.inputs || '', logPath: '' };
+    const displayCmd = opts.argv ? displayArgv(opts.argv) : cmd;
+    const base = { id, stageId: opts.stageId || '', requestId: opts.requestId || '', taskId: opts.taskId || '', attemptId: opts.attemptId || '', command: displayCmd, cwd: workDir, inputs: opts.inputs || '', logPath: '' };
     let logFd = -1;
     let logPath = '';
     try {
@@ -805,7 +842,8 @@ export function runTestCommand(cmd: string, cwd: string | undefined, signal: Abo
     }
     const startedAt = Date.now();
     if (signal.aborted) {
-      const result: CheckResult = { error: 'stopped', output: '', id, exitCode: null, signal: null, stopped: true, logPath, command: cmd, cwd: workDir };
+      if (logFd >= 0) fs.closeSync(logFd);
+      const result: CheckResult = { error: 'stopped', output: '', id, exitCode: null, signal: null, stopped: true, logPath, command: displayCmd, cwd: workDir };
       writeCheckRecord({ ...base, status: 'stopped', startedAt, finishedAt: Date.now(), exitCode: null, signal: null, error: 'stopped', timedOut: false, stopped: true, output: '' });
       return resolve(result);
     }
@@ -882,27 +920,28 @@ export function runTestCommand(cmd: string, cwd: string | undefined, signal: Abo
         logPath, command: displayCmd, cwd: workDir, stdoutBytes, stderrBytes,
       });
     };
-    const terminate = (reason: string, timedOut = false, stopped = false) => {
-      if (settled) return;
+    let termination: { reason: string; timedOut: boolean; stopped: boolean } | undefined;
+    const terminate = (reason: string, timedOut = false) => {
+      if (settled || termination) return;
+      termination = { reason, timedOut, stopped: !timedOut };
       try {
         if (group && child.pid) process.kill(-child.pid, 'SIGKILL');
         else child.kill('SIGKILL');
       } catch { /* already exited */ }
-      finish(reason, null, null, { timedOut, stopped });
+      // Hold the workspace gate until close drains the last diagnostics.
     };
-    const abort = () => terminate('stopped', false, true);
-    timer = setTimeout(() => terminate(`test timed out after ${Math.round(CHECK_TIMEOUT_MS / 1000)}s`, true), CHECK_TIMEOUT_MS);
+    const abort = () => terminate('stopped');
+    const timeout = Math.min(CHECK_TIMEOUT_MS, opts.timeoutMs || CHECK_TIMEOUT_MS);
+    timer = setTimeout(() => terminate(`test timed out after ${timeout / 1000}s`, true), timeout);
     timer.unref();
     signal.addEventListener('abort', abort, { once: true });
     child.once('error', err => finish(`test error: ${oneLine(err.message)}`));
-    child.once('close', (code, sig) => finish(
-      code === 0 && !sig ? null : `test exited with ${sig ? 'signal ' + sig : 'exit ' + code}`,
-      code, sig,
-    ));
+    child.once('close', (code, sig) => {
+      if (termination) return finish(termination.reason, code, sig, termination);
+      finish(code === 0 && !sig ? null : `test exited with ${sig ? 'signal ' + sig : 'exit ' + code}`, code, sig);
+    });
   });
 }
-
-const activeDeclaredChecks = new Map<string, Promise<CheckResult>>();
 
 function scopeStringList(value: unknown): string[] | null {
   if (!Array.isArray(value)) return null;
@@ -939,10 +978,6 @@ function taskReviewStages(task: WorkTask): any[] {
   return hasHostShape ? [] : stages;
 }
 
-function taskHasHostStages(task: WorkTask): boolean {
-  return taskHarnessStages(task).some((st) => !isReviewObserveStage(st));
-}
-
 function taskHarnessScope(task: WorkTask): { reads: string[]; writes: string[]; tools: string[] } | null {
   const h = parseTaskHarness(task);
   const s = h?.scope;
@@ -968,160 +1003,117 @@ function grantedWritePaths(task: WorkTask): string[] | null {
   return scopeStringList(raw.writes) ?? scopeStringList(raw.write);
 }
 
-function effectiveTaskCommand(task: WorkTask): string {
-  const command = String(task.test_command || '').trim();
-  if (!command) return '';
-  // Review/observe-only harnesses never get an invented or projected shell check.
-  if (taskReviewStages(task).length && !taskHasHostStages(task)) return '';
-  return command;
+function workerTools(task: WorkTask): string[] {
+  const granted = stringList(task.tools);
+  const scope = parseTaskHarness(task)?.scope;
+  if (!Array.isArray(scope?.tools)) return granted;
+  const requested = new Set<string>(scope.tools);
+  return granted.filter(tool => requested.has(tool));
 }
 
-/**
- * Host-owned declared check for the active task-loop task. The worker asks by
- * request_id (or none); the host resolves test_command + working directory from
- * its own records, persists the job before launch, and returns the saved result
- * on a retry even if the original worker has exited.
- */
+interface CheckStep {
+  id: string;
+  command: string;
+  argv?: HostStageBinding['argv'];
+  timeoutMs: number;
+}
+
+type CheckPlan = { steps: CheckStep[]; error?: undefined } | { steps: []; error: string };
+
+function checkError(error: string): CheckResult {
+  return { ok: false, error, output: '', exitCode: null, signal: null };
+}
+
+// Resolve the entire plan before launching its first operation. A broken
+// structured stage cannot silently disappear or fall back to a shell command.
+function checkPlan(task: WorkTask): CheckPlan {
+  const h = parseTaskHarness(task);
+  if (!h) {
+    if (task.harness) return { steps: [], error: 'Malformed task harness' };
+    const command = task.test_command?.trim();
+    return { steps: command ? [{ id: '', command, timeoutMs: CHECK_TIMEOUT_MS }] : [] };
+  }
+  if (!Array.isArray(h.stages) || !h.stages.length) return { steps: [], error: 'Task harness has no stages' };
+  const ids = new Set<string>();
+  const steps: CheckStep[] = [];
+  for (const st of h.stages) {
+    const id = typeof st?.id === 'string' ? st.id.trim() : '';
+    if (!id || ids.has(id)) return { steps: [], error: `Missing or duplicate harness stage id "${id}"` };
+    ids.add(id);
+    if (isReviewObserveStage(st)) continue;
+    const bound = resolveHostStage(st);
+    if (!bound || (st.expect?.exit ?? st.expectedExit ?? 0) !== 0) {
+      return { steps: [], error: `Harness stage "${id}" has no valid host-runnable command for operation "${st.operation || ''}"` };
+    }
+    const limits = [h.limits?.checkSeconds, st.timeoutSeconds ?? st.timeoutS].filter(t => t != null).map(Number);
+    if (limits.some(s => !Number.isFinite(s) || s <= 0)) return { steps: [], error: `Invalid timeout for stage ${id}` };
+    steps.push({ ...bound, id, timeoutMs: Math.min(CHECK_TIMEOUT_MS, ...limits.map(s => s * 1000)) });
+  }
+  return { steps };
+}
+
+function effectiveTaskCommand(task: WorkTask): string {
+  return checkPlan(task).steps[0]?.command ?? '';
+}
+
+function receiptMatches(task: WorkTask, receipt?: Receipt): boolean {
+  return !!receipt && receipt.inputs === digest(taskInputs(task))
+    && (!receipt.revision || receipt.revision === taskRevision(task));
+}
+
+function taskRevision(task: WorkTask): string {
+  return digest([taskInputs(task), task.harness ?? null, (task as any).requirement_ids ?? null]);
+}
+
+function isCurrentAttempt(attempt: Attempt, task: WorkTask): boolean {
+  if (attempt.controller.signal.aborted || task.status !== 'in_progress' || attempt.taskId !== task.id
+    || attempt.projectId !== task.project_id || attempt.inputDigest !== taskRevision(task)) return false;
+  try {
+    return !!getDb().prepare(
+      'SELECT 1 FROM task_loop_attempts WHERE id = ? AND project_id = ? AND task_id = ? AND finished_at IS NULL',
+    ).get(attempt.id, attempt.projectId, task.id);
+  } catch { return false; }
+}
+
 export async function runDeclaredHostCheck(
   requestIdRaw?: string,
   binding?: { attemptId?: string; taskId?: string; projectId?: string },
   stageIdRaw?: string,
 ): Promise<CheckResult> {
   const state = readTaskLoopState();
-  const cfg = readLoopConfig();
-  const projectId = binding?.projectId || cfg.projectId || state.projectId || '';
-  const boundTaskId = binding?.taskId || state.currentTaskId || '';
-  const task = boundTaskId ? getWorkTask(boundTaskId) : null;
-  if (!projectId || !task || task.project_id !== projectId) {
-    return { ok: false, error: 'No active task-loop task for host check', output: '', exitCode: null, signal: null };
+  const bound = binding?.attemptId ? activeAttempts.get(binding.attemptId) : undefined;
+  const projectId = binding?.projectId || bound?.projectId || readLoopConfig().projectId || state.projectId || '';
+  const taskId = binding?.taskId || bound?.taskId || state.currentTaskId;
+  const task = taskId ? getWorkTask(taskId) : undefined;
+  if (!projectId || !task || task.project_id !== projectId) return checkError('No active task-loop task for host check');
+  const attempt = bound ?? activeAttemptForTask(projectId, task.id);
+  if (task.status === 'in_progress' && !attempt) return checkError('HostCheck attempt is no longer active');
+  if ((binding?.attemptId && !bound) || (attempt && !isCurrentAttempt(attempt, task))) {
+    return checkError('HostCheck attempt is no longer active or its assignment changed');
   }
-  if (binding?.attemptId) {
-    try {
-      const live = getDb().prepare(
-        'SELECT 1 FROM task_loop_attempts WHERE id = ? AND project_id = ? AND task_id = ? AND finished_at IS NULL',
-      ).get(binding.attemptId, projectId, task.id);
-      if (!live) return { ok: false, error: 'HostCheck attempt is no longer active', output: '', exitCode: null, signal: null };
-    } catch { /* table unavailable -> rely on bound ids */ }
+  const plan = checkPlan(task);
+  if (plan.error) return checkError(plan.error);
+  const id = stageIdRaw?.trim();
+  if (taskReviewStages(task).some(st => !id ? !plan.steps.length : st.id === id)) {
+    return checkError('Review/observe stages are evaluated by the host at acceptance and cannot be run through HostCheck.');
   }
-  const stageId = typeof stageIdRaw === 'string' ? stageIdRaw.trim() : '';
-  let command = effectiveTaskCommand(task);
-  let stageArgv: { exe: string; args: string[] } | undefined;
-  if (stageId) {
-    const harness = parseTaskHarness(task);
-    const stages: any[] = Array.isArray(harness?.stages) ? harness!.stages : [];
-    const stage = stages.find((st) => String(st?.id || '') === stageId);
-    if (!stage) {
-      return { ok: false, error: `Unknown harness stage "${stageId}". Available: ${stages.map((st) => st.id).join(', ') || '(none)'}`, output: '', exitCode: null, signal: null };
+  if (!id && plan.steps.length > 1) return checkError(`Choose a HostCheck stage: ${plan.steps.map(s => s.id).join(', ')}`);
+  const step = id ? plan.steps.find(s => s.id === id) : plan.steps[0];
+  if (!step) return checkError(id ? `Unknown harness stage "${id}"` : 'Current task has no declared test_command');
+  if (!attempt && task.status === 'pending') {
+    const normalized = normalizeTaskHarnessCommands(parseTaskHarness(task));
+    if (normalized.changed) {
+      const harness = JSON.stringify(normalized.harness);
+      updateWorkTask(task.id, { harness });
+      task.harness = harness;
     }
-    const kind = String(stage.kind || 'host_check').trim();
-    if (kind === 'review' || kind === 'observe') {
-      return {
-        ok: false,
-        error: `Harness stage "${stageId}" is a ${kind} stage; review/observe stages are evaluated by the host at acceptance and cannot be run through HostCheck. Only host_check stages are runnable.`,
-        output: '', exitCode: null, signal: null,
-      };
-    }
-    if (kind !== 'host_check') {
-      return {
-        ok: false,
-        error: `Harness stage "${stageId}" has kind "${kind}"; HostCheck only runs host_check stages.`,
-        output: '', exitCode: null, signal: null,
-      };
-    }
-    const resolved = resolveStageCommand(stage);
-    if (!resolved) {
-      return { ok: false, error: `Harness stage "${stageId}" has no valid host-runnable command for operation "${String(stage.operation || '')}"`, output: '', exitCode: null, signal: null };
-    }
-    if (!String(stage.command || '').trim() || String(stage.command || '').trim() !== resolved) {
-      // Repair recognized malformed persisted projections (e.g. targeted-test
-      // stored the bare test filename as command) from the structured stage.
-      try {
-        const h = parseTaskHarness(task) || {};
-        if (Array.isArray(h.stages)) {
-          const fixed = h.stages.map((x: any) => x && String(x.id || '') === stageId ? { ...x, command: resolved } : x);
-          updateWorkTask(task.id, { harness: JSON.stringify({ ...h, stages: fixed }) } as any);
-          task.harness = JSON.stringify({ ...h, stages: fixed });
-        }
-      } catch { /* runtime resolver still uses the corrected command */ }
-    }
-    command = resolved;
-    stageArgv = resolveStageCommandArgv(stage) || undefined;
   }
-  if (!command) {
-    const reviewStages = taskReviewStages(task);
-    if (reviewStages.length && !taskHasHostStages(task)) {
-      return {
-        ok: false,
-        error: 'Task has only review/observe harness stages; they are evaluated by the host at acceptance and cannot be run through HostCheck.',
-        output: '', exitCode: null, signal: null,
-      };
-    }
-    return { ok: false, error: 'Current task has no declared test_command', output: '', exitCode: null, signal: null };
-  }
-  const cwd = workingDirectory(projectId);
-  const inputs = digest(taskInputs(task));
-  const specHash = createHash('sha256').update(JSON.stringify({ command, cwd, taskId: task.id, inputs, stageId })).digest('hex');
-  const specKey = checkSpecKeyFor(projectId, task, (stageId ? `stage:${stageId}:` : '') + command);
-  const cachedActive = activeCheckBySpec.get(specKey);
-  if (cachedActive) return { ...(await cachedActive), cached: true };
-  const cachedResult = checkReuseCache.get(specKey);
-  if (cachedResult && Date.now() - cachedResult.at <= CHECK_REUSE_MS) {
-    return { ...cachedResult.result, cached: true };
-  }
-  const requestId = typeof requestIdRaw === 'string' ? requestIdRaw.trim().slice(0, 200) : '';
-  let jobId = `check-${Date.now().toString(36)}-${randomBytes(4).toString('hex')}`;
-  if (requestId) {
-    const reqFile = path.join(CHECKS_DIR, `req-${createHash('sha256').update(requestId).digest('hex').slice(0, 24)}.json`);
-    try {
-      const prev = JSON.parse(fs.readFileSync(reqFile, 'utf-8'));
-      if (prev && prev.specHash !== specHash) {
-        return { ok: false, error: `request_id "${requestId}" was already used for a different check specification`, output: '', exitCode: null, signal: null };
-      }
-      jobId = String(prev?.jobId || jobId);
-      const active = activeDeclaredChecks.get(jobId);
-      if (active) {
-        const r = await active;
-        return { ...r, cached: true };
-      }
-      const saved = readCheckRecord(jobId);
-      if (saved && saved.status !== 'running') {
-        return {
-          output: String(saved.output || ''), error: saved.error ?? null,
-          exitCode: saved.exitCode ?? null, signal: saved.signal ?? null,
-          timedOut: !!saved.timedOut, stopped: !!saved.stopped,
-          logPath: String(saved.logPath || ''), command, cwd, id: jobId, cached: true,
-        };
-      }
-      if (saved && saved.status === 'running') {
-        return { ok: false, error: `check job ${jobId} was left running by a previous host; inspect ${checkRecordPath(jobId)} before rerunning`, output: '', exitCode: null, signal: null };
-      }
-    } catch { /* new request id */ }
-    try {
-      fs.mkdirSync(CHECKS_DIR, { recursive: true });
-      const tmp = `${reqFile}.tmp-${process.pid}`;
-      fs.writeFileSync(tmp, JSON.stringify({ requestId, jobId, specHash, taskId: task.id, command, cwd, createdAt: Date.now() }, null, 2));
-      fs.renameSync(tmp, reqFile);
-    } catch { /* best effort; job record still persists */ }
-  }
-  const controller = new AbortController();
-  const promise = withWorkspaceGate(projectId, controller.signal, () =>
-    runTestCommand(command, cwd, controller.signal, {
-      id: jobId, taskId: task.id, requestId,
-      attemptId: binding?.attemptId || state.jobId || '', inputs,
-      argv: stageArgv,
-    }),
-  ).then((result) => {
-    if (!result.stopped && !result.timedOut) checkReuseCache.set(specKey, { result, at: Date.now() });
-    return result;
-  });
-  activeDeclaredChecks.set(jobId, promise);
-  activeCheckBySpec.set(specKey, promise);
-  try {
-    return await promise;
-  } finally {
-    activeDeclaredChecks.delete(jobId);
-    activeCheckBySpec.delete(specKey);
-  }
+  const signal = attempt?.controller.signal ?? activeRun?.controller.signal ?? new AbortController().signal;
+  return executeCheck(projectId, task, step, signal, attempt, requestIdRaw?.trim());
+}
+
+function activeAttemptForTask(projectId: string, taskId: string): Attempt | undefined {
+  return [...activeAttempts.values()].find(a => a.projectId === projectId && a.taskId === taskId);
 }
 
 function taskSummary(t: WorkTask) {
@@ -1180,11 +1172,8 @@ function vulkanModel(): string {
 }
 
 function taskAssignedToVulkan(task: WorkTask): boolean {
-  try {
-    const h = JSON.parse(String((task as any).harness || '{}'));
-    const w = String(h?.worker || '').toLowerCase();
-    return w === 'vulkan' || w === 'cloud';
-  } catch { return false; }
+  const worker = String(parseTaskHarness(task)?.worker ?? '').toLowerCase();
+  return worker === 'vulkan' || worker === 'cloud';
 }
 
 function ensureAssignedVulkanEscalations(run: Run, queue: Queue): boolean {
@@ -1320,7 +1309,7 @@ function buildWorkerPrompt(task: WorkTask, run: Run, checklist: string, attempt?
     }
     if (hScope) {
       harnessLines.push(`Allowed reads: ${hScope.reads.length ? hScope.reads.join(', ') : '(none)'}`);
-      harnessLines.push(`Allowed tools: ${hScope.tools.length ? hScope.tools.join(', ') : '(none)'}`);
+      harnessLines.push(`Allowed tools: ${workerTools(task).join(', ') || '(none)'}`);
       if (!writePaths) {
         harnessLines.push(`Approved write paths: ${hScope.writes.length ? hScope.writes.join(', ') : '(none)'} — only modify approved paths.`);
       }
@@ -1333,7 +1322,7 @@ function buildWorkerPrompt(task: WorkTask, run: Run, checklist: string, attempt?
         `id=${String(st.id || '')}`,
         `kind=${String(st.kind || 'host_check')}`,
         st.operation ? `operation=${String(st.operation)}` : '',
-        st.command ? `command=${String(st.command)}` : '',
+        isReviewObserveStage(st) ? '' : `command=${resolveStageCommand(st) || '(invalid binding)'}`,
         Array.isArray(st.args) && st.args.length ? `args=${st.args.map(String).join(' ')}` : '',
         Array.isArray(st.files) && st.files.length ? `files=${st.files.map(String).join(', ')}` : '',
         st.case ? `case=${String(st.case)}` : '',
@@ -1562,7 +1551,7 @@ function objectiveKey(cfg: GoalHeartbeatConfig): string {
 }
 
 function snapshot(tasks: WorkTask[]): string {
-  return digest(tasks.map(t => [t.id, taskInputs(t), t.status, t.deferred, t.summary, t.completion_evidence]));
+  return digest(tasks.map(t => [t.id, taskRevision(t), t.status, t.deferred, t.summary, t.completion_evidence]));
 }
 
 function unchanged(run: Run, before: string): boolean {
@@ -1586,19 +1575,9 @@ async function prepareObjective(run: Run): Promise<boolean> {
     return true;
   }
   const before = snapshot(queue.tasks);
-  let outcomes: string[] = [];
-  if (cfg.goal?.trim()) {
-    phase(run, 'planning');
-    const plan = await reviewJson(run, 'objective planning',
-      'Extract 1 to 8 independently observable outcomes from the owner goal, including constraints and how the parts fit together. Do not add scope. The task list is a partial outline. Return {"outcomes":["short observable condition"]}.',
-      { goal: cfg.goal, outline: queue.tasks.slice(0, 60).map(t => oneLine(t.title, 100)) });
-    if (!ownsPlan(run) || objectiveKey(readLoopConfig()) !== key || snapshot(projectTasksFor(run.projectId)) !== before) return false;
-    if (Array.isArray(plan?.outcomes)) {
-      outcomes = [...new Set(plan.outcomes.filter((s): s is string => typeof s === 'string' && !!s.trim())
-        .map(s => oneLine(s, 280)))].slice(0, 8);
-    }
-  }
-  if (!outcomes.length) outcomes = [cfg.goal || 'Fulfil the declared tasks and verify that their deliverables work together.'];
+  // Derive the objective directly from the goal and task outline; no extra
+  // model round-trip blocking task-loop startup.
+  const outcomes = [oneLine(cfg.goal || 'Fulfil the declared tasks and verify that their deliverables work together.', 280)];
   const createdAt = Date.now();
   state.objective = {
     key, outcomes, round: 0, priorGaps: [], receipts: {},
@@ -1705,9 +1684,7 @@ interface Attempt {
   escalation?: boolean;
   previousModel?: string;
   cloudSlot?: CloudSlot;
-  fresh?: boolean;
   produced?: Receipt;
-  checkPromise?: Promise<CheckResult>;
   abortCleanup?: () => void;
 }
 
@@ -1720,7 +1697,6 @@ interface Run {
   controller: AbortController;
   queue: Queue;
   digestGaps?: Gap[];
-  produced?: Receipt;
 }
 
 let activeRun: Run | null = null;
@@ -1776,7 +1752,7 @@ function stillRunning(run: Run, task: WorkTask, attempt?: Attempt): boolean {
   return current?.status === 'in_progress' && !Number(current.deferred)
     && latest.ready(current)
     && Number(current.attempts || 0) === Number(task.attempts || 0)
-    && taskInputs(current) === taskInputs(task);
+    && taskRevision(current) === (attempt?.inputDigest ?? taskRevision(task));
 }
 
 function phase(run: Run, value: TaskLoopPhase): void {
@@ -1784,137 +1760,124 @@ function phase(run: Run, value: TaskLoopPhase): void {
   writeTaskLoopState(run.state);
 }
 
-interface CachedCheck { result: CheckResult; at: number }
-const checkReuseCache = new Map<string, CachedCheck>();
-const activeCheckBySpec = new Map<string, Promise<CheckResult>>();
+interface RunningCheck { id: string; promise: Promise<CheckResult> }
+const runningChecks = new Map<string, RunningCheck>();
+const completedChecks = new Map<string, { result: CheckResult; at: number }>();
 const CHECK_REUSE_MS = 15 * 60_000;
 
 function taskScopeFingerprint(projectId: string, task: WorkTask): string {
   const cwd = workingDirectory(projectId);
-  const scope = parseScope((task as any).scope);
-  if (scope) {
-    const paths = [...new Set([...scope.writes, ...scope.reads])].sort().slice(0, 120);
-    return digest(paths.map((f) => `${f}:${hashFileForObservation(path.resolve(cwd, f))}`));
+  const scope = executionScope(task);
+  const files = new Set([...(scope?.reads ?? []), ...(scope?.writes ?? [])]);
+  for (const stage of taskHarnessStages(task)) {
+    const argv = resolveHostStage(stage)?.argv;
+    if (!argv || argv.exe === 'npm') continue;
+    const operands = argv.exe.endsWith('/vitest') ? argv.args.slice(1) : argv.args.slice(-1);
+    for (const operand of operands) files.add(operand);
   }
-  // Unknown scope: conservatively fingerprint the workspace tree metadata.
-  const out: string[] = [];
-  const walk = (dir: string, depth: number) => {
-    if (depth > 5 || out.length >= 2000) return;
-    let entries: fs.Dirent[] = [];
-    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
-    for (const e of entries) {
-      if (out.length >= 2000) return;
-      if (e.name === 'node_modules' || e.name === '.git' || e.name === 'dist') continue;
-      const full = path.join(dir, e.name);
-      const rel = path.relative(cwd, full).replace(/\\/g, '/');
-      if (rel === 'data/task-loop' || rel.startsWith('data/task-loop/') || rel === 'data/ipc' || rel.startsWith('data/ipc/')) continue;
-      if (e.isDirectory()) walk(full, depth + 1);
-      else if (e.isFile()) {
-        try { const st = fs.statSync(full); out.push(`${path.relative(cwd, full)}:${st.size}:${Math.trunc(st.mtimeMs)}`); } catch { /* ignore */ }
-      }
-    }
-  };
-  walk(cwd, 0);
-  return digest(out.sort());
+  if (!scope || !files.size) return workspaceFingerprint(cwd);
+  return digest([...files].sort().map(f => [f, hashFileForObservation(path.resolve(cwd, f))]));
 }
 
-function checkSpecKeyFor(projectId: string, task: WorkTask, command: string): string {
-  return digest([
-    workingDirectory(projectId),
-    command,
-    taskInputs(task),
-    taskScopeFingerprint(projectId, task),
-  ]);
-}
-
-function harnessHostStages(task: WorkTask): Array<{ id: string; command: string; operation: string }> {
+// A request ID names one job, even if another caller already launched it.
+// The request ledger is consulted before both caches and aliases are durable.
+function bindRequest(requestId: string, specHash: string, jobId: string): CheckResult | undefined {
+  if (!requestId) return;
+  const name = createHash('sha256').update(requestId).digest('hex').slice(0, 24);
+  const file = path.join(CHECKS_DIR, `req-${name}.json`);
   try {
-    const h = JSON.parse(String((task as any).harness || ''));
-    return (Array.isArray(h?.stages) ? h.stages : [])
-      .filter((st: any) => st && String(st.id || '').trim() && String(st.command || '').trim() && st.kind !== 'review' && st.kind !== 'observe')
-      .map((st: any) => ({ id: String(st.id), command: String(st.command).trim(), operation: String(st.operation || '') }));
-  } catch { return []; }
-}
-
-async function checkTask(run: Run, command: string, task?: WorkTask, attempt?: Attempt): Promise<CheckResult> {
-  if (attempt) setAttemptPhase(run, attempt, 'testing'); else phase(run, 'testing');
-  const signal = attempt?.controller.signal || run.controller.signal;
-  if (task) {
-    // Stage-authoritative acceptance: run each approved host stage separately
-    // and reuse the exact per-stage result when the worker already requested it.
-    const stages = harnessHostStages(task);
-    if (stages.length) {
-      const outputs: string[] = [];
-      let last: CheckResult | null = null;
-      for (const st of stages) {
-        const stageCmd = resolveStageCommand(st) || String(st.command || '');
-        const stageArgv = resolveStageCommandArgv(st) || undefined;
-        const specKey = checkSpecKeyFor(run.projectId, task, `stage:${st.id}:${stageCmd}`);
-        const active = activeCheckBySpec.get(specKey);
-        let res: CheckResult;
-        if (active) res = await active;
-        else {
-          const cached = checkReuseCache.get(specKey);
-          if (cached && Date.now() - cached.at <= CHECK_REUSE_MS) res = { ...cached.result, cached: true };
-          else {
-            const p = withWorkspaceGate(run.projectId, signal, () =>
-              runTestCommand(stageCmd, workingDirectory(run.projectId), signal, {
-                taskId: task.id,
-                attemptId: attempt?.id || run.state.jobId || '',
-                inputs: digest(taskInputs(task)),
-                argv: stageArgv,
-              }),
-            ).then((result) => {
-              if (!result.stopped && !result.timedOut) {
-                checkReuseCache.set(specKey, { result, at: Date.now() });
-              }
-              return result;
-            });
-            activeCheckBySpec.set(specKey, p);
-            try { res = await p; } finally { activeCheckBySpec.delete(specKey); }
-          }
-        }
-        last = res;
-        if (res.error) {
-          return { ...res, error: `stage ${st.id}: ${res.error}`, output: `${outputs.join('\n')}\n${res.output || ''}`.trim().slice(-2000) };
-        }
-        outputs.push(`${st.id} (${st.operation || 'host_check'}): exit 0${res.output ? ` — ${oneLine(res.output, 300)}` : ''}`);
+    if (fs.existsSync(file)) {
+      const old = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (old.specHash !== specHash) return checkError('request_id was already used for a different check specification');
+      if (old.jobId && old.jobId === runningChecks.get(specHash)?.id) return;
+      if (!/^check-[a-z0-9-]+$/.test(old.jobId)) return checkError('Invalid HostCheck job record');
+      const saved = readCheckRecord(old.jobId);
+      if (!saved || !['done', 'failed', 'timed_out', 'stopped'].includes(saved.status)) {
+        return checkError(`Check ${old.jobId} has no terminal receipt. Inspect the prior job before issuing a new request.`);
       }
       return {
-        error: null, output: outputs.join('\n').slice(-2000), exitCode: 0, signal: null,
-        id: last?.id, command: stages.map((s) => resolveStageCommand(s) || s.command).join(' && '), cwd: workingDirectory(run.projectId),
+        cached: true, id: old.jobId, command: saved.command, cwd: saved.cwd, logPath: saved.logPath,
+        output: String(saved.output ?? ''), error: saved.error ?? (saved.status === 'done' ? null : saved.status),
+        exitCode: saved.exitCode ?? null, signal: saved.signal ?? null, stopped: !!saved.stopped,
+        timedOut: !!saved.timedOut, stdoutBytes: saved.stdoutBytes, stderrBytes: saved.stderrBytes,
       };
     }
-    const specKey = checkSpecKeyFor(run.projectId, task, command);
-    const active = activeCheckBySpec.get(specKey);
-    if (active) return active;
-    const cached = checkReuseCache.get(specKey);
-    if (cached && Date.now() - cached.at <= CHECK_REUSE_MS) {
-      return { ...cached.result, cached: true };
-    }
-    const p = withWorkspaceGate(run.projectId, signal, () =>
-      runTestCommand(command, workingDirectory(run.projectId), signal, {
-        taskId: task.id,
-        attemptId: attempt?.id || run.state.jobId || '',
-        inputs: digest(taskInputs(task)),
-      }),
-    ).then((result) => {
-      if (!result.stopped && !result.timedOut) {
-        checkReuseCache.set(specKey, { result, at: Date.now() });
-        if (checkReuseCache.size > 200) {
-          const oldest = [...checkReuseCache.entries()].sort((a, b) => a[1].at - b[1].at).slice(0, 100);
-          for (const [k] of oldest) checkReuseCache.delete(k);
-        }
-      }
-      return result;
-    });
-    activeCheckBySpec.set(specKey, p);
-    try { return await p; } finally { activeCheckBySpec.delete(specKey); }
-  }
-  return withWorkspaceGate(run.projectId, signal, () =>
-    runTestCommand(command, workingDirectory(run.projectId), signal, {}),
-  );
+    fs.mkdirSync(CHECKS_DIR, { recursive: true });
+    fs.writeFileSync(file, JSON.stringify({ requestId, jobId, specHash, createdAt: Date.now() }), { flag: 'wx', mode: 0o600 });
+  } catch (err) { return checkError(`Cannot bind HostCheck request: ${oneLine(err)}`); }
 }
+
+async function executeCheck(
+  projectId: string, task: WorkTask, step: CheckStep, signal: AbortSignal,
+  attempt?: Attempt, requestId = '', force = false,
+): Promise<CheckResult> {
+  if (signal.aborted) return { ...checkError('stopped'), stopped: true };
+  if (requestId.length > 200) return checkError('HostCheck request_id exceeds 200 characters');
+  const cwd = workingDirectory(projectId);
+  const inputs = taskRevision(task);
+  const attemptId = attempt?.id ?? '';
+  const fingerprint = () => digest([
+    taskScopeFingerprint(projectId, task),
+    step.argv && (step.argv.exe === 'npm' || step.argv.exe.endsWith('/vitest')) && executionScope(task)
+      ? workspaceFingerprint(cwd) : '',
+  ]);
+  const before = force ? null : fingerprint();
+  const key = digest([projectId, task.id, attemptId, inputs, cwd, step, before]);
+  const running = runningChecks.get(key);
+  const cached = completedChecks.get(key);
+  const reusable = !force && cached && Date.now() - cached.at <= CHECK_REUSE_MS ? cached.result : undefined;
+  const id = running?.id ?? reusable?.id ?? `check-${Date.now().toString(36)}-${randomBytes(4).toString('hex')}`;
+  const prior = bindRequest(requestId, key, id);
+  if (prior) return prior;
+  if (running) return { ...await running.promise, cached: true };
+  if (reusable) return { ...reusable, cached: true };
+
+  const promise = withWorkspaceGate(projectId, signal, async () => {
+    const latest = getWorkTask(task.id);
+    if (!latest || latest.project_id !== projectId || taskRevision(latest) !== inputs
+        || workingDirectory(projectId) !== cwd || (attempt && !isCurrentAttempt(attempt, latest))) {
+      return checkError('HostCheck assignment changed while queued');
+    }
+    // The workspace may have advanced while another check held the gate.
+    // Run on the current contents, but never cache that result under an old key.
+    const sameInputs = !force && fingerprint() === before;
+    const result = await runTestCommand(step.command, cwd, signal, {
+      id, taskId: task.id, attemptId, requestId, inputs, stageId: step.id,
+      argv: step.argv, timeoutMs: step.timeoutMs,
+    });
+    if (sameInputs && !result.error && !signal.aborted && fingerprint() === before) {
+      completedChecks.set(key, { result, at: Date.now() });
+      if (completedChecks.size > 200) completedChecks.delete(completedChecks.keys().next().value!);
+    }
+    return result;
+  }).catch(err => ({ ...checkError(oneLine(err)), stopped: signal.aborted }));
+  runningChecks.set(key, { id, promise });
+  try { return await promise; }
+  finally { runningChecks.delete(key); }
+}
+
+async function checkTask(run: Run, task: WorkTask, attempt?: Attempt, force = false): Promise<CheckResult> {
+  if (attempt) setAttemptPhase(run, attempt, 'testing'); else phase(run, 'testing');
+  const signal = attempt?.controller.signal ?? run.controller.signal;
+  const plan = checkPlan(task);
+  if (plan.error || !plan.steps.length) return checkError(plan.error || 'No declared host check');
+  const outputs: string[] = [];
+  let last: CheckResult | undefined;
+  for (const step of plan.steps) {
+    last = await executeCheck(run.projectId, task, step, signal, attempt, '', force);
+    if (!step.id) return last;
+    if (last.error) return {
+      ...last, error: `stage ${step.id}: ${last.error}`,
+      output: [...outputs, last.output].join('\n').trim().slice(-2000),
+    };
+    outputs.push(`${step.id}: exit 0${last.output ? ` — ${oneLine(last.output, 300)}` : ''}`);
+  }
+  return {
+    ...last, error: null, output: outputs.join('\n').slice(-2000),
+    command: plan.steps.map(s => s.command).join(' && '),
+  };
+}
+
 
 interface WorkerResult {
   content: string;
@@ -2009,7 +1972,7 @@ async function executeWorker(run: Run, task: WorkTask, checklist: string, attemp
       return { report, content: `Research report: ${report}\nDONE_EVIDENCE: ${JSON.stringify(evidence)}`, exitCode: 0 };
     }
     const res = await run.deps.runWorker(buildWorkerPrompt(task, run, checklist, attempt), attempt?.model || workerModel(cfg), {
-      tools: stringList(task.tools),
+      tools: workerTools(task),
       attemptId: attempt?.id || jobId,
       taskId: task.id,
       projectId: run.projectId,
@@ -2032,8 +1995,9 @@ function finishTask(run: Run, task: WorkTask, summary: string, evidence: string,
   const cleanSummary = oneLine(summary, 400);
   const dod = parseDefinitionOfDone(task.definition_of_done);
   if (dod.ok) ensureTaskRequirements(state.objective!, task, dod.items);
+  receipt.revision = taskRevision(task);
   state.objective!.receipts[task.id] = receipt;
-  recordObservation(run, task, taskObservationRequirementIds(task, state.objective!), 'pass', `${cleanSummary} | ${receipt.check || 'evidence reviewed'}`, receipt.files, attempt);
+  recordObservation(run, task, taskObservationRequirementIds(task), 'pass', `${cleanSummary} | ${receipt.check || 'evidence reviewed'}`, receipt.files, attempt);
   updateWorkTask(task.id, { status: 'completed', summary: cleanSummary, completion_evidence: evidence });
   state.lastCompletedAt = new Date().toISOString();
   state.lastSummary = oneLine(summary, 240);
@@ -2043,17 +2007,16 @@ function finishTask(run: Run, task: WorkTask, summary: string, evidence: string,
   const esc = state.escalations?.[task.id];
   if (esc) { esc.status = 'completed'; writeTaskLoopState(state); }
   forgetTask(state, task.id);
-  const tasks = projectTasksFor(run.projectId).map(t => t.id === task.id ? { ...t, status: 'completed', summary: cleanSummary } : t);
-  writePlanArtifact(run.projectId, tasks, state.objective);
+  writePlanArtifact(run.projectId, projectTasksFor(run.projectId), state.objective);
   notify(run, `✓ [${task.id}] ${oneLine(task.title, 80)} — ${receipt.check ? 'check passed' : 'evidence reviewed'}\n${state.lastSummary}`);
 }
 
 function parkTask(run: Run, task: WorkTask, reason: string, evidence = '', attempt?: Attempt): void {
+  if (attempt?.controller.signal.aborted) return;
   const cleanReason = oneLine(reason, 400);
   updateWorkTask(task.id, { status: 'review', summary: cleanReason, completion_evidence: evidence });
   forgetTask(run.state, task.id);
-  const tasks = projectTasksFor(run.projectId).map(t => t.id === task.id ? { ...t, status: 'review', summary: cleanReason } : t);
-  writePlanArtifact(run.projectId, tasks, run.state.objective);
+  writePlanArtifact(run.projectId, projectTasksFor(run.projectId), run.state.objective);
   notify(run, `👁 [${task.id}] ${oneLine(task.title, 70)} — ${oneLine(reason, 220)}`);
 }
 
@@ -2063,7 +2026,7 @@ function followUp(run: Run, task: WorkTask, kind: FollowUp['kind'], reason: stri
   const { state } = run;
   state.followUps ??= {};
   const prior = state.followUps[task.id];
-  const outputs = produced || run.produced || prior || state.objective?.receipts[task.id];
+  const outputs = produced || prior || state.objective?.receipts[task.id];
   const context = prior?.kind === 'integration' ? `Original gap: ${prior.reason}\n` : '';
   state.followUps[task.id] = {
     kind, reason: diagnostic(context + reason), previous: diagnostic(previous), inputs: digest(taskInputs(task)),
@@ -2083,25 +2046,55 @@ function readTailText(file: string | null | undefined, max = 8000): string {
   } catch { return ''; }
 }
 
+interface ProofLink { criterion: string; stages: string[] }
+
+// Pair each checklist item with its own declared proof. An unrelated green
+// build must never supply missing evidence for the entire checklist.
+function hostProofLinks(task: WorkTask, items: Array<{ criterion: string; proof: string; id?: string }>): ProofLink[] | null {
+  const requirements = parseTaskHarness(task)?.requirements;
+  if (!Array.isArray(requirements) || !items.length || requirements.length !== items.length) return null;
+  const plan = checkPlan(task);
+  if (plan.error || !plan.steps.length || taskReviewStages(task).length) return null;
+  const used = new Set<string>();
+  const links: ProofLink[] = [];
+  for (const item of items) {
+    const matches = requirements.filter(r => r && (r.criterion === item.id
+      || r.criterion === item.criterion || (item.proof && r.proof === item.proof)));
+    if (matches.length !== 1) return null;
+    const criterion = matches[0].criterion;
+    if (!criterion || used.has(criterion)) return null;
+    const stages = taskHarnessStages(task).filter(st => Array.isArray(st.observations)
+      && st.observations.some((ob: any) => ob?.criterionId === criterion && String(ob.expect || '').trim()));
+    if (!stages.length) return null;
+    used.add(criterion);
+    links.push({ criterion, stages: stages.map(st => st.id) });
+  }
+  return links;
+}
+
+function mayAcceptExisting(task: WorkTask): boolean {
+  const scope = executionScope(task);
+  if (!scope || scope.writes.length || parseTaskHarness(task)?.acceptance?.allowExisting === false) return false;
+  const dod = parseDefinitionOfDone(task.definition_of_done);
+  return dod.ok && !!hostProofLinks(task, dod.items);
+}
+
 function hostAcceptedEvidence(
-  run: Run,
-  task: WorkTask,
-  items: Array<{ criterion: string; proof: string }>,
-  checkText: string,
-  files: string[],
-  attempt?: Attempt,
+  run: Run, task: WorkTask, items: Array<{ criterion: string; proof: string }>,
+  checkText: string, files: string[], attempt?: Attempt,
 ): string | null {
-  if (!checkText.trim()) return null;
+  const links = hostProofLinks(task, items);
+  if (!links || !checkText.trim()) return null;
   const ref = attempt?.id || run.state.jobId || 'host-check';
-  const artifactText = files.length ? ` artifacts=[${files.join(', ')}]` : '';
-  const observed = oneLine(`${checkText}${artifactText}`.replace(/\s+/g, ' ').trim(), 750);
-  const mapped = items.map((it) => ({
-    criterion: it.criterion,
-    evidence: `HostCheck ${ref} passed: ${observed}`,
+  const artifacts = files.length ? ` artifacts=[${files.join(', ')}]` : '';
+  const mapped = items.map((item, i) => ({
+    criterion: item.criterion,
+    evidence: `HostCheck ${ref} passed ${links[i].stages.join(', ')} for ${links[i].criterion}: ${oneLine(checkText + artifacts, 750)}`,
   }));
   const verified = verifyDoneEvidence(items, mapped);
   return verified.ok && verified.json ? verified.json : null;
 }
+
 
 function mapReviewerHarnessEvidence(
   rawEvidence: unknown,
@@ -2151,7 +2144,7 @@ function mapReviewerHarnessEvidence(
     .filter((x: any) => x.criterion && x.evidence);
   if (!mapped.length) return { ok: false, error: 'reviewer returned no per-criterion evidence' };
   const verified = verifyDoneEvidence(items, mapped);
-  if (!verified.ok || !verified.json) return { ok: false, error: verified.error || 'per-criterion evidence incomplete' };
+  if (!verified.ok || !verified.json) return { ok: false, error: (!verified.ok && verified.error) || 'per-criterion evidence incomplete' };
   return { ok: true, json: verified.json };
 }
 
@@ -2208,7 +2201,7 @@ async function reviewHarnessStages(
     buildHarnessReviewData(task, stages, items, harness, content, planText, receipt, checkOutput));
 }
 
-function buildRevisionUpdates(task: WorkTask, rev: { title?: string; description?: string; test_command?: string | null; definition_of_done?: string[]; tools?: string[]; scope?: string; harness?: string }): { updates?: Record<string, unknown>; error?: string } {
+function buildRevisionUpdates(task: WorkTask, rev: Omit<TaskRevision, 'id'>): { updates?: Record<string, unknown>; error?: string } {
   const updates: Record<string, unknown> = {};
   if (typeof rev.title === 'string' && rev.title.trim() && rev.title.trim() !== task.title) updates.title = rev.title.trim();
   if (typeof rev.description === 'string' && rev.description.trim() && rev.description.trim() !== task.description) updates.description = rev.description.trim();
@@ -2225,7 +2218,12 @@ function buildRevisionUpdates(task: WorkTask, rev: { title?: string; description
     const parsed = parseDefinitionOfDone(JSON.stringify(arr));
     if (!parsed.ok) return { error: `invalid definition_of_done: ${parsed.error}` };
     const oldParsed = parseDefinitionOfDone(task.definition_of_done);
-    if (oldParsed.ok && arr.length < oldParsed.items.length) return { error: 'revision dropped checklist requirements' };
+    if (oldParsed.ok) {
+      const next = new Set(doneRequirementIds(parsed.items));
+      if (arr.length < oldParsed.items.length || doneRequirementIds(oldParsed.items).some(id => !next.has(id))) {
+        return { error: 'revision dropped checklist requirements' };
+      }
+    }
     const stored = JSON.stringify(arr);
     if (stored !== task.definition_of_done) updates.definition_of_done = stored;
   }
@@ -2234,20 +2232,55 @@ function buildRevisionUpdates(task: WorkTask, rev: { title?: string; description
     const stored = JSON.stringify(tools);
     if (stored !== (task.tools || '[]')) updates.tools = tools;
   }
-  if (typeof (rev as any).harness === 'string' && (rev as any).harness.trim()) {
-    try {
-      const parsed = JSON.parse((rev as any).harness);
-      if (parsed && typeof parsed === 'object' && Array.isArray(parsed.stages)) updates.harness = (rev as any).harness;
-    } catch { /* ignore malformed harness */ }
-  }
-  if (typeof rev.scope === 'string' && rev.scope.trim()) {
-    let parsed: any;
-    try { parsed = JSON.parse(rev.scope); } catch { return { error: 'invalid scope JSON' }; }
-    if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.reads) || !Array.isArray(parsed.writes)) {
-      return { error: 'scope must contain reads and writes arrays' };
+  if (rev.harness !== undefined) {
+    const revised = { ...task, harness: rev.harness };
+    const h = parseTaskHarness(revised);
+    if (!h) return { error: 'invalid harness JSON' };
+    const checked = checkPlan(revised);
+    if (checked.error) return { error: checked.error };
+    const nextIds = new Set(harnessCriterionIds(revised));
+    for (const id of harnessCriterionIds(task)) {
+      if (!nextIds.has(id)) return { error: `revision dropped checklist requirement ${id}` };
     }
-    const stored = JSON.stringify({ reads: parsed.reads.map(String), writes: parsed.writes.map(String) });
-    if (stored !== (task.scope || '')) updates.scope = stored;
+    const observed = new Set(taskHarnessStages(revised).flatMap(st =>
+      Array.isArray(st.observations) ? st.observations.filter((ob: any) => ob?.expect).map((ob: any) => ob.criterionId) : []));
+    for (const id of nextIds) if (!observed.has(id)) return { error: `revision missing stage observation for ${id}` };
+    const canonical = checked.steps[0]?.command ?? null;
+    if (rev.test_command !== undefined && (rev.test_command?.trim() || null) !== canonical) {
+      return { error: 'revised test command conflicts with the harness' };
+    }
+    if (!canonical && effectiveTaskCommand(task)) return { error: 'revision dropped the declared host check' };
+    if (canonical !== (task.test_command || null)) updates.test_command = canonical;
+    const normalized = JSON.stringify(normalizeTaskHarnessCommands(h).harness);
+    if (normalized !== task.harness) updates.harness = normalized;
+  }
+  // A scope-only repair must reach both representations. Scheduling uses the
+  // row, while the worker prompt reads the harness. Reject ambiguous updates.
+  if (rev.scope !== undefined || rev.tools !== undefined || rev.harness !== undefined) {
+    const harness = parseTaskHarness({ ...task, harness: (updates.harness as string | undefined) ?? task.harness });
+    const scope = rev.scope !== undefined ? parseScope(rev.scope) : null;
+    if (rev.scope !== undefined && !scope) return { error: 'invalid revision scope' };
+    const fromHarness = rev.harness !== undefined && harness?.scope ? parseScope(harness.scope) : null;
+    if (rev.harness !== undefined && harness?.scope && !fromHarness) return { error: 'invalid harness scope' };
+    if (scope && fromHarness && digest(scope) !== digest(fromHarness)) return { error: 'conflicting revision scopes' };
+    const nextScope = scope ?? fromHarness;
+    if (nextScope && JSON.stringify(nextScope) !== task.scope) updates.scope = JSON.stringify(nextScope);
+    if (harness && (scope || rev.tools)) {
+      const next = { ...harness.scope };
+      if (scope) {
+        delete next.reads;
+        delete next.writes;
+        next.read = scope.reads;
+        next.write = scope.writes;
+      }
+      if (rev.tools) next.tools = rev.tools;
+      const stored = JSON.stringify({ ...harness, scope: next });
+      if (stored !== task.harness) updates.harness = stored;
+    }
+  }
+  if (rev.harness === undefined && task.harness && updates.test_command !== undefined
+      && updates.test_command !== effectiveTaskCommand(task)) {
+    return { error: 'revised test command needs matching harness stages' };
   }
   if (!Object.keys(updates).length) return { error: 'revision made no changes' };
   return { updates };
@@ -2273,8 +2306,9 @@ function taskRequirementIds(task: WorkTask): string[] {
 function ensureTaskRequirements(objective: Objective, task: WorkTask, items: Array<{ criterion: string; proof: string; id?: string }>): void {
   objective.requirements ??= [];
   const known = new Set(objective.requirements.map((r) => r.id));
-  for (const it of items) {
-    const id = it.id || requirementIdFor(it.criterion);
+  const ids = taskRequirementIds(task);
+  for (const [index, it] of items.entries()) {
+    const id = ids.length === items.length ? ids[index] : it.id || requirementIdFor(it.criterion);
     if (known.has(id)) continue;
     known.add(id);
     objective.requirements.push({ id, text: it.criterion, proof: it.proof, source: 'task', createdAt: Date.now() });
@@ -2282,12 +2316,26 @@ function ensureTaskRequirements(objective: Objective, task: WorkTask, items: Arr
 }
 
 function hashFileForObservation(file: string): string {
+  let fd: number | undefined;
   try {
-    const st = fs.statSync(file);
-    if (!st.isFile()) return 'dir';
-    const buf = fs.readFileSync(file).subarray(0, 512 * 1024);
-    return createHash('sha256').update(buf).digest('hex').slice(0, 16) + ':' + st.size;
+    const stat = fs.lstatSync(file);
+    if (stat.isDirectory()) return workspaceFingerprint(file);
+    if (stat.isSymbolicLink()) return `link:${fs.readlinkSync(file)}`;
+    if (!stat.isFile()) return 'special';
+    const hash = createHash('sha256');
+    if (stat.size <= 256 * 1024) hash.update(fs.readFileSync(file));
+    else {
+      fd = fs.openSync(file, 'r');
+      const buffer = Buffer.allocUnsafe(256 * 1024);
+      for (;;) {
+        const bytes = fs.readSync(fd, buffer, 0, buffer.length, null);
+        if (!bytes) break;
+        hash.update(buffer.subarray(0, bytes));
+      }
+    }
+    return hash.digest('hex').slice(0, 16) + ':' + stat.size;
   } catch { return 'missing'; }
+  finally { if (fd !== undefined) fs.closeSync(fd); }
 }
 
 function observationFingerprint(run: Run, task: WorkTask, files: string[]): string {
@@ -2295,10 +2343,10 @@ function observationFingerprint(run: Run, task: WorkTask, files: string[]): stri
   const paths = new Set<string>();
   const add = (f: unknown) => {
     const value = String(f || '').trim().replace(/\\/g, '/');
-    if (value) paths.add(value);
+    if (value && !path.isAbsolute(value) && !value.split('/').includes('..')) paths.add(value);
   };
   for (const f of files) add(f);
-  const scope = parseScope((task as any).scope);
+  const scope = executionScope(task);
   if (scope) {
     for (const f of [...scope.writes, ...scope.reads]) add(f);
   }
@@ -2309,32 +2357,24 @@ function observationFingerprint(run: Run, task: WorkTask, files: string[]): stri
     if (Array.isArray(st?.files)) for (const f of st.files) add(f);
     if (st?.path) add(st.path);
   }
-  for (const it of parseDefinitionOfDone(task.definition_of_done).items || []) {
+  const checklist = parseDefinitionOfDone(task.definition_of_done);
+  for (const it of checklist.ok ? checklist.items : []) {
     const m = String(it.proof || '').match(/\btest\s+-[sf]\s+['"]?([^\s'"]+)['"]?/i);
     if (m) add(m[1]);
   }
-  const hashes = [...paths].sort().slice(0, 120).map((f) => `${f}:${hashFileForObservation(path.resolve(cwd, f))}`);
-  // Reuse the existing scope fingerprint for unknown-scope workspace changes and
-  // test/config content tracking.
-  return digest([taskInputs(task), hashes, taskScopeFingerprint(run.projectId, task)]);
+  const hashes = [...paths].sort().map((f) => `${f}:${hashFileForObservation(path.resolve(cwd, f))}`);
+  // Scope inputs include stage operands even when the worker did not report them.
+  return digest([taskRevision(task), hashes, taskScopeFingerprint(run.projectId, task)]);
 }
 
-function outcomeRequirementIds(task: WorkTask, objective: Objective): string[] {
-  const known = new Set((objective.requirements || []).map((r) => r.id));
-  const ids: string[] = [];
-  const harness = parseTaskHarness(task);
-  for (const req of Array.isArray(harness?.requirements) ? harness!.requirements : []) {
-    if (!req || typeof req !== 'object') continue;
-    const outcome = String((req as any).outcome || '').trim();
-    if (!outcome) continue;
-    if (known.size && !known.has(outcome) && !/^R\d+$/.test(outcome)) continue;
-    ids.push(outcome);
-  }
-  return ids;
+function harnessCriterionIds(task: WorkTask): string[] {
+  const requirements = parseTaskHarness(task)?.requirements;
+  if (!Array.isArray(requirements)) return [];
+  return requirements.map(r => String(r?.criterion || '').trim()).filter(Boolean);
 }
 
-function taskObservationRequirementIds(task: WorkTask, objective: Objective): string[] {
-  return [...new Set([...taskRequirementIds(task), ...outcomeRequirementIds(task, objective)])];
+function taskObservationRequirementIds(task: WorkTask): string[] {
+  return [...new Set([...taskRequirementIds(task), ...harnessCriterionIds(task)])];
 }
 
 function recordObservation(
@@ -2367,7 +2407,7 @@ function recordObservation(
     requirementIds: [...new Set(requirementIds)],
     taskId: task.id,
     attemptId: attempt?.id || run.state.jobId || undefined,
-    source: task.test_command?.trim() ? 'host-check' : 'reviewer',
+    source: effectiveTaskCommand(task) ? 'host-check' : 'reviewer',
     result,
     value: oneLine(value, 700),
     files: trackedFiles,
@@ -2375,18 +2415,26 @@ function recordObservation(
     recordedAt: Date.now(),
     confidence: result === 'pass' ? 1 : 0,
   });
-  if (objective.observations.length > 250) objective.observations.splice(0, objective.observations.length - 250);
+  // Retain the latest observation for every task even on plans larger than 250.
+  if (objective.observations.length > 250) {
+    const last = new Map(objective.observations.map(obs => [obs.taskId, obs]));
+    objective.observations = [...last.values()];
+  }
 }
 
 function currentObservationCoverage(run: Run, queue: Queue): Map<string, ObservationRecord> {
   const objective = run.state.objective;
-  const covered = new Map<string, ObservationRecord>();
-  if (!objective?.observations?.length) return covered;
+  if (!objective?.observations?.length) return new Map();
   const latestByReq = new Map<string, ObservationRecord>();
+  const latestByTask = new Map<string, ObservationRecord>();
   for (const obs of objective.observations) {
+    const prior = latestByTask.get(obs.taskId);
+    if (!prior || prior.recordedAt <= obs.recordedAt) latestByTask.set(obs.taskId, obs);
+  }
+  for (const obs of latestByTask.values()) {
     if (obs.result !== 'pass') continue;
     const task = queue.byId.get(obs.taskId);
-    if (!task || task.status === 'cancelled') continue;
+    if (!task || task.status !== 'completed') continue;
     if (observationFingerprint(run, task, obs.files) !== obs.fingerprint) continue;
     for (const req of obs.requirementIds) {
       const prior = latestByReq.get(req);
@@ -2412,7 +2460,7 @@ function ensureObjectiveRequirements(objective: Objective, queue: Queue): Requir
     const dod = parseDefinitionOfDone(task.definition_of_done);
     if (dod.ok) ensureTaskRequirements(objective, task, dod.items);
     for (const id of taskRequirementIds(task)) {
-      if (known.has(id)) continue;
+      if (known.has(id) || objective.requirements.some(r => r.id === id)) continue;
       objective.requirements.push({
         id, text: task.title, proof: 'Current host check and reviewed observations',
         source: 'task', createdAt: Date.now(),
@@ -2456,7 +2504,7 @@ function currentRequirementCoverage(run: Run, queue: Queue): RequirementCoverage
     }
   }
   return requirements.map((req): RequirementCoverageRecord => {
-    const obs = current.get(req.id);
+    const obs = req.source === 'owner' && outcomeLinks.has(req.id) ? undefined : current.get(req.id);
     if (obs) {
       return {
         id: req.id, text: req.text, source: req.source, verified: true,
@@ -2496,7 +2544,12 @@ function recordDecision(run: Run, decision: Omit<DecisionRecord, 'at'>): void {
 }
 
 function attemptOf(run: Run, task: WorkTask): Attempt | undefined {
-  return activeAttemptList(run).find((a) => a.taskId === task.id);
+  return activeAttemptForTask(run.projectId, task.id);
+}
+
+function reassessmentLimit(task: WorkTask): number {
+  const max = parseTaskHarness(task)?.limits?.maxReassessments;
+  return Number.isSafeInteger(max) && max >= 0 ? Math.min(max, MAX_TASK_REASSESSMENTS) : MAX_TASK_REASSESSMENTS;
 }
 
 function classifyFailure(reason: string, detail: string): { kind: string; skipRetry: boolean } {
@@ -2520,7 +2573,7 @@ function problem(run: Run, task: WorkTask, reason: string, detail: string, outpu
   const activeAttempt = attemptOf(run, task);
   state.failureKinds ??= {};
   state.failureKinds[task.id] = classified.kind;
-  recordObservation(run, task, state.objective ? taskObservationRequirementIds(task, state.objective) : taskRequirementIds(task), 'fail', `${reason}: ${detail}`.slice(0, 600), produced?.files || [], activeAttempt);
+  recordObservation(run, task, taskObservationRequirementIds(task), 'fail', `${reason}: ${detail}`.slice(0, 600), produced?.files || [], activeAttempt);
   const failureRecord = () => {
     state.failureOutputs ??= {};
     state.failureOutputs[task.id] = diagnostic(`attempt=${attemptCount} reassessments=${rounds} kind=${classified.kind}\n${output}\n${diagnosis}`);
@@ -2545,7 +2598,8 @@ function problem(run: Run, task: WorkTask, reason: string, detail: string, outpu
     writeTaskLoopState(state);
     return parkTask(run, task, `Escalation failed on ${activeAttempt.model || prev?.model || 'Vulkan'}: ${diagnosis} — owner review required.`, out, activeAttempt);
   }
-  if (!skipRetry && !classified.skipRetry && !state.failedRetries[task.id]) {
+  const allowRetry = (parseTaskHarness(task)?.limits?.maxAttemptsPerRevision ?? 2) > 1;
+  if (allowRetry && !skipRetry && !classified.skipRetry && !state.failedRetries[task.id]) {
     state.failedRetries[task.id] = 1;
     followUp(run, task, proofOnly ? 'evidence' : 'correction', diagnosis, output, produced);
     notify(run, `↻ [${task.id}] ${oneLine(reason, 160)} [${classified.kind}]. ${proofOnly ? 'Checking existing work.' : 'Trying a focused correction.'}`);
@@ -2554,69 +2608,31 @@ function problem(run: Run, task: WorkTask, reason: string, detail: string, outpu
   state.consecutiveFailures++;
   const out = failureRecord();
   if (scheduleEscalation(run, task, out)) return;
-  if (rounds >= MAX_TASK_REASSESSMENTS || attemptCount >= MAX_WORKER_ATTEMPTS) {
+  if (rounds >= reassessmentLimit(task) || attemptCount >= MAX_WORKER_ATTEMPTS) {
     return parkTask(run, task, `${diagnosis}. Budget exhausted (${attemptCount} attempts, ${rounds} reassessments) — owner review required.`, out);
   }
   updateWorkTask(task.id, { status: 'failed', completion_evidence: '', summary: oneLine(`${diagnosis} [${classified.kind}]`, 400) });
   notify(run, `↻ [${task.id}] ${oneLine(reason)} [${classified.kind}]. Queued for reassessment.`);
 }
 
-async function dispatch(run: Run, task: WorkTask, attempt?: Attempt): Promise<void> {
+async function dispatch(run: Run, attempt: Attempt): Promise<void> {
   const { state } = run;
+  const { task, id: jobId } = attempt;
   const dod = parseDefinitionOfDone(task.definition_of_done);
   if (!dod.ok) return parkTask(run, task, `Add a definition of done and reopen as pending (${dod.error}).`, '', attempt);
 
   const inputs = digest(taskInputs(task));
   if (state.followUps?.[task.id] && state.followUps[task.id].inputs !== inputs) forgetTask(state, task.id);
   const follow = state.followUps?.[task.id];
-  const jobId = attempt?.id || state.jobId || newJobId();
-  if (attempt) attempt.planPath = attempt.planPath || planPathFor(task);
-  else {
-    state.currentTaskId = task.id;
-    state.jobId = jobId;
-    state.planPath = planPathFor(task);
-    state.startedAt = Date.now();
-  }
-  const command = effectiveTaskCommand(task);
+  const plan = checkPlan(task);
+  if (plan.error) return problem(run, task, 'Invalid HostCheck plan', plan.error, '', false, undefined, true);
+  const command = plan.steps[0]?.command;
   const receipt: Receipt = { inputs, files: [] };
 
-  // Check before resuming an interrupted worker. A passing command is not
-  // enough: completion_evidence must still prove every current criterion.
-  if (!attempt?.fresh && task.status === 'in_progress' && command && !follow) {
-    const checked = await checkTask(run, command, task, attempt);
-    if (!stillRunning(run, task, attempt)) return;
-    if (!checked.error) {
-      let savedEvidence: any = null;
-      try {
-        const parsed = JSON.parse(task.completion_evidence || '[]');
-        if (Array.isArray(parsed)) {
-          savedEvidence = parsed.map((x: any) => ({
-            criterion: String(x?.criterion || ''),
-            evidence: String(x?.evidence || ''),
-          }));
-        }
-      } catch { /* not valid evidence JSON */ }
-      const savedProof = verifyDoneEvidence(dod.items, savedEvidence);
-      if (savedProof.ok && savedProof.json) {
-        receipt.check = checked.output || 'Exit 0 on resume';
-        return finishTask(run, task, `Verified ${task.title} on resume.`, savedProof.json, receipt, attempt);
-      }
-      const hostEv = hostAcceptedEvidence(run, task, dod.items, checked.output || 'Exit 0', receipt.files, attempt);
-      if (hostEv) {
-        receipt.check = checked.output || 'Exit 0 on resume';
-        return finishTask(run, task, `Verified ${task.title} on resume.`, hostEv, receipt, attempt);
-      }
-      // Evidence missing/stale: fall through and let a worker re-establish it.
-    }
-  }
-
   fs.mkdirSync(PLANS_DIR, { recursive: true });
-  const attempts = attempt?.fresh ? (Number(task.attempts) || 0) : ((Number(task.attempts) || 0) + 1);
-  if (!attempt?.fresh) updateWorkTask(task.id, { status: 'in_progress', attempts });
-  task = { ...task, status: 'in_progress', attempts };
-  if (attempt) setAttemptPhase(run, attempt, 'planning'); else phase(run, 'planning');
+  setAttemptPhase(run, attempt, 'planning');
   notify(run, `▶ ${jobId} — [${task.id}] ${oneLine(task.title, 90)}`);
-  if (run.controller.signal.aborted || attempt?.controller.signal.aborted) return;
+  if (run.controller.signal.aborted || attempt.controller.signal.aborted) return;
   const hasConsumers = taskHasDependents(run.projectId, task.id);
   if (hasConsumers) {
     try {
@@ -2653,21 +2669,21 @@ async function dispatch(run: Run, task: WorkTask, attempt?: Attempt): Promise<vo
   const summary = stripDoneEvidenceLine(content).replace(/^\s*ARTIFACTS:.*$/gm, '').trim();
   if (worker?.reportedError) {
     const stalled = /stopped|loop|watchdog|deadline|timeout|stall|no progress|too many/i.test(String(worker.reportedError));
-    return problem(run, task, 'Worker reported an error', worker.reportedError, summary || worker.reportedError, false, attempt?.produced, stalled);
+    return problem(run, task, 'Worker reported an error', worker.reportedError, summary || worker.reportedError, false, attempt.produced, stalled);
   }
   const blocked = content.trim().match(/(?:^|\n)BLOCKED:\s*([^\n]+)$/);
   if (blocked || worker?.exitCode !== 0 || !content.trim()) {
     const reason = blocked ? 'Worker reported a blocker' : !content.trim() ? 'Worker returned no result'
       : `Worker exited with ${worker?.exitCode ?? 'no exit code'}`;
-    return problem(run, task, reason, blocked?.[1] || '', summary, false, attempt?.produced);
+    return problem(run, task, reason, blocked?.[1] || '', summary, false, attempt.produced);
   }
 
   const declared = declaredFiles(content);
-  if (!declared) return problem(run, task, 'Invalid ARTIFACTS record', 'Return a JSON list of workspace-relative paths.', summary, true, attempt?.produced);
+  if (!declared) return problem(run, task, 'Invalid ARTIFACTS record', 'Return a JSON list of workspace-relative paths.', summary, true, attempt.produced);
   const prior = follow || state.objective!.receipts[task.id];
   const existing = prior?.inputs === inputs ? prior : undefined;
   const cwd = workingDirectory(run.projectId);
-  const planAbs = path.resolve(attempt?.planPath || state.planPath || planPathFor(task));
+  const planAbs = path.resolve(attempt.planPath || state.planPath || planPathFor(task));
   // The plan markdown lives outside the project; models sometimes list it as
   // an artifact. It is working notes, not a deliverable — ignore it.
   const files = declared.filter((f) => {
@@ -2679,12 +2695,11 @@ async function dispatch(run: Run, task: WorkTask, attempt?: Attempt): Promise<vo
   // Validate the NEW paths before recording them; a rejected path must not
   // follow the worker into its retry via receipt/followUp.
   const newFileError = inspectFiles(cwd, files);
-  if (newFileError) return problem(run, task, 'Deliverable check failed', newFileError, summary, false, attempt?.produced);
+  if (newFileError) return problem(run, task, 'Deliverable check failed', newFileError, summary, false, attempt.produced);
   const existingFiles = (existing?.files || []).filter(f => !inspectFiles(cwd, [f]));
   receipt.files = [...new Set([...existingFiles, ...files])];
   receipt.report = worker.report || existing?.report;
-  if (attempt) attempt.produced = receipt;
-  run.produced = receipt;
+  attempt.produced = receipt;
 
   const items = extractDoneEvidence(content);
   const proof = verifyDoneEvidence(dod.items, items);
@@ -2695,7 +2710,7 @@ async function dispatch(run: Run, task: WorkTask, attempt?: Attempt): Promise<vo
     if (proof.ok && evidence !== '[]') return evidence;
     let reviewerRejected = false;
     try {
-      const planText = readTailText(attempt?.planPath || planPathFor(task), 8000);
+      const planText = readTailText(attempt.planPath || planPathFor(task), 8000);
       const verdict = await reviewJson(run, 'checklist evidence recovery',
         'Assess whether the worker result, plan notes and host-check output concretely prove EVERY checklist item. Return {"decision":"pass|repair|review","reason":"specific finding","evidence":[{"criterion":"exact checklist item","evidence":"concrete observed proof"}]}. Pass only when each item has concrete evidence in the supplied material (command output, file content, grep/observation, test result); unsupported claims, names or generic summaries are insufficient. Otherwise choose repair (for a missing proof) or review.',
         { task: task.title, description: task.description, criteria: dod.items, workerSummary: content.slice(-5000), planNotes: planText, hostCheck: hostCheckOutput.slice(0, 1600), artifacts: receipt.files });
@@ -2714,25 +2729,12 @@ async function dispatch(run: Run, task: WorkTask, attempt?: Attempt): Promise<vo
         reviewerRejected = true;
       }
     } catch { /* reviewer unavailable */ }
-    // Deterministic fallback ONLY when the reviewer is unavailable/null — never
-    // override an explicit reviewer repair/review rejection.
-    if (!reviewerRejected && hostCheckOutput.trim()) {
-      const notes = oneLine(`${summary} | plan: ${planPathFor(task)} | host check: ${hostCheckOutput}`.replace(/\s+/g, ' ').trim(), 900);
-      if (notes) {
-        const mapped = dod.items.map((it) => ({ criterion: it.criterion, evidence: notes }));
-        const verified = verifyDoneEvidence(dod.items, mapped);
-        if (verified.ok && verified.json) {
-          evidence = String(verified.json);
-          return evidence;
-        }
-      }
-    }
-    return null;
+    return reviewerRejected ? null : hostAcceptedEvidence(run, task, dod.items, hostCheckOutput, receipt.files, attempt);
   };
   if (command) {
-    const check = await checkTask(run, command, task, attempt);
+    const check = await checkTask(run, task, attempt);
     if (!stillRunning(run, task, attempt)) return;
-    if (check.error) return problem(run, task, check.error, check.output, summary, false, attempt?.produced);
+    if (check.error) return problem(run, task, check.error, check.output, summary, false, attempt.produced);
     receipt.check = check.output ? oneLine(check.output, 600) : 'Exit 0, no output';
     if (!proof.ok || evidence === '[]') {
       const hostEv = hostAcceptedEvidence(run, task, dod.items, check.output || receipt.check || 'Exit 0', receipt.files, attempt);
@@ -2740,48 +2742,50 @@ async function dispatch(run: Run, task: WorkTask, attempt?: Attempt): Promise<vo
         evidence = hostEv;
       } else {
         const recovered = await recoverEvidence(`${receipt.check}\n${check.output || ''}`);
+        if (!stillRunning(run, task, attempt)) return;
         if (!recovered && !reviewStages.length) {
-          return problem(run, task, 'Missing checklist evidence', proof.error || 'Verify each item and return the exact criterion with its proof.', summary, true, attempt?.produced);
+          return problem(run, task, 'Missing checklist evidence', (!proof.ok && proof.error) || 'Verify each item and return the exact criterion with its proof.', summary, true, attempt.produced);
         }
       }
     }
   } else if (!reviewStages.length) {
     if (!proof.ok || evidence === '[]') {
       const recovered = await recoverEvidence('');
+      if (!stillRunning(run, task, attempt)) return;
       if (!recovered) {
-        return problem(run, task, 'Missing checklist evidence', proof.error || 'Verify each item and return the exact criterion with its proof.', summary, true, attempt?.produced);
+        return problem(run, task, 'Missing checklist evidence', (!proof.ok && proof.error) || 'Verify each item and return the exact criterion with its proof.', summary, true, attempt.produced);
       }
     }
-    if (attempt) setAttemptPhase(run, attempt, 'testing'); else phase(run, 'testing');
+    setAttemptPhase(run, attempt, 'testing');
     const verdict = await reviewJson(run, 'step evidence review',
       'Assess each criterion. File metadata proves existence only. Unsupported claims, generic summaries, and unexplained omissions are insufficient. Return {"decision":"pass|repair|review","reason":"specific evidence or defect"}. Choose review for judgment that needs an owner.',
       { task: task.title, description: task.description, criteria: dod.items, evidence, files: receipt.files, report: receipt.report });
     if (!stillRunning(run, task, attempt)) return;
     const reason = typeof verdict?.reason === 'string' ? oneLine(verdict.reason, 500) : '';
-    if (verdict?.decision === 'repair' && reason) return problem(run, task, 'Evidence insufficient', reason, summary, true, attempt?.produced);
+    if (verdict?.decision === 'repair' && reason) return problem(run, task, 'Evidence insufficient', reason, summary, true, attempt.produced);
     if (verdict?.decision !== 'pass' || !reason) {
-      return problem(run, task, 'Evidence review not passed', reason || 'No independent evidence verdict. Check the recorded proof.', summary, false, attempt?.produced, verdict?.decision === 'review');
+      return problem(run, task, 'Evidence review not passed', reason || 'No independent evidence verdict. Check the recorded proof.', summary, false, attempt.produced, verdict?.decision === 'review');
     }
   }
   if (reviewStages.length) {
-    if (attempt) setAttemptPhase(run, attempt, 'testing'); else phase(run, 'testing');
-    const planText = readTailText(attempt?.planPath || planPathFor(task), 8000);
+    setAttemptPhase(run, attempt, 'testing');
+    const planText = readTailText(attempt.planPath || planPathFor(task), 8000);
     const verdict = await reviewHarnessStages(
       run, task, reviewStages, dod.items, harness, content, planText, receipt, receipt.check || '',
     );
     if (!stillRunning(run, task, attempt)) return;
     const reason = typeof verdict?.reason === 'string' ? oneLine(verdict.reason, 500) : '';
     if (verdict?.decision === 'repair' && reason) {
-      return problem(run, task, 'Evidence insufficient', reason, summary, true, attempt?.produced);
+      return problem(run, task, 'Evidence insufficient', reason, summary, true, attempt.produced);
     }
     if (verdict?.decision !== 'pass' || !reason) {
-      return problem(run, task, 'Evidence review not passed', reason || 'No independent harness stage verdict. Check the recorded proof.', summary, false, attempt?.produced, verdict?.decision === 'review');
+      return problem(run, task, 'Evidence review not passed', reason || 'No independent harness stage verdict. Check the recorded proof.', summary, false, attempt.produced, verdict?.decision === 'review');
     }
     const verified = mapReviewerHarnessEvidence(verdict.evidence, dod.items, reviewStages, harness);
     if (!verified.ok || !verified.json) {
       return problem(run, task, 'Evidence review not passed',
         `${reason}${verified.error ? ` (${verified.error})` : ''}`,
-        summary, false, attempt?.produced);
+        summary, false, attempt.produced);
     }
     evidence = verified.json;
   }
@@ -2789,13 +2793,13 @@ async function dispatch(run: Run, task: WorkTask, attempt?: Attempt): Promise<vo
   // shared result that downstream tasks cannot build. Verify the resulting
   // snapshot when this task has dependents; ignore a pre-existing broken baseline.
   if (hasConsumers) {
-    if (attempt) setAttemptPhase(run, attempt, 'testing'); else phase(run, 'testing');
+    setAttemptPhase(run, attempt, 'testing');
     const probe = await handoffCompatibilityFailure(run, task, attempt);
     if (!stillRunning(run, task, attempt)) return;
     if (probe && !probe.ok) {
       return problem(run, task, 'Handoff compatibility failed',
         `project build fails on the resulting snapshot: ${oneLine(probe.output || 'no build output', 500)}`,
-        probe.output || '', false, attempt?.produced);
+        probe.output || '', false, attempt.produced);
     }
   }
   finishTask(run, task, summary || task.title, evidence, receipt, attempt);
@@ -2807,7 +2811,7 @@ async function repairFailures(run: Run, failed: WorkTask[]): Promise<void> {
   const candidateRounds = (t: WorkTask) => Math.max(Number(state.replanRetries[t.id] || 0), Number(state.lineageRounds?.[lineageKey(t)] || 0));
   const candidates = failed.filter((t) =>
     t.status === 'failed'
-    && candidateRounds(t) < MAX_TASK_REASSESSMENTS
+    && candidateRounds(t) < reassessmentLimit(t)
     && Math.max(Number(t.attempts || 0), Number(state.lineageStarts?.[lineageKey(t)] || 0)) < MAX_WORKER_ATTEMPTS
   ).slice(0, 8);
   if (!candidates.length) return;
@@ -2818,7 +2822,8 @@ async function repairFailures(run: Run, failed: WorkTask[]): Promise<void> {
     state.replanRetries[t.id] = next;
     state.lineageRounds[lineageKey(t)] = next;
   }
-  const revisions = new Map<string, { id: string; title?: string; description?: string; test_command?: string | null; definition_of_done?: string[]; tools?: string[]; scope?: string; harness?: string }>();
+  writeTaskLoopState(state);
+  const revisions = new Map<string, TaskRevision>();
   if (deps.reassessFailed) {
     notify(run, `↻ Taskmaster is diagnosing ${candidates.length} failed task(s).`);
     try {
@@ -2827,7 +2832,7 @@ async function repairFailures(run: Run, failed: WorkTask[]): Promise<void> {
         workerOutput: state.failureOutputs?.[t.id] || t.completion_evidence || '',
       })));
       for (const r of results || []) {
-        if (r && typeof r.id === 'string' && r.id) revisions.set(String(r.id), r as any);
+        if (r && typeof r.id === 'string' && r.id) revisions.set(r.id, r);
       }
     } catch (err) {
       notify(run, `⚠ Taskmaster failed: ${oneLine(err)}`);
@@ -2836,8 +2841,9 @@ async function repairFailures(run: Run, failed: WorkTask[]): Promise<void> {
   if (!ownsPlan(run) || objectiveKey(readLoopConfig()) !== state.objective?.key) return;
   for (const task of candidates) {
     const row = getWorkTask(task.id);
-    if (!row || row.status !== 'failed' || taskInputs(row) !== taskInputs(task)) continue;
+    if (!row || row.status !== 'failed' || taskRevision(row) !== taskRevision(task)) continue;
     const round = Number(state.replanRetries[task.id] || 0);
+    const limit = reassessmentLimit(task);
     const rev = revisions.get(task.id);
     const built = !deps.reassessFailed
       ? { error: 'Taskmaster reassessment unavailable' }
@@ -2851,7 +2857,7 @@ async function repairFailures(run: Run, failed: WorkTask[]): Promise<void> {
         status: 'pending',
         deferred: 0,
         completion_evidence: '',
-        summary: oneLine(`Reassessed (round ${round}/${MAX_TASK_REASSESSMENTS}): ${String(updates.description || row.description || row.title)}`, 400),
+        summary: oneLine(`Reassessed (round ${round}/${limit}): ${String(updates.description || row.description || row.title)}`, 400),
       } as any);
       if (state.followUps) delete state.followUps[task.id];
       delete state.failedRetries[task.id];
@@ -2859,17 +2865,18 @@ async function repairFailures(run: Run, failed: WorkTask[]): Promise<void> {
       recordDecision(run, {
         gap: `Failed requirements for ${task.title}`,
         action: 'replan',
-        expected: `Reassessed assignment (round ${round}/${MAX_TASK_REASSESSMENTS}) for [${task.id}]`,
+        expected: `Reassessed assignment (round ${round}/${limit}) for [${task.id}]`,
         taskId: task.id,
       });
-      notify(run, `↻ [${task.id}] Taskmaster revised task (round ${round}/${MAX_TASK_REASSESSMENTS}). Retrying with the new assignment.`);
+      notify(run, `↻ [${task.id}] Taskmaster revised task (round ${round}/${limit}). Retrying with the new assignment.`);
     } else {
       const reason = built.error || 'revision made no changes';
-      if (round >= MAX_TASK_REASSESSMENTS) {
-        parkTask(run, task, `Reassessment failed after ${round}/${MAX_TASK_REASSESSMENTS} rounds: ${reason}. Owner review required.`, state.failureOutputs?.[task.id] || task.summary || '');
+      if (round >= limit) {
+        const prior = state.failureOutputs?.[task.id] || task.summary || '';
+        parkTask(run, task, `Reassessment failed after ${round}/${limit} rounds: ${reason}. Original failure: ${oneLine(prior, 240)}. Owner review required.`, prior);
       } else {
-        updateWorkTask(task.id, { status: 'failed', summary: oneLine(`Reassessment round ${round}/${MAX_TASK_REASSESSMENTS} produced no usable revision: ${reason}`, 400) });
-        notify(run, `↻ [${task.id}] Reassessment round ${round}/${MAX_TASK_REASSESSMENTS}: ${oneLine(reason, 160)}`);
+        updateWorkTask(task.id, { status: 'failed', summary: oneLine(`Reassessment round ${round}/${limit} produced no usable revision: ${reason}`, 400) });
+        notify(run, `↻ [${task.id}] Reassessment round ${round}/${limit}: ${oneLine(reason, 160)}`);
       }
     }
   }
@@ -2913,25 +2920,18 @@ export function planInfrastructureRecovery(
 function workspaceFingerprint(cwd: string): string {
   const h = createHash('sha256');
   const skip = new Set(['node_modules', 'dist', '.git', 'data', 'logs', 'coverage', '.vitest', 'tmp', '.cache']);
-  let count = 0;
   const walk = (dir: string, rel: string) => {
-    let entries: fs.Dirent[] = [];
-    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    let entries: fs.Dirent[];
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { h.update('unreadable'); return; }
     entries.sort((a, b) => a.name.localeCompare(b.name));
-    for (const e of entries) {
-      if (count > 2000) return;
-      if (e.name.startsWith('.') && e.name !== '.env') continue;
-      const abs = path.join(dir, e.name);
-      const r = rel ? `${rel}/${e.name}` : e.name;
-      if (e.isDirectory()) { if (!skip.has(e.name)) walk(abs, r); continue; }
-      if (!e.isFile()) continue;
-      count++;
-      h.update(r + '\0');
-      try {
-        const st = fs.statSync(abs);
-        if (st.size <= 256 * 1024) h.update(fs.readFileSync(abs));
-        else h.update(`${st.size}:${st.mtimeMs}`);
-      } catch { h.update('missing'); }
+    for (const entry of entries) {
+      const abs = path.join(dir, entry.name);
+      const name = rel ? `${rel}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) {
+        if (!skip.has(entry.name) && abs !== LOOP_DIR) walk(abs, name);
+      } else if (entry.isFile() || entry.isSymbolicLink()) {
+        h.update(name + '\0' + hashFileForObservation(abs) + '\0');
+      }
     }
   };
   walk(cwd, '');
@@ -2981,7 +2981,7 @@ async function probeWorkspaceBuild(run: Run, task: WorkTask, attempt?: Attempt):
     keys.sort((a, b) => state.buildProbes![a].at - state.buildProbes![b].at);
     for (const k of keys.slice(0, keys.length - 24)) delete state.buildProbes![k];
   }
-  try { writeTaskLoopState(state); } catch { /* best effort */ }
+  if (ownsPlan(run)) writeTaskLoopState(state);
   return probe;
 }
 
@@ -3011,7 +3011,7 @@ function requeueReviewBlockersForTaskmaster(run: Run): boolean {
   state.reviewReplans ??= {};
   const targets = projectTasksFor(projectId).filter((t) => {
     if (t.status !== 'review') return false;
-    if ((state.reviewReplans?.[t.id] || 0) >= 1) return false;
+    if (!reassessmentLimit(t) || (state.reviewReplans?.[t.id] || 0) >= 1) return false;
     return classifyReviewBlocker(t.summary || '') !== 'owner';
   });
   if (!targets.length) return false;
@@ -3023,8 +3023,8 @@ function requeueReviewBlockersForTaskmaster(run: Run): boolean {
     state.lineageStarts ??= {};
     // Give Taskmaster one fresh reassessment while keeping the lineage counters
     // intact (reset only to the last allowed round/attempt, not to zero).
-    state.lineageRounds[lkey] = Math.min(Number(state.lineageRounds[lkey] || 0), MAX_TASK_REASSESSMENTS - 1);
-    state.replanRetries[t.id] = Math.min(Number(state.replanRetries[t.id] || 0), MAX_TASK_REASSESSMENTS - 1);
+    state.lineageRounds[lkey] = Math.min(Number(state.lineageRounds[lkey] || 0), reassessmentLimit(t) - 1);
+    state.replanRetries[t.id] = Math.min(Number(state.replanRetries[t.id] || 0), reassessmentLimit(t) - 1);
     state.lineageStarts[lkey] = Math.min(Number(state.lineageStarts[lkey] || 0), MAX_WORKER_ATTEMPTS - 1);
     if (state.failedRetries) delete state.failedRetries[t.id];
     updateWorkTask(t.id, {
@@ -3138,9 +3138,9 @@ function auditRecord(task: WorkTask, objective: Objective): string {
   const receipt = objective.receipts[task.id];
   return JSON.stringify({
     id: task.id, title: oneLine(task.title, 140), requirements: oneLine(task.definition_of_done, 450),
-    requirementIds: taskObservationRequirementIds(task, objective),
+    requirementIds: taskObservationRequirementIds(task),
     result: oneLine(task.summary, 350), proof: oneLine(task.completion_evidence, 750),
-    test: task.test_command?.trim() ? oneLine(task.test_command, 250) : undefined,
+    test: effectiveTaskCommand(task) ? oneLine(effectiveTaskCommand(task), 250) : undefined,
     host: receipt?.check, artifacts: receipt?.files, report: receipt?.report,
   });
 }
@@ -3336,7 +3336,7 @@ function correctObjective(run: Run, gaps: Gap[]): number | null {
   // additional tools. Validate the entire repair set before changing any row.
   for (const id of grouped.keys()) {
     const task = run.queue.byId.get(id);
-    if (!task || task.status !== 'completed' || objective.receipts[id]?.inputs !== digest(taskInputs(task))) {
+    if (!task || task.status !== 'completed' || !receiptMatches(task, objective.receipts[id])) {
       return pausePlan(run, `Cannot safely assign this correction: ${explanation}`);
     }
   }
@@ -3378,24 +3378,25 @@ async function verifyObjective(run: Run): Promise<number | null> {
   const before = snapshot(queue.tasks);
   const objective = state.objective!;
   const gaps: Gap[] = [];
-  const commands = new Map<string, CheckResult>();
   notify(run, 'Checking the assembled result against the original objective.');
   for (const task of queue.tasks) {
     if (!ownsPlan(run)) return null;
     const receipt = objective.receipts[task.id];
-    if (receipt && receipt.inputs !== digest(taskInputs(task))) return pausePlan(run, `[${task.id}] changed after verification. Reopen it to check the new requirements.`);
-    const command = task.test_command?.trim();
-    // Only replay declared test commands this loop already ran. A historical
-    // task marked complete elsewhere does not authorize a new shell command.
-    if (command && receipt?.check) {
-      let check = commands.get(command);
-      if (!check) {
-        check = await checkTask(run, command, task);
-        if (!unchanged(run, before)) return NEXT_STEP_MS;
-        commands.set(command, check);
-      }
+    if (task.status === 'cancelled') continue;
+    if (receipt && !receiptMatches(task, receipt)) return pausePlan(run, `[${task.id}] changed after verification. Reopen it to check the new requirements.`);
+    // Recheck each complete plan on the assembled workspace. Distinct tasks
+    // can share a first build command and have entirely different later tests.
+    if (receipt?.check) {
+      const check = await checkTask(run, task, undefined, true);
+      if (!unchanged(run, before)) return NEXT_STEP_MS;
       if (check.error) gaps.push({ taskId: task.id, gap: oneLine(`Regression: ${check.error}. ${check.output}`, 600) });
-      else receipt.check = oneLine(check.output, 600) || 'Exit 0, no output';
+      else {
+        receipt.check = oneLine(check.output, 600) || 'Exit 0, no output';
+        const dod = parseDefinitionOfDone(task.definition_of_done);
+        if (dod.ok && hostProofLinks(task, dod.items)) {
+          recordObservation(run, task, taskObservationRequirementIds(task), 'pass', receipt.check, receipt.files);
+        }
+      }
     }
   }
   gaps.push(...missingOutputs(run));
@@ -3417,211 +3418,139 @@ async function verifyObjective(run: Run): Promise<number | null> {
   return finishPlan(run, verdict.summary);
 }
 
-// A number schedules the next tick. Null leaves the loop stopped or waiting.
-async function advance(run: Run): Promise<number | null> {
-  const { cfg, state, queue } = run;
-  if (!queue.tasks.length) return Math.max(1, cfg.intervalMinutes || 5) * 60_000;
-  const { ordered, cycle } = orderQueue(queue);
-  if (cycle.length) return pausePlan(run, `Dependency cycle: ${cycle.join(' → ')}. Fix the plan and restart.`);
-  if (!await prepareObjective(run) || !ownsPlan(run)) return NEXT_STEP_MS;
-  closeGroups(queue, ordered, state);
-  const remaining = queue.live.filter(t => !TERMINAL_LOOP_STATUSES.has(t.status));
-  if (!remaining.length) return verifyObjective(run);
-  refreshArtifact(run, queue);
-  const budgetStop = checkRunBudget(run);
-  if (budgetStop) return parkBudget(run, queue, budgetStop);
-  if (reconcileObjective(run, queue)) return NEXT_STEP_MS;
-  if (await preferHostObservation(run, queue)) return NEXT_STEP_MS;
-  const task = queue.next();
-  if (task) {
-    notifySeatOnStart = false;
-    await dispatch(run, task);
-    return NEXT_STEP_MS;
-  }
-  const failed = remaining.filter(t => t.status === 'failed');
-  if (failed.length) {
-    await repairFailures(run, failed);
-    return NEXT_STEP_MS;
-  }
-  const deferred = remaining.filter(t => Number(t.deferred));
-  if (deferred.length) {
-    askDeferred(run, deferred);
-    return null;
-  }
-  const blockers = remaining.filter(t => queue.blockers.has(t.id));
-  const sample = (blockers.length ? blockers : remaining).slice(0, 6)
-    .map(t => `[${t.id}] ${queue.blockers.get(t.id) || oneLine(t.title, 60)}`);
-  const message = `Resolve blocked prerequisites: ${sample.join(', ')}.`;
-  return pausePlan(run, message);
-}
-
-function recoverStaleProjectAttempts(projectId: string): void {
-  try {
-    const db = getDb();
-    const now = Date.now();
+// Called at startup after in-process attempts drain. Reconcile the same state
+// object the coordinator will persist, including interrupted cloud assignments.
+function recoverStaleProjectAttempts(projectId: string, state: TaskLoopState): void {
+  if ([...activeAttempts.values()].some(a => a.projectId === projectId && !a.controller.signal.aborted)) return;
+  const db = getDb();
+  db.transaction(() => {
     db.prepare(`UPDATE task_loop_attempts SET state = 'interrupted', finished_at = ?
-      WHERE project_id = ? AND finished_at IS NULL`).run(now, projectId);
-    for (const t of projectTasksFor(projectId)) {
-      if (t.status === 'in_progress' && !activeAttempts.has(t.id)) {
-        updateWorkTask(t.id, { status: 'pending' });
-      }
+      WHERE project_id = ? AND finished_at IS NULL`).run(Date.now(), projectId);
+    for (const task of projectTasksFor(projectId)) {
+      if (task.status === 'in_progress') updateWorkTask(task.id, { status: 'pending' });
     }
-    const state = readTaskLoopState();
-    if (state.escalations) {
-      let changed = false;
-      for (const esc of Object.values(state.escalations)) {
-        if (esc.status === 'running') { esc.status = 'pending'; changed = true; }
-      }
-      if (changed) writeTaskLoopState(state);
-    }
-  } catch { /* best effort */ }
+  })();
+  for (const [id, esc] of Object.entries(state.escalations ?? {})) {
+    if (esc.status !== 'running') continue;
+    const row = getWorkTask(id);
+    esc.status = row?.status === 'pending' ? 'pending' : row?.status === 'completed' ? 'completed' : 'failed';
+  }
 }
 
-function claimNextAttempt(run: Run, pool: 'local' | 'cloud'): Attempt | undefined {
-  if (!ownsPlan(run)) return undefined;
+type WorkerPool = 'local' | 'cloud';
+interface Candidate { task: WorkTask; model: string; cloud: boolean; escalation: boolean }
+
+function eligibleCandidates(run: Run, pool: WorkerPool, queue: Queue): Candidate[] {
+  const active = activeAttemptList(run);
+  const local = active.filter(a => !a.cloud);
+  if (pool === 'local' && (local.length >= loopWorkerLimit() || local.some(a => a.escalation))) return [];
+  const base = workerModel(run.cfg);
+  const candidates: Candidate[] = [];
+  for (const task of queue.live) {
+    if (task.status !== 'pending' || !queue.ready(task) || Number(task.deferred)) continue;
+    const esc = run.state.escalations?.[task.id];
+    const escalation = !!esc?.used && esc.status === 'pending';
+    const model = escalation ? esc.model : base;
+    const cloud = isCloudModel(model);
+    if (cloud !== (pool === 'cloud')) continue;
+    if (active.some(a => !scopeCompatible(task, a.task))) continue;
+    candidates.push({ task, model, cloud, escalation });
+  }
+  candidates.sort((a, b) => Number(b.escalation) - Number(a.escalation) || compareTasks(a.task, b.task));
+  // Only an alternate local model needs sole access to the local pool.
+  if (pool === 'local' && candidates[0]?.escalation && local.length) return [];
+  return candidates;
+}
+
+function claimNextAttempt(run: Run, pool: WorkerPool): Attempt | undefined {
+  if (!ownsPlan(run)) return;
+  const db = getDb();
+  const held: { slot?: CloudSlot } = {};
+  let attempt: Attempt | undefined;
   try {
-    return getDb().transaction(() => {
-      const liveAttempts = activeAttemptList(run);
-      const activeLocal = liveAttempts.filter((a) => !a.cloud);
-      if (pool === 'local' && activeLocal.some((a) => a.escalation)) return undefined;
+    attempt = db.transaction((): Attempt | undefined => {
       const queue = buildQueue(run.projectId);
       run.queue = queue;
-      const state = run.state;
-      const candidates = queue.live
-        .filter((t) => t.status === 'pending' && queue.ready(t) && !Number(t.deferred))
-        .sort((a, b) => {
-          const ae = state.escalations?.[a.id]?.status === 'pending' ? 0 : 1;
-          const be = state.escalations?.[b.id]?.status === 'pending' ? 0 : 1;
-          return ae - be || compareTasks(a, b);
-        });
-      const pendingLocalEscalations = candidates.filter((t) => {
-        const e = state.escalations?.[t.id];
-        return !!e && e.used && e.status === 'pending' && !e.cloud;
-      });
-      if (pool === 'local' && pendingLocalEscalations.length && activeLocal.length > 0) return undefined;
-      for (const candidate of candidates) {
-        if (liveAttempts.some((a) => a.taskId === candidate.id)) continue;
-        const esc = state.escalations?.[candidate.id];
-        const isEsc = !!esc && esc.used && esc.status === 'pending';
-        if (isEsc) {
-          if (pool === 'cloud' && !esc.cloud) continue;
-          if (pool === 'local' && esc.cloud) continue;
+      for (const { task, model, cloud, escalation } of eligibleCandidates(run, pool, queue)) {
+        const starts = run.state.lineageStarts?.[lineageKey(task)] ?? 0;
+        if (!escalation && starts >= MAX_WORKER_ATTEMPTS) {
+          updateWorkTask(task.id, { status: 'failed', summary: `Lineage attempt budget exhausted (${MAX_WORKER_ATTEMPTS}) — reassessment/review required.` });
+          continue;
         }
-        const model = isEsc ? esc.model : workerModel(run.cfg);
-        const cloud = isCloudModel(model);
-        if (pool === 'local' && cloud) continue;
-        if (pool === 'cloud' && !cloud) continue;
-        if (pool === 'local') {
-          if (isEsc) {
-            // A local Vulkan model differs from the worker model: wait for local
-            // workers to drain and run this attempt alone so no model swap
-            // happens under a live worker.
-            if (activeLocal.length > 0) continue;
-          } else {
-            if (pendingLocalEscalations.length) continue;
-            if (activeLocal.length >= loopWorkerLimit()) continue;
-          }
-        }
-        if (isEsc && cloud) {
-          // Cloud escalation is allowed to continue while local tasks run; only
-          // block when both tasks explicitly declare overlapping scopes.
-          const cs = parseScope((candidate as any).scope);
-          if (cs) {
-            const overlaps = liveAttempts.some((a) => {
-              const os = parseScope((a.task as any).scope);
-              if (!os) return false;
-              return cs.writes.some((w) => os.writes.some((r) => pathsOverlap(w, r)) || os.reads.some((r) => pathsOverlap(w, r)))
-                || os.writes.some((w) => cs.reads.some((r) => pathsOverlap(w, r)));
-            });
-            if (overlaps) continue;
-          }
-        } else if (liveAttempts.some((a) => !scopeCompatible(candidate, a.task))) continue;
-        const latest = getWorkTask(candidate.id);
-        if (!latest || latest.status !== 'pending') continue;
         const id = newJobId();
-        let slot: CloudSlot | null = null;
         if (cloud) {
-          slot = tryAcquireCloudSlot({
-            kind: isEsc ? 'escalation' : 'worker',
-            model,
-            label: `${candidate.id} ${candidate.title}`,
-            projectId: run.projectId,
-            taskId: candidate.id,
-            attemptId: id,
+          const slot = tryAcquireCloudSlot({
+            kind: escalation ? 'escalation' : 'worker', model, label: `${task.id} ${task.title}`,
+            projectId: run.projectId, taskId: task.id, attemptId: id,
           });
-          if (!slot) return undefined;
+          if (!slot) return;
+          held.slot = slot;
         }
-        try {
-          const lkey = lineageKey(latest);
-          run.state.lineageStarts ??= {};
-          if (!isEsc && Number(run.state.lineageStarts[lkey] || 0) >= MAX_WORKER_ATTEMPTS) {
-            updateWorkTask(latest.id, { status: 'failed', summary: `Lineage attempt budget exhausted (${MAX_WORKER_ATTEMPTS}) — reassessment/review required.` });
-            slot?.release();
-            continue;
-          }
-          const attempts = (Number(latest.attempts) || 0) + 1;
-          updateWorkTask(latest.id, { status: 'in_progress', attempts });
-          const fresh = getWorkTask(latest.id);
-          if (!fresh) { slot?.release(); continue; }
-          run.state.lineageStarts[lkey] = Number(run.state.lineageStarts[lkey] || 0) + 1;
-          const startedAt = Date.now();
-          const controller = new AbortController();
-          const onAbort = () => { try { controller.abort(); } catch { /* ignore */ } };
-          if (run.controller.signal.aborted) controller.abort();
-          else run.controller.signal.addEventListener('abort', onAbort, { once: true });
-          const attempt: Attempt = {
-            id, taskId: fresh.id, projectId: run.projectId, task: fresh,
-            inputDigest: digest(taskInputs(fresh)), controller, startedAt,
-            planPath: planPathFor(fresh), phase: 'planning', fresh: true,
-            model, cloud, escalation: isEsc,
-            previousModel: isEsc ? workerModel(run.cfg) : undefined,
-            cloudSlot: slot || undefined,
-            abortCleanup: () => run.controller.signal.removeEventListener('abort', onAbort),
-          };
-          if (isEsc) {
-            run.state.escalations![fresh.id] = {
-              ...run.state.escalations![fresh.id],
-              status: 'running',
-              startedAt,
-            };
-          }
-          getDb().prepare(`INSERT INTO task_loop_attempts
-            (id, project_id, run_id, task_id, input_digest, state, started_at)
-            VALUES (?, ?, ?, ?, ?, 'running', ?)`)
-            .run(id, run.projectId, run.runId, fresh.id, attempt.inputDigest, startedAt);
-          activeAttempts.set(id, attempt);
-          run.state.budgetTurns = Number(run.state.budgetTurns || 0) + 1;
-          return attempt;
-        } catch (err) {
-          slot?.release();
-          throw err;
+        const attempts = (Number(task.attempts) || 0) + 1;
+        updateWorkTask(task.id, { status: 'in_progress', attempts });
+        const fresh = getWorkTask(task.id);
+        if (!fresh || fresh.status !== 'in_progress' || fresh.project_id !== run.projectId) {
+          throw new Error(`Cannot reserve task ${task.id}`);
         }
+        const startedAt = Date.now();
+        const inputDigest = taskRevision(fresh);
+        db.prepare(`INSERT INTO task_loop_attempts
+          (id, project_id, run_id, task_id, input_digest, state, started_at)
+          VALUES (?, ?, ?, ?, ?, 'running', ?)`)
+          .run(id, run.projectId, run.runId, fresh.id, inputDigest, startedAt);
+        return {
+          id, taskId: fresh.id, projectId: run.projectId, task: fresh, inputDigest,
+          controller: new AbortController(), startedAt, planPath: planPathFor(fresh),
+          phase: 'planning', model, cloud, escalation, cloudSlot: held.slot,
+          previousModel: escalation ? workerModel(run.cfg) : undefined,
+        };
       }
-      return undefined;
     })();
   } catch (err) {
-    console.error('[task-loop] claim failed', err);
-    return undefined;
+    held.slot?.release();
+    throw err;
   }
+  // Publish the claim only after SQLite commits. Rollback must never consume
+  // a turn, a cloud seat, an abort listener or a lineage attempt.
+  if (!attempt) return;
+  const { state } = run;
+  const key = lineageKey(attempt.task);
+  state.lineageStarts ??= {};
+  state.lineageStarts[key] = Number(state.lineageStarts[key] || 0) + 1;
+  state.budgetTurns = Number(state.budgetTurns || 0) + 1;
+  const esc = state.escalations?.[attempt.taskId];
+  if (attempt.escalation && esc) Object.assign(esc, { status: 'running', startedAt: attempt.startedAt, cloud: attempt.cloud });
+  const controller = attempt.controller;
+  const abort = () => controller.abort();
+  run.controller.signal.addEventListener('abort', abort, { once: true });
+  attempt.abortCleanup = () => run.controller.signal.removeEventListener('abort', abort);
+  activeAttempts.set(attempt.id, attempt);
+  return attempt;
 }
+
 
 async function executeAttempt(run: Run, attempt: Attempt): Promise<void> {
   try {
-    await dispatch(run, attempt.task, attempt);
+    if (!attempt.controller.signal.aborted && ownsPlan(run)) await dispatch(run, attempt);
   } catch (err) {
-    try { problem(run, attempt.task, 'Worker error', oneLine(err, 400), '', false, attempt.produced); } catch { /* best effort */ }
+    if (stillRunning(run, attempt.task, attempt)) {
+      problem(run, attempt.task, 'Worker error', oneLine(err, 400), '', false, attempt.produced);
+    }
   } finally {
     activeAttempts.delete(attempt.id);
     attempt.abortCleanup?.();
     try { attempt.cloudSlot?.release(); } catch { /* ignore */ }
     try {
       const row = getWorkTask(attempt.taskId);
-      const state = attempt.controller.signal.aborted || !ownsPlan(run)
+      const stale = row?.status === 'in_progress' && row.project_id === attempt.projectId
+        && row.attempts === attempt.task.attempts && taskRevision(row) !== attempt.inputDigest;
+      if (stale && ownsPlan(run)) updateWorkTask(attempt.taskId, { status: 'pending' });
+      const state = stale || attempt.controller.signal.aborted || !ownsPlan(run)
         ? 'interrupted'
         : row?.status === 'completed' ? 'completed' : row?.status === 'review' ? 'review' : 'finished';
       getDb().prepare(`UPDATE task_loop_attempts SET state = ?, finished_at = ?, result = ?
         WHERE id = ? AND finished_at IS NULL`).run(state, Date.now(), row?.status || '', attempt.id);
-      if (attempt.escalation) {
+      if (attempt.escalation && ownsPlan(run)) {
         const esc = run.state.escalations?.[attempt.taskId];
         if (esc) {
           if (row?.status === 'completed') esc.status = 'completed';
@@ -3631,7 +3560,7 @@ async function executeAttempt(run: Run, attempt: Attempt): Promise<void> {
         }
       }
     } catch { /* best effort */ }
-    try { syncLegacyCurrent(run); } catch { /* ignore */ }
+    try { if (ownsPlan(run)) syncLegacyCurrent(run); } catch { /* ignore */ }
   }
 }
 
@@ -3655,7 +3584,8 @@ function promisedArtifactsFor(run: Run, task: WorkTask): { files: string[]; repo
   for (const st of taskHarnessStages(task)) {
     if (st?.operation === 'artifact.check' && typeof st.path === 'string') addFile(st.path);
   }
-  for (const it of parseDefinitionOfDone(task.definition_of_done).items || []) {
+  const checklist = parseDefinitionOfDone(task.definition_of_done);
+  for (const it of checklist.ok ? checklist.items : []) {
     const m = String(it.proof || '').match(/\btest\s+-[sf]\s+['"]?([^\s'"]+)['"]?/i);
     if (m) addFile(m[1]);
   }
@@ -3684,11 +3614,11 @@ async function preferHostObservation(run: Run, queue: Queue): Promise<boolean> {
   if (!objective) return false;
   const mode = observationMode();
   const candidate = queue.live
-    .filter((t) => t.status === 'pending' && queue.ready(t) && !Number(t.deferred) && !!effectiveTaskCommand(t))
+    .filter((t) => t.status === 'pending' && queue.ready(t) && !Number(t.deferred) && mayAcceptExisting(t))
     .sort(compareTasks)[0];
   if (!candidate) return false;
   const command = effectiveTaskCommand(candidate);
-  const reqIds = taskObservationRequirementIds(candidate, objective);
+  const reqIds = taskObservationRequirementIds(candidate);
   const decision = {
     gap: `Unproven requirements ${reqIds.join(', ') || '(task checklist)'} for ${candidate.title}`,
     action: 'observe' as const,
@@ -3713,8 +3643,12 @@ async function preferHostObservation(run: Run, queue: Queue): Promise<boolean> {
     } catch { /* baseline best effort */ }
     if (!ownsPlan(run)) return false;
   }
-  const check = await checkTask(run, command, candidate);
-  if (!ownsPlan(run)) return false;
+  const check = await checkTask(run, candidate);
+  const stillPending = () => {
+    const latest = getWorkTask(candidate.id);
+    return ownsPlan(run) && latest?.status === 'pending' && taskRevision(latest) === taskRevision(candidate);
+  };
+  if (!stillPending()) return false;
   if (check.error) {
     recordObservation(run, candidate, reqIds, 'fail', `Host check failed: ${check.error} ${check.output}`.slice(0, 600), [], undefined);
     return false;
@@ -3734,7 +3668,7 @@ async function preferHostObservation(run: Run, queue: Queue): Promise<boolean> {
   const evidence = hostAcceptedEvidence(run, candidate, dod.items, check.output || receipt.check || 'Exit 0', receipt.files, undefined);
   if (!evidence || !promisedArtifactsPreserved(run, candidate)) return false;
   const probe = await handoffCompatibilityFailure(run, candidate, undefined);
-  if (!ownsPlan(run)) return false;
+  if (!stillPending()) return false;
   if (probe && !probe.ok) {
     recordObservation(run, candidate, reqIds, 'fail', `Handoff compatibility failed: ${oneLine(probe.output || 'build failed', 500)}`.slice(0, 600), [], undefined);
     return false;
@@ -3755,7 +3689,7 @@ function reconcileObjective(run: Run, queue: Queue): boolean {
   const mode = observationMode();
   let changed = false;
   for (const task of [...queue.live].sort(compareTasks)) {
-    if (task.status !== 'pending' || Number(task.deferred)) continue;
+    if (task.status !== 'pending' || Number(task.deferred) || !mayAcceptExisting(task)) continue;
     const ids = taskRequirementIds(task);
     if (!ids.length || !ids.every((id) => coverage.has(id))) continue;
     // Retire only when no live dependent/child needs this proposed action,
@@ -3788,8 +3722,20 @@ function reconcileObjective(run: Run, queue: Queue): boolean {
 }
 
 async function runCoordinator(run: Run): Promise<number | null> {
-  const { cfg, state } = run;
   const pending = new Map<string, Promise<void>>();
+  try {
+    return await coordinateTasks(run, pending);
+  } finally {
+    if (pending.size) {
+      run.controller.abort();
+      try { run.deps.killWorker?.(); } catch { /* already stopped */ }
+      await Promise.allSettled(pending.values());
+    }
+  }
+}
+
+async function coordinateTasks(run: Run, pending: Map<string, Promise<void>>): Promise<number | null> {
+  const { cfg, state } = run;
   while (ownsPlan(run)) {
     const queue = buildQueue(run.projectId);
     run.queue = queue;
@@ -3811,6 +3757,7 @@ async function runCoordinator(run: Run): Promise<number | null> {
     }
     if (reconcileObjective(run, queue)) continue;
     if (await preferHostObservation(run, queue)) continue;
+    if (!ownsPlan(run)) return null;
     ensureAssignedVulkanEscalations(run, queue);
     // Claim local and cloud attempts from their independent pools. Failed
     // tasks marked for escalation become pending with a pinned escalation model
@@ -3825,6 +3772,10 @@ async function runCoordinator(run: Run): Promise<number | null> {
       if (!attempt) attempt = claimNextAttempt(run, 'cloud');
       if (!attempt) break;
       notifySeatOnStart = false;
+      const claimed = attempt;
+      const execution = Promise.resolve().then(() => executeAttempt(run, claimed))
+        .finally(() => { pending.delete(claimed.id); });
+      pending.set(claimed.id, execution);
       recordDecision(run, {
         gap: `Unproven requirements ${taskRequirementIds(attempt.task).join(', ') || '(task checklist)'} for ${attempt.task.title}`,
         action: 'repair',
@@ -3832,16 +3783,19 @@ async function runCoordinator(run: Run): Promise<number | null> {
         taskId: attempt.task.id,
       });
       syncLegacyCurrent(run);
-      const p = executeAttempt(run, attempt).finally(() => { pending.delete(attempt!.id); });
-      pending.set(attempt.id, p);
     }
     if (pending.size) {
       // Also wake on cloud slot release so a queued cloud escalation does not
       // wait behind a long local attempt.
-      await Promise.race([...pending.values(), waitForCloudCapacity(1000, run.controller.signal)]);
+      if (eligibleCandidates(run, 'cloud', buildQueue(run.projectId)).length) {
+        await Promise.race([...pending.values(), waitForCloudCapacity(1000, run.controller.signal)]);
+      } else await Promise.race(pending.values());
       continue;
     }
-    const remaining = queue.live.filter((t) => !TERMINAL_LOOP_STATUSES.has(t.status));
+    // A budget rejection may have marked a candidate failed during claim.
+    const current = buildQueue(run.projectId);
+    if (snapshot(current.tasks) !== snapshot(queue.tasks)) continue;
+    const remaining = current.live.filter((t) => !TERMINAL_LOOP_STATUSES.has(t.status));
     if (!remaining.length) return verifyObjective(run);
     const readyPending = remaining.filter((t) =>
       t.status === 'pending' && queue.ready(t) && !Number(t.deferred)
@@ -3866,7 +3820,7 @@ async function runCoordinator(run: Run): Promise<number | null> {
         const lkey = lineageKey(t);
         const rounds = Math.max(Number(state.replanRetries[t.id] || 0), Number(state.lineageRounds?.[lkey] || 0));
         const attemptsTotal = Math.max(Number(t.attempts || 0), Number(state.lineageStarts?.[lkey] || 0));
-        if (rounds >= MAX_TASK_REASSESSMENTS || attemptsTotal >= MAX_WORKER_ATTEMPTS) {
+        if (rounds >= reassessmentLimit(t) || attemptsTotal >= MAX_WORKER_ATTEMPTS) {
           parkTask(run, t, `Failed after ${Number(t.attempts) || 0} attempts and ${rounds} reassessments. ${oneLine(t.summary || t.title, 180)}`, state.failureOutputs?.[t.id] || t.completion_evidence || '');
           parked = true;
         }
@@ -3904,6 +3858,7 @@ export async function runTaskLoopStep(): Promise<void> {
   if (!cfg.enabled || !cfg.projectId) return;
   const state = stateFor(cfg.projectId, true);
   if (state.awaitingInput) return;
+  if ([...activeAttempts.values()].some(a => !a.controller.signal.aborted)) return scheduleLoopTick(250, cfg);
   // A persisted busy flag without an in-process run is stale (e.g. Warden was
   // restarted while a Taskmaster reassessment was in flight). Clear it instead
   // of blocking the loop forever; recoverStaleProjectAttempts below then
@@ -3921,7 +3876,11 @@ export async function runTaskLoopStep(): Promise<void> {
     updateProject(cfg.projectId, { loop_armed_at: null });
   }
   cancelLoopTick();
-  recoverStaleProjectAttempts(cfg.projectId);
+  try { recoverStaleProjectAttempts(cfg.projectId, state); }
+  catch (err) {
+    console.error('[task-loop] startup recovery failed', err);
+    return scheduleLoopTick(5000, cfg);
+  }
   // Apply the shared host verification rules to existing pending tasks before
   // building the queue (active attempts are never rewritten mid-flight).
   try {
@@ -4028,6 +3987,7 @@ export function handleTaskLoopUserReply(text: string): boolean {
 
 function interruptLoop(): void {
   cancelLoopTick();
+  completedChecks.clear();
   notifySeatOnStart = false;
   const run = activeRun;
   activeRun = null;

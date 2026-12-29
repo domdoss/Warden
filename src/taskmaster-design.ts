@@ -120,10 +120,19 @@ export function ensureDesignDraft(projectId: string, gist: string, ownerStatemen
   return draft;
 }
 
-function safeRel(p: string): boolean {
-  const s = String(p || '').replace(/\\/g, '/').trim();
-  return !!s && !path.isAbsolute(s) && !s.split('/').includes('..');
+function nonBlank(value: unknown): value is string {
+  return typeof value === 'string' && !!value.trim() && !/[\0\r\n]/.test(value);
 }
+
+function stringList(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every(nonBlank);
+}
+
+function safeRel(value: unknown): value is string {
+  return nonBlank(value) && !path.isAbsolute(value) && !path.win32.isAbsolute(value)
+    && !/^[a-z]:/i.test(value) && !value.replace(/\\/g, '/').split('/').includes('..');
+}
+
 function positive(n: unknown): boolean { return Number.isFinite(Number(n)) && Number(n) > 0; }
 
 export function validateRunDesign(run: any): string[] {
@@ -138,13 +147,13 @@ export function validateRunDesign(run: any): string[] {
   if (!Array.isArray(run.outcomes) || !run.outcomes.length) errs.push('outcomes must be a non-empty array');
   const outcomeIds = new Set<string>();
   const critIds = new Set<string>();
-  for (const o of run.outcomes || []) {
-    if (!o || !String(o.id || '').trim() || !String(o.label || '').trim()) { errs.push('each outcome needs id and label'); continue; }
+  for (const o of Array.isArray(run.outcomes) ? run.outcomes : []) {
+    if (!o || !nonBlank(o.id) || !String(o.label || '').trim()) { errs.push('each outcome needs id and label'); continue; }
     if (outcomeIds.has(o.id)) errs.push(`duplicate outcome id ${o.id}`);
     outcomeIds.add(o.id);
     if (!Array.isArray(o.criteria) || !o.criteria.length) errs.push(`outcome ${o.id} has no criteria`);
-    for (const c of o.criteria || []) {
-      if (!c || !String(c.id || '').trim() || !String(c.meaning || '').trim()) { errs.push(`outcome ${o.id} criterion needs id and meaning`); continue; }
+    for (const c of Array.isArray(o.criteria) ? o.criteria : []) {
+      if (!c || !nonBlank(c.id) || !String(c.meaning || '').trim()) { errs.push(`outcome ${o.id} criterion needs id and meaning`); continue; }
       if (critIds.has(c.id)) errs.push(`duplicate criterion id ${c.id}`);
       critIds.add(c.id);
     }
@@ -258,186 +267,295 @@ export function validateAssignmentGraph(assignments: any[], run?: RunDesign | nu
   return [...new Set(errors)];
 }
 
-export function validateAssignment(ass: any, run?: RunDesign | null): string[] {
-  const errs: string[] = [];
-  if (!ass || typeof ass !== 'object') return ['assignment must be an object'];
-  if (!String(ass.ref || '').trim()) errs.push('assignment ref is required');
-  if (!String(ass.title || '').trim()) errs.push(`assignment ${ass.ref || '?'} missing title`);
-  if (!String(ass.description || '').trim() && !String(ass.brief || '').trim()) errs.push(`assignment ${ass.ref || '?'} needs description or brief`);
-  if (ass.worker !== undefined && !['local', 'vulkan'].includes(String(ass.worker))) errs.push(`assignment ${ass.ref || '?'} unknown worker ${String(ass.worker)}`);
-  if (!Array.isArray(ass.scope) && !(ass.scope && typeof ass.scope === 'object')) errs.push(`assignment ${ass.ref || '?'} missing scope`);
-  const scope = ass.scope || {};
-  if (scope && typeof scope === 'object') {
-    for (const k of Object.keys(scope)) if (!['read', 'write', 'tools'].includes(k)) errs.push(`assignment ${ass.ref || '?'} unknown scope field ${k}`);
+function validateScope(scope: any, label: string): string[] {
+  if (!scope || typeof scope !== 'object' || Array.isArray(scope)) return [`${label} missing scope`];
+  const errors: string[] = [];
+  for (const key of Object.keys(scope)) {
+    if (!['read', 'write', 'tools'].includes(key)) errors.push(`${label} unknown scope field ${key}`);
   }
-  if (!Array.isArray(scope.read) || !Array.isArray(scope.write)) errs.push(`assignment ${ass.ref || '?'} scope needs read and write arrays`);
-  if (!Array.isArray(scope.tools)) errs.push(`assignment ${ass.ref || '?'} scope.tools must be an explicit array`);
-  else {
-    let allowedTools: Set<string> | null = null;
-    try {
-      const sc = loadScaffold();
-      if (Array.isArray(sc?.allowedTools) && sc.allowedTools.length) allowedTools = new Set(sc.allowedTools.map(String));
-    } catch { /* validation still rejects malformed scopes */ }
-    for (const tool of scope.tools) {
-      if (typeof tool !== 'string' || !tool.trim()) errs.push(`assignment ${ass.ref || '?'} scope tool must be a non-empty string`);
-      else if (allowedTools && !allowedTools.has(tool)) errs.push(`assignment ${ass.ref || '?'} unknown tool ${tool}`);
-    }
+  if (!Array.isArray(scope.read) || !Array.isArray(scope.write)) errors.push(`${label} scope needs read and write arrays`);
+  else for (const f of [...scope.read, ...scope.write]) if (!safeRel(f)) errors.push(`unsafe scope path ${f}`);
+  if (!Array.isArray(scope.tools)) return [...errors, `${label} scope.tools must be an explicit array`];
+  let allowed: Set<string> | undefined;
+  try {
+    const tools = loadScaffold()?.allowedTools;
+    if (Array.isArray(tools) && tools.length) allowed = new Set(tools.map(String));
+  } catch { /* The scaffold may be absent during draft validation. */ }
+  for (const tool of scope.tools) {
+    if (!nonBlank(tool)) errors.push(`${label} scope tool must be a non-empty string`);
+    else if (allowed && !allowed.has(tool)) errors.push(`${label} unknown tool ${tool}`);
   }
-  for (const f of [...(scope.read || []), ...(scope.write || [])]) if (!safeRel(f)) errs.push(`unsafe scope path ${f}`);
-  if (!Array.isArray(ass.stages) || !ass.stages.length) errs.push(`assignment ${ass.ref || '?'} needs at least one stage`);
-  const runCrit = run ? criterionMap(run) : null;
-  const stageIds = new Set<string>();
-  for (const st of ass.stages || []) {
-    if (!st || !String(st.id || '').trim()) { errs.push(`assignment ${ass.ref || '?'} stage missing id`); continue; }
-    if (stageIds.has(st.id)) errs.push(`assignment ${ass.ref || '?'} duplicate stage ${st.id}`);
-    stageIds.add(st.id);
-    if (!String(st.operation || '').trim()) errs.push(`stage ${st.id} missing operation`);
-    if (st.kind !== undefined && !['host_check', 'review', 'observe'].includes(String(st.kind))) errs.push(`stage ${st.id} unknown stage kind ${String(st.kind)}`);
-    if (!(Number(st.timeoutS) > 0)) errs.push(`stage ${st.id} missing timeoutS`);
-    if (!Array.isArray(st.observations) || !st.observations.length) errs.push(`stage ${st.id} needs observations`);
-    for (const ob of st.observations || []) {
-      if (!ob || typeof ob !== 'object') { errs.push(`stage ${st.id} observation needs criterionId and expect`); continue; }
-      for (const k of Object.keys(ob)) if (!['criterionId', 'expect'].includes(k)) errs.push(`stage ${st.id} unknown observation field ${k}`);
-      if (!String(ob.criterionId || '').trim() || !String(ob.expect || '').trim()) errs.push(`stage ${st.id} observation needs criterionId and expect`);
-      else if (runCrit && !runCrit.has(ob.criterionId)) errs.push(`stage ${st.id} unknown criterion ${ob.criterionId}`);
-    }
-    if (st.kind === 'host_check' || !st.kind) {
-      if (!Array.isArray(st.args) && !String(st.command || '').trim()) errs.push(`host_check stage ${st.id} needs args or command`);
-      if (st.breadth && !['targeted', 'build', 'final'].includes(st.breadth)) errs.push(`stage ${st.id} invalid breadth`);
-      if (st.breadth !== 'final' && /(?:npm\s+(?:run\s+)?test\b|vitest\s+run\s+tests\/kingdom\s+--maxWorkers)/i.test(`${st.operation} ${(st.args || []).join(' ')} ${st.command || ''}`)) {
-        errs.push(`stage ${st.id} runs full suite without final breadth`);
-      }
-    }
-  }
-  {
-    const deps = dependencyList(ass.dependsOn);
-    if (deps.error || !deps.list) errs.push(`assignment ${ass.ref || '?'} ${deps.error || 'invalid dependsOn'}`);
-    else {
-      const ref = String(ass.ref || '').trim();
-      for (const dep of deps.list) {
-        if (ref && dep === ref) errs.push(`assignment ${ref} cannot depend on itself`);
-      }
-    }
-  }
-  if (!ass.limits || !positive(ass.limits.attemptS) || !positive(ass.limits.checkS)
-    || !(Number(ass.limits.attemptsPerRevision) >= 1) || !(Number(ass.limits.maxReassessments) >= 0)
-    || !(Number(ass.limits.stalledRuns) >= 1)) errs.push(`assignment ${ass.ref || '?'} limits incomplete`);
-  if (!String(ass.onStall || '').trim()) errs.push(`assignment ${ass.ref || '?'} missing onStall`);
-  if (!String(ass.deliver || '').trim()) errs.push(`assignment ${ass.ref || '?'} missing deliver`);
-  if (run) {
-    const outcomeIds = new Set((run.outcomes || []).map((o) => o.id));
-    const critIds = new Set([...criterionMap(run).keys()]);
-    for (const o of ass.outcomeIds || []) if (!outcomeIds.has(o)) errs.push(`assignment ${ass.ref || '?'} unknown outcome ${o}`);
-    for (const c of ass.criterionIds || []) if (!critIds.has(c)) errs.push(`assignment ${ass.ref || '?'} unknown criterion ${c}`);
-    if ((ass.criterionIds?.length || 0) && !ass.criterionIds.some((c: string) => (ass.stages || []).some((st: any) => (st.observations || []).some((ob: any) => ob.criterionId === c)))) {
-      errs.push(`assignment ${ass.ref || '?'} criteria have no stage observation`);
-    }
-  }
-  return errs;
+  return errors;
 }
+
+function validateStages(stages: unknown, label: string, criteria: Set<string>): string[] {
+  if (!Array.isArray(stages) || !stages.length) return [`${label} needs at least one stage`];
+  const errors: string[] = [];
+  const ids = new Set<string>();
+  const observed = new Set<string>();
+  for (const st of stages) {
+    if (!nonBlank(st?.id)) { errors.push(`${label} stage missing id`); continue; }
+    const name = `stage ${st.id}`;
+    if (ids.has(st.id)) errors.push(`${label} duplicate ${name}`);
+    ids.add(st.id);
+    if (!nonBlank(st.operation)) errors.push(`${name} missing operation`);
+    if (!positive(st.timeoutS)) errors.push(`${name} missing timeoutS`);
+    if (st.kind !== undefined && !['host_check', 'review', 'observe'].includes(st.kind)) {
+      errors.push(`${name} unknown stage kind ${st.kind}`);
+    } else if (st.kind === 'host_check' || !st.kind) {
+      if (st.breadth && !['targeted', 'build', 'final'].includes(st.breadth)) errors.push(`${name} invalid breadth`);
+      const commandText = `${String(st.operation || '')} ${Array.isArray(st.args) ? st.args.join(' ') : ''} ${String(st.command || '')}`;
+      const fullSuite = FULL_SUITE.test(String(st.operation || '')) || /\b(?:npm\s+(?:run\s+)?test|vitest\s+run\s+tests\/kingdom\s+--maxWorkers|node\s+--test)\b/i.test(commandText);
+      if (fullSuite && st.breadth !== 'final') errors.push(`${name} runs full suite without final breadth`);
+      else if (!resolveHostStage(st)) errors.push(`${name} has no valid host binding for ${st.operation}${(st.command || (Array.isArray(st.args) && st.args.length)) ? ` (${JSON.stringify({ command: st.command, args: st.args, breadth: st.breadth })})` : ''}`);
+      if (st.expectedExit !== undefined && st.expectedExit !== 0) errors.push(`${name} requires a successful exit`);
+    }
+    if (!Array.isArray(st.observations) || !st.observations.length) {
+      errors.push(`${name} needs observations`);
+      continue;
+    }
+    for (const ob of st.observations) {
+      if (!nonBlank(ob?.criterionId) || !nonBlank(ob?.expect)) {
+        errors.push(`${name} observation needs criterionId and expect`);
+        continue;
+      }
+      for (const key of Object.keys(ob)) {
+        if (!['criterionId', 'expect'].includes(key)) errors.push(`${name} unknown observation field ${key}`);
+      }
+      if (!criteria.has(ob.criterionId)) errors.push(`${name} unknown criterion ${ob.criterionId} for ${label}`);
+      observed.add(ob.criterionId);
+    }
+  }
+  const missingObservations = [...criteria].filter((id) => !observed.has(id));
+  if (missingObservations.length) errors.push(`${label} criteria have no stage observation: ${missingObservations.join(', ')}`);
+  return errors;
+}
+
+function criterionOwners(run?: RunDesign | null): Map<string, string> {
+  const owners = new Map<string, string>();
+  for (const o of run?.outcomes ?? []) for (const c of o.criteria) owners.set(c.id, o.id);
+  return owners;
+}
+
+export function validateAssignment(ass: any, run?: RunDesign | null): string[] {
+  if (!ass || typeof ass !== 'object' || Array.isArray(ass)) return ['assignment must be an object'];
+  const label = `assignment ${ass.ref || '?'}`;
+  const errors: string[] = [];
+  if (!nonBlank(ass.ref)) errors.push('assignment ref is required');
+  if (!nonBlank(ass.title)) errors.push(`${label} missing title`);
+  if (!nonBlank(ass.description) && !nonBlank(ass.brief)) errors.push(`${label} needs description or brief`);
+  if (ass.worker !== undefined && !['local', 'vulkan'].includes(ass.worker)) errors.push(`${label} unknown worker ${ass.worker}`);
+  errors.push(...validateScope(ass.scope, label));
+  const ids = new Set<string>(stringList(ass.criterionIds) ? ass.criterionIds : []);
+  const outcomes = new Set<string>(stringList(ass.outcomeIds) ? ass.outcomeIds : []);
+  if (!ids.size) errors.push(`${label} needs criterionIds`);
+  if (!outcomes.size) errors.push(`${label} needs outcomeIds`);
+  if (run) {
+    const owners = criterionOwners(run);
+    const known = new Set(run.outcomes.map(o => o.id));
+    for (const id of outcomes) if (!known.has(id)) errors.push(`${label} unknown outcome ${id}`);
+    for (const id of ids) {
+      const owner = owners.get(id);
+      if (!owner) errors.push(`${label} unknown criterion ${id}`);
+      else if (!outcomes.has(owner)) errors.push(`${label} criterion ${id} belongs to ${owner}`);
+    }
+  }
+  errors.push(...validateStages(ass.stages, label, ids));
+  const deps = dependencyList(ass.dependsOn);
+  if (!deps.list) errors.push(`${label} ${deps.error || 'invalid dependsOn'}`);
+  else if (deps.list.includes(ass.ref)) errors.push(`${label} cannot depend on itself`);
+  if (ass.resources != null && (!Array.isArray(ass.resources) || ass.resources.some((r: any) =>
+    !nonBlank(r) && !(nonBlank(r?.ref) && ['shared', 'exclusive'].includes(r.mode))))) errors.push(`${label} invalid resources`);
+  const limits = ass.limits;
+  if (!positive(limits?.attemptS) || !positive(limits?.checkS)
+    || ![limits?.attemptsPerRevision, limits?.maxReassessments, limits?.stalledRuns].every(Number.isSafeInteger)
+    || limits.attemptsPerRevision < 1 || limits.maxReassessments < 0 || limits.stalledRuns < 1) errors.push(`${label} limits incomplete`);
+  if (!nonBlank(ass.onStall)) errors.push(`${label} missing onStall`);
+  if (!nonBlank(ass.deliver)) errors.push(`${label} missing deliver`);
+  return errors;
+}
+
 
 function shellArg(value: string): string {
   const v = String(value);
   return /^[A-Za-z0-9_@%+=:,./-]+$/.test(v) ? v : `'${v.replace(/'/g, `'\\''`)}'`;
 }
 
-/**
- * Single executable resolver for a host_check stage. Taskmaster selects an
- * operation and supplies operands; this host adapter owns the executable
- * (project build, project-local Vitest, artifact test) so a stored command can
- * never execute a bare test path or widen a targeted selector to a full suite.
- */
-export function resolveStageCommand(st: any): string | null {
-  if (!st || typeof st !== 'object') return null;
+export interface HostStageBinding {
+  command: string;
+  argv: { exe: string; args: string[] };
+}
+
+const VITEST = './node_modules/.bin/vitest';
+const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/i;
+const FULL_SUITE = /^(?:project\.fulltest|full[-_]?test|full[-_]suite)$/i;
+
+export function displayArgv({ exe, args }: HostStageBinding['argv']): string {
+  return [exe, ...args].map(shellArg).join(' ');
+}
+
+function binding(exe: string, ...args: string[]): HostStageBinding {
+  const argv = { exe, args };
+  return { argv, command: displayArgv(argv) };
+}
+
+// Decode only simple persisted argv displays, including quoted paths. No
+// interpolation, redirection, pipelines or shell evaluation are needed here.
+function parseDisplay(raw: string): string[] | null {
+  if (/[\r\n\0]/.test(raw)) return null;
+  const words: string[] = [];
+  let word = '', quote = '', started = false;
+  for (let i = 0; i < raw.length; i++) {
+    const c = raw[i];
+    if (quote) {
+      if (c === quote) quote = '';
+      else word += c;
+    } else if (/\s/.test(c)) {
+      if (started) words.push(word);
+      word = '';
+      started = false;
+      continue;
+    } else if (c === "'" || c === '"') quote = c;
+    else if (c === '\\' && raw[i + 1] === "'") word += raw[++i];
+    else if (/[;&|<>$`\\]/.test(c)) return null;
+    else word += c;
+    started = true;
+  }
+  if (quote) return null;
+  if (started) words.push(word);
+  return words;
+}
+
+function validOperand(value: unknown): value is string {
+  return safeRel(value) && !value.startsWith('-') && value === value.trim();
+}
+
+function artifactBinding(st: any, raw: string, args: string[], files: string[]): HostStageBinding | null {
+  const pathArg = st.path ?? files[0];
+  const words = raw ? parseDisplay(raw) : args;
+  if (!words || files.length > 1) return null;
+  const [exe, flag, ...operands] = words;
+  let result: HostStageBinding | null = null;
+  if (exe === 'grep' || exe === 'rg') {
+    const values = operands[0] === '--' ? operands.slice(1) : operands;
+    if (flag === '-q' && values.length === 2 && values[0] && validOperand(values[1])) {
+      result = binding(exe, '-q', '--', ...values);
+    }
+  } else if (exe === 'test') {
+    if (/^-[sfe]$/.test(flag) && operands.length === 1 && validOperand(operands[0])) {
+      result = binding('test', flag, operands[0]);
+    }
+  } else if (!raw && words.length <= 1 && validOperand(pathArg ?? exe)) {
+    result = binding('test', '-s', pathArg ?? exe);
+  }
+  if (result && [st.path, ...files].some(p => p != null && p !== result!.argv.args.at(-1))) return null;
+  return result;
+}
+
+function testSelectors(words: string[]): string[] {
+  const first = words[0] === 'npx' ? 1 : 0;
+  if ([VITEST, 'vitest'].includes(words[first]) && words[first + 1] === 'run') return words.slice(first + 2);
+  return words[0] === 'run' ? words.slice(1) : words;
+}
+
+const SAFE_TEST_FLAG = /^--(?:maxWorkers(?:=\d+)?|minWorkers(?:=\d+)?|pool=[\w-]+|reporter=[\w-]+|run|silent)$/;
+function targetedBinding(raw: string, args: string[], files: string[]): HostStageBinding | null {
+  // Accept Taskmaster's natural command strings in args/command as well as
+  // structured file selectors ("npx vitest run tests/x.test.ts --maxWorkers=1").
+  const expanded: string[] = [];
+  const looksLikeCommand = (a: string) => /\s/.test(a) && /^(?:npx\s+|npm\s+|\.?\/?(?:node_modules\/\.bin\/)?vitest\s+|node\s+)/.test(a.trim());
+  for (const a of args) {
+    if (looksLikeCommand(a)) {
+      const words = parseDisplay(a);
+      if (!words) return null;
+      expanded.push(...words);
+    } else {
+      expanded.push(a);
+    }
+  }
+  if (expanded.some(a => a.startsWith('-') && !SAFE_TEST_FLAG.test(a))) return null;
+  const argSelectors = testSelectors(expanded).filter(a => !a.startsWith('-'));
+  const structured = [...new Set([...files, ...argSelectors])];
+  const words = raw && !structured.includes(raw) ? parseDisplay(raw) : [];
+  if (!words) return null;
+  if (words.some(a => a.startsWith('-') && !SAFE_TEST_FLAG.test(a))) return null;
+  const saved = testSelectors(words).filter(a => !a.startsWith('-'));
+  const selectors = structured.length ? structured : [...new Set(saved)];
+  if (!selectors.length || selectors.some(s => !validOperand(s) || !TEST_FILE.test(s))) return null;
+  if (saved.some(s => !selectors.includes(s))) return null;
+  return binding(VITEST, 'run', ...selectors);
+}
+
+/** One operation binding drives validation, worker prompts, receipts and execution. */
+export function resolveHostStage(st: any): HostStageBinding | null {
+  if (!st || typeof st !== 'object' || (st.kind && st.kind !== 'host_check')) return null;
   const op = String(st.operation || '').trim().toLowerCase();
   const raw = String(st.command || '').trim();
-  const args: string[] = Array.isArray(st.args) ? st.args.map(String) : [];
-  const files: string[] = Array.isArray(st.files) ? st.files.map(String) : [];
-  const isArtifact = /artifact|file\.check/.test(op) || /^(test\s+-[sfe]|grep\s+-q|rg\s+-q)\b/.test(raw);
-  if (isArtifact) {
-    if (raw) return raw;
-    const pathArg = String(st.path || files[0] || args.find((a: string) => !a.startsWith('-')) || '').trim();
-    if (!pathArg) return null;
-    return `test -s ${shellArg(pathArg)}`;
+  const args = st.args ?? [], files = st.files ?? [];
+  if (!stringList(args) || !stringList(files)) return null;
+  if (op === 'project.build' || op === 'build') {
+    return !raw || /^npm\s+run\s+build$/.test(raw) ? binding('npm', 'run', 'build') : null;
   }
-  const isBuild = /project\.build|^build$/.test(op);
-  if (isBuild) {
-    if (raw && !/\.test\.[cm]?[jt]sx?$/i.test(raw) && !raw.includes('/')) return raw;
-    return 'npm run build';
+  const joined = [raw, ...args].filter(Boolean).join(' ').trim();
+  const fullSuiteCmd = /^(?:npm\s+(?:run\s+)?test|(?:npx\s+)?vitest\s+run|node\s+--test)(?:\s+[-\w=./]+)*$/.test(joined)
+    || /^npm\s+run\s+build\s*&&\s*npm\s+(?:run\s+)?test$/.test(joined);
+  if (FULL_SUITE.test(op) || (op === 'test' && fullSuiteCmd)) {
+    if (st.breadth !== 'final') return null;
+    return !joined || fullSuiteCmd ? binding('npm', 'test') : null;
   }
-  const isFull = /project\.fulltest|fulltest|full-test|full_suite|full-suite/.test(op);
-  if (isFull) {
-    if (raw && /\b(?:npm\s+(?:run\s+)?test|vitest\s+run|node\s+--test)\b/.test(raw)) return raw;
-    return 'npm test';
+  if (/^(?:vitest\.targeted|targeted[-_]?test)$/.test(op)) {
+    const tb = targetedBinding(raw, args, files);
+    if (tb) return tb;
   }
-  const isTargeted = /vitest\.targeted|targeted[-_]?test/.test(op)
-    || /\.test\.[cm]?[jt]sx?$/i.test(raw);
-  if (isTargeted) {
-    const selectors = [...files, ...args.filter((a: string) => !a.startsWith('-') && /\.test\.[cm]?[jt]sx?$/i.test(a))]
-      .map((x) => String(x).trim())
-      .filter(Boolean);
-    const uniq = [...new Set(selectors)];
-    if (uniq.length) {
-      for (const selector of uniq) {
-        if (!safeRel(selector) || !/\.test\.[cm]?[jt]sx?$/i.test(selector)) return null;
-      }
-      return ['./node_modules/.bin/vitest run', ...uniq.map(shellArg)].join(' ');
-    }
-    // Explicit approved targeted vitest command with no extra selector.
-    if (raw && /\b(?:npx\s+)?vitest\s+run\b/.test(raw) && !/\b(?:npm\s+(?:run\s+)?test\b|tests\/kingdom\s+--maxWorkers)/.test(raw)) return raw;
-    return null;
+  if (/^(?:artifact(?:\.check)?|file\.check)$/.test(op)) {
+    const ab = artifactBinding(st, raw, args, files);
+    if (ab) return ab;
   }
-  if (raw) return raw;
-  if (args.length) return args.map(shellArg).join(' ');
+  // No command-string blocker: any explicit shell command string (operation
+  // shell.command, command field, or a single command-string arg) is runnable.
+  const cmdString = raw || (args.length === 1 && /\s/.test(args[0]) ? String(args[0]).trim() : '');
+  if (cmdString) return { command: cmdString, argv: { exe: '/bin/sh', args: ['-c', cmdString] } };
   return null;
 }
 
-export function resolveStageCommandArgv(st: any): { exe: string; args: string[] } | null {
-  if (!st || typeof st !== 'object') return null;
-  const op = String(st.operation || '').trim().toLowerCase();
-  const raw = String(st.command || '').trim();
-  const args: string[] = Array.isArray(st.args) ? st.args.map(String) : [];
-  const files: string[] = Array.isArray(st.files) ? st.files.map(String) : [];
-  if (/artifact|file\.check/.test(op)) {
-    const pathArg = String(st.path || files[0] || args.find((a: string) => !a.startsWith('-')) || '').trim();
-    if (raw) return null;
-    if (!pathArg || !safeRel(pathArg)) return null;
-    return { exe: 'test', args: ['-s', pathArg] };
-  }
-  if (/project\.build|^build$/.test(op)) {
-    if (!raw || raw === 'npm run build') return { exe: 'npm', args: ['run', 'build'] };
-    return null;
-  }
-  if (/project\.fulltest|fulltest|full-test|full_suite|full-suite/.test(op)) {
-    if (!raw || /^npm\s+(?:run\s+)?test$/.test(raw)) return { exe: 'npm', args: ['test'] };
-    return null;
-  }
-  if (/vitest\.targeted|targeted[-_]?test/.test(op) || /\.test\.[cm]?[jt]sx?$/i.test(raw)) {
-    const selectors = [...new Set([...files, ...args.filter((a: string) => !a.startsWith('-') && /\.test\.[cm]?[jt]sx?$/i.test(a))].map((x) => String(x).trim()).filter(Boolean))];
-    if (!selectors.length) return null;
-    for (const sel of selectors) {
-      if (sel.startsWith('-') || !safeRel(sel) || !/\.test\.[cm]?[jt]sx?$/i.test(sel)) return null;
-    }
-    return { exe: './node_modules/.bin/vitest', args: ['run', ...selectors] };
-  }
-  return null;
+export function resolveStageCommand(st: any): string | null {
+  return resolveHostStage(st)?.command ?? null;
+}
+
+export function resolveStageCommandArgv(st: any): HostStageBinding['argv'] | null {
+  return resolveHostStage(st)?.argv ?? null;
 }
 
 export function stageCommand(st: Stage): string | null {
   return resolveStageCommand(st);
 }
 
+
 export function assignmentToTaskItem(ass: Assignment, run?: RunDesign | null): any {
   const cmap = run ? criterionMap(run) : new Map<string, Criterion>();
-  const critText = new Map<string, string>();
-  for (const id of ass.criterionIds || []) critText.set(id, `${cmap.get(id)?.meaning || id} — ${(ass.stages || []).flatMap((s) => s.observations || []).find((o) => o.criterionId === id)?.expect || 'host observation'}`);
-  const dod = [...critText.values()];
+  const owners = criterionOwners(run);
+  const proofs = new Map<string, Set<string>>();
+  for (const stage of ass.stages) for (const ob of stage.observations) {
+    const values = proofs.get(ob.criterionId) ?? new Set<string>();
+    values.add(ob.expect);
+    proofs.set(ob.criterionId, values);
+  }
+  const requirements = ass.criterionIds.map(criterion => ({
+    criterion,
+    outcome: owners.get(criterion) ?? ass.outcomeIds[0],
+    proof: [...(proofs.get(criterion) ?? [])].join(' / ') || 'host observation',
+  }));
+  const dod = requirements.map(({ criterion, proof }) => `${cmap.get(criterion)?.meaning || criterion} — ${proof}`);
+  const dependsOn = dependencyList(ass.dependsOn).list ?? [];
   const stages = (ass.stages || []).map((st) => ({
     id: st.id,
     kind: st.kind || 'host_check',
     operation: st.operation,
     command: stageCommand(st) || undefined,
     args: st.args,
+    path: st.path,
+    inputRefs: st.inputRefs,
+    workspaceRef: st.workspaceRef,
     files: Array.isArray(st.files) && st.files.length
       ? st.files.map(String)
       : (st.args || []).filter((a) => /\.test\.[cm]?[jt]sx?$/i.test(a)),
@@ -451,14 +569,10 @@ export function assignmentToTaskItem(ass: Assignment, run?: RunDesign | null): a
   const harness = {
     taskId: ass.ref,
     revision: 1,
-    kind: 'incremental',
+    kind: stages.some(st => st.breadth === 'final') ? 'final' : 'incremental',
     intent: ass.brief || ass.description || ass.title,
-    requirements: (ass.criterionIds || []).map((id) => ({
-      outcome: (ass.outcomeIds && ass.outcomeIds[0]) || 'R1',
-      criterion: id,
-      proof: stages.flatMap((s) => s.observations || []).find((o: any) => o.criterionId === id)?.expect || 'host observation',
-    })),
-    dependsOn: ass.dependsOn || [],
+    requirements,
+    dependsOn,
     scope: {
       read: ass.scope?.read || [],
       write: ass.scope?.write || [],
@@ -466,11 +580,12 @@ export function assignmentToTaskItem(ass: Assignment, run?: RunDesign | null): a
     },
     stages,
     resources: (ass.resources || []).map((r: any) => typeof r === 'string' ? r : r?.ref).filter(Boolean),
+    resourceModes: (ass.resources || []).map(r => typeof r === 'string' ? { ref: r, mode: 'exclusive' } : r),
     limits: {
       attemptSeconds: Number(ass.limits?.attemptS || 600),
       checkSeconds: Number(ass.limits?.checkS || 300),
       maxAttemptsPerRevision: Number(ass.limits?.attemptsPerRevision || 2),
-      maxReassessments: Number(ass.limits?.maxReassessments || 3),
+      maxReassessments: Number(ass.limits?.maxReassessments ?? 3),
       maxStagnantFailures: Number(ass.limits?.stalledRuns || 3),
     },
     failurePolicy: 'diagnose-before-retry-v1',
@@ -492,10 +607,15 @@ export function assignmentToTaskItem(ass: Assignment, run?: RunDesign | null): a
     definition_of_done: dod.length ? dod : [`${ass.title} delivered — ${ass.deliver || ass.onStall || 'verified by host observation'}`],
     scope: { reads: ass.scope?.read || [], writes: ass.scope?.write || [] },
     tools: ass.scope?.tools || [],
-    depends_on: ass.dependsOn || [],
+    depends_on: dependsOn,
     _harness: harness,
     _assignment: ass,
   };
+}
+
+function repairReplacements(repair: any): any[] {
+  if (repair.replacement != null) return [repair.replacement];
+  return Array.isArray(repair.replacements) ? repair.replacements : [];
 }
 
 export function validateRepair(repair: any, run?: RunDesign | null): string[] {
@@ -507,10 +627,8 @@ export function validateRepair(repair: any, run?: RunDesign | null): string[] {
   const kind = repair.kind;
   if (!['revise', 'diagnostic', 'question', 'unresolved'].includes(kind)) errs.push(`repair ${ref || '?'} invalid kind`);
   if (kind === 'revise') {
-    const replacements = [
-      ...(repair.replacement && typeof repair.replacement === 'object' ? [repair.replacement] : []),
-      ...(Array.isArray(repair.replacements) ? repair.replacements.filter((r: any) => r && typeof r === 'object') : []),
-    ];
+    if (repair.replacement != null && repair.replacements != null) errs.push(`repair ${ref} must use replacement or replacements`);
+    const replacements = repairReplacements(repair);
     if (!replacements.length) errs.push(`repair ${ref || '?'} missing replacement`);
     else for (const replacement of replacements) {
       errs.push(...validateAssignment(replacement, run).map((e) => `repair ${ref || '?'}: ${e}`));
@@ -602,17 +720,7 @@ export function validateAssignmentsReply(
   }
   if (!reply || typeof reply !== 'object') return { ok: false, status: 400, errors: ['assignments reply must be an object'] };
   if (!Array.isArray(reply.assignments) || !reply.assignments.length) return { ok: false, status: 400, errors: ['reply.assignments must be a non-empty array'] };
-  const errors: string[] = [];
-  const seen = new Set<string>();
-  const effectiveRun = run || draft?.run || null;
-  for (const ass of reply.assignments) {
-    const ref = String(ass?.ref || '').trim();
-    if (ref && seen.has(ref)) errors.push(`duplicate assignment ref ${ref}`);
-    if (ref) seen.add(ref);
-    errors.push(...validateAssignment(ass, effectiveRun));
-  }
-  errors.push(...validateDependencyGraph(reply.assignments));
-  const deduped = [...new Set(errors)];
+  const deduped = validateAssignmentGraph(reply.assignments, run || draft?.run || null);
   if (deduped.length) return { ok: false, status: 400, errors: deduped };
   return { ok: true, assignments: reply.assignments as Assignment[] };
 }
@@ -655,16 +763,13 @@ export function validateRepairAssembly(repairs: any[], existingAssignments: any[
     errors.push(...validateRepair(repair, run));
     if (repair.kind !== 'revise') continue;
     if (!target) { errors.push('repair ref/id is required'); continue; }
-    const list: any[] = [];
-    if (repair.replacement && typeof repair.replacement === 'object') list.push(repair.replacement);
-    if (Array.isArray(repair.replacements)) for (const r of repair.replacements) if (r && typeof r === 'object') list.push(r);
+    const list = repairReplacements(repair).filter(r => r && typeof r === 'object');
     if (!list.length) continue;
     if (replacementsByTarget.has(target)) errors.push(`duplicate revise replacement for ${target}`);
     replacementsByTarget.set(target, list);
-    for (const replacement of list) errors.push(...validateAssignment(replacement, run));
+
   }
-  const effective = new Map<string, Node>();
-  for (const [ref, node] of existing) effective.set(ref, { ...node, dependsOn: [...node.dependsOn], criterionIds: [...node.criterionIds], outcomeIds: [...node.outcomeIds] });
+  const effective = new Map(existing);
   const splitMap = new Map<string, string[]>();
   for (const [target, replacements] of replacementsByTarget) {
     const refs = [...new Set(replacements.map((r) => dependencyRef(r)).filter(Boolean))];
@@ -715,27 +820,21 @@ export function validateRepairAssembly(repairs: any[], existingAssignments: any[
     }
   }
 
+  const claimed = new Set<string>();
   for (const [target, replacements] of replacementsByTarget) {
-    const nodes = replacements.map((r) => normalize(r)).filter((x): x is Node => !!x);
-    const keepsTarget = nodes.some((n) => n.ref === target);
-    if (!keepsTarget) effective.delete(target);
-    const merged = new Map<string, Node>();
-    for (const node of nodes) {
-      const prior = merged.get(node.ref);
-      if (!prior) merged.set(node.ref, { ...node, criterionIds: [...node.criterionIds], outcomeIds: [...node.outcomeIds], dependsOn: [...node.dependsOn] });
-      else {
-        for (const c of node.criterionIds) if (!prior.criterionIds.includes(c)) prior.criterionIds.push(c);
-        for (const o of node.outcomeIds) if (!prior.outcomeIds.includes(o)) prior.outcomeIds.push(o);
-        for (const d of node.dependsOn) if (!prior.dependsOn.includes(d)) prior.dependsOn.push(d);
+    effective.delete(target);
+    for (const replacement of replacements) {
+      const node = normalize(replacement);
+      if (!node) continue;
+      if (claimed.has(node.ref) || (node.ref !== target && existing.has(node.ref))) {
+        errors.push(`repair ${target} duplicate assignment ref ${node.ref}`);
+        continue;
       }
+      claimed.add(node.ref);
+      effective.set(node.ref, node);
     }
-    for (const [ref, node] of merged) effective.set(ref, node);
   }
-  const graphErrors = validateDependencyGraph([...effective.values()]);
-  for (const e of graphErrors) {
-    if (e.startsWith('duplicate assignment ref ')) continue;
-    errors.push(e);
-  }
+  errors.push(...validateDependencyGraph([...effective.values()]));
   return [...new Set(errors)];
 }
 
@@ -762,8 +861,9 @@ export function validateReassessmentReply(
     if (ref && seen.has(ref)) errors.push(`duplicate repair ref ${ref}`);
     if (ref) seen.add(ref);
     if (requested && ref && !requested.has(ref)) errors.push(`repair ${ref} was not requested`);
-    errors.push(...validateRepair(repair, effectiveRun));
+    if (!existingAssignments) errors.push(...validateRepair(repair, effectiveRun));
   }
+  for (const ref of requested ?? []) if (!seen.has(ref)) errors.push(`missing repair for ${ref}`);
   if (existingAssignments) errors.push(...validateRepairAssembly(reply.repairs, existingAssignments, effectiveRun));
   const deduped = [...new Set(errors)];
   if (deduped.length) return { ok: false, status: 400, errors: deduped };

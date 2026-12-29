@@ -57,8 +57,8 @@ function expandHome(p: string): string {
   return p;
 }
 
-const MAX_FILE_BYTES = 40_000;
-const MAX_TOTAL_BYTES = 80_000;
+const MAX_FILE_BYTES = 80_000;
+const MAX_TOTAL_BYTES = 1_600_000;
 
 /** Resolve declared ground-truth refs to verbatim text. Local files always;
  *  endpoints loopback only; urls only explicitly allow-listed hosts. Read-only,
@@ -83,7 +83,41 @@ export async function resolveContractGroundTruth(
         const rawPath = expandHome(String(r.ref));
         const p = path.isAbsolute(rawPath) ? rawPath : path.resolve(root, rawPath);
         if (!fs.existsSync(p)) { errors.push(`ground_truth file missing: ${r.ref}`); continue; }
-        const size = fs.statSync(p).size;
+        const st = fs.statSync(p);
+        if (st.isDirectory()) {
+          const skipDirs = new Set(['node_modules', '.git', 'dist', 'coverage', '.next', '.cache']);
+          const files: string[] = [];
+          const walk = (dir: string, depth: number) => {
+            if (depth > 5 || files.length >= 300) return;
+            let entries: fs.Dirent[] = [];
+            try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+            entries.sort((a, b) => a.name.localeCompare(b.name));
+            for (const e of entries) {
+              if (e.name.startsWith('.') && e.name !== '.') continue;
+              const full = path.join(dir, e.name);
+              if (e.isDirectory()) { if (!skipDirs.has(e.name)) walk(full, depth + 1); }
+              else if (e.isFile()) files.push(full);
+            }
+          };
+          walk(p, 0);
+          const parts: string[] = [];
+          let dirUsed = 0;
+          for (const f of files) {
+            if (used + dirUsed >= MAX_TOTAL_BYTES) break;
+            let stat: fs.Stats;
+            try { stat = fs.statSync(f); } catch { continue; }
+            if (stat.size > MAX_FILE_BYTES) { parts.push(`### ${path.relative(p, f)} (skipped: ${stat.size} bytes > ${MAX_FILE_BYTES})`); continue; }
+            if (dirUsed + stat.size > MAX_TOTAL_BYTES - used) break;
+            let body = '';
+            try { body = fs.readFileSync(f, 'utf8'); } catch { continue; }
+            dirUsed += stat.size;
+            parts.push(`### ${path.relative(p, f)}\n${body}`);
+          }
+          used += dirUsed;
+          out.push(`## SOURCE (directory) ${r.ref}${why}\n\n` + (parts.length ? parts.join('\n\n') : '(no readable files)'));
+          continue;
+        }
+        const size = st.size;
         if (size > MAX_FILE_BYTES) {
           errors.push(`ground_truth file too large (${size} bytes, cap ${MAX_FILE_BYTES}): ${r.ref}`);
           continue;

@@ -708,6 +708,7 @@ const agentState = {
   turnTimeout: null as ReturnType<typeof setTimeout> | null,
   sentMessageCallback: false,
   chatJid: 'owner@local',
+  suppressStream: false,
 };
 
 // Live verbose-status label emitted by the agent-runner child via
@@ -853,6 +854,9 @@ function resetTurnState(callbacks: CallbackMap, resolve: (out: AgentOutput) => v
   agentState.callbackLines = [];
   agentState.sentMessageCallback = false;
   agentState.chatJid = (resolve as any)?.chatJid || 'owner@local';
+  agentState.suppressStream = (resolve as any)?.suppressStream === true;
+  liveStatus.stream = '';
+  liveStatus.streamAt = 0;
   agentState.turnTimeout = setTimeout(() => {
     const r = agentState.resolve;
     if (!r) return;
@@ -955,7 +959,7 @@ function onPersistentStdoutData(chunk: Buffer) {
         }
         // Live reply content stream — carried on the throttled status line of
         // the seat's own turn (any entry may carry it; fg only gates the label).
-        if (typeof entry.stream === 'string') {
+        if (typeof entry.stream === 'string' && !agentState.suppressStream) {
           liveStatus.stream = entry.stream;
           liveStatus.streamAt = entry.ts || Date.now();
           // Push to SSE so frontends render word-by-word, not by polling.
@@ -1151,6 +1155,7 @@ export function runAgent(input: AgentRunInput): Promise<AgentOutput> {
     // Reuse the persistent child if it's still alive.
     if (persistentChild && !persistentChild.killed && persistentChild.exitCode === null) {
       (resolve as any).chatJid = input.chatJid || 'owner@local';
+      (resolve as any).suppressStream = input.silentTurn === true;
       resetTurnState(callbacks, resolve, input.timeoutMs);
       try {
         mkdirSync(IPC_INPUT_DIR, { recursive: true });
@@ -1236,6 +1241,7 @@ export function runAgent(input: AgentRunInput): Promise<AgentOutput> {
   const child = spawn(exe, exeArgs, { env, cwd: input.workspaceRoot, stdio: ['pipe', 'pipe', 'pipe'] });
 
     (resolve as any).chatJid = input.chatJid || 'owner@local';
+    (resolve as any).suppressStream = input.silentTurn === true;
     resetTurnState(callbacks, resolve, input.timeoutMs);
     setupPersistentChild(child, agentState.startedAt);
 

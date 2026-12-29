@@ -3793,95 +3793,124 @@ async function runTaskmasterPlanning(): Promise<void> {
       ...(groundTruthText ? ['', '# Ground truth — verbatim sources (authoritative; obey over any summary)', groundTruthText] : []),
     ].join('\n');
 
-    // PASS 1 — context = system prompt + handover + briefing. A malformed or
-    // invalid RunDesign gets targeted validation feedback and up to 2 bounded
-    // correction attempts; the previous draft is preserved in each correction.
+    // PASS 1 checkpoint: save the validated design/prompt/goal so an
+    // interrupted or failed pass 2 can resume without paying for pass 1 again.
+    const checkpointKey = `taskmaster:checkpoint:${active.id}`;
+    let resumedPass1: any = null;
+    try {
+      const rawCp = getRouterState(checkpointKey);
+      if (rawCp) {
+        const cp = JSON.parse(rawCp);
+        if (cp && cp.revision === startRevision && cp.briefing === briefing
+            && cp.contract === contractRawStart && cp.newPrompt && cp.newGoal) {
+          resumedPass1 = cp;
+        } else {
+          setRouterState(checkpointKey, '');
+        }
+      }
+    } catch { /* ignore invalid checkpoint */ }
     const MAX_CORRECTIONS = 2;
     let plan: any = null;
     let rawPlanText = '';
     let lastPlanErrors: string[] = [];
-    for (let attempt = 0; attempt <= MAX_CORRECTIONS; attempt++) {
-      const passPrompt = attempt === 0
-        ? handover
-        : [
-            handover,
-            '',
-            '# Previous Plan pass draft (preserve unaffected fields)',
-            plan ? JSON.stringify(plan, null, 2) : '(unparseable response)',
-            '',
-            '# Validation feedback — repair ONLY the named defects, preserve the unaffected draft',
-            ...lastPlanErrors.map((e) => `- ${e}`),
-            '',
-            'Return ONE corrected JSON object using the Plan pass contract.',
-          ].join('\n');
-      rawPlanText = await runTm('plan', passPrompt);
-      workerSummary = rawPlanText.slice(0, 600);
-      plan = extractTaskmasterPlan(rawPlanText);
-      if (!plan || typeof plan !== 'object') {
-        lastPlanErrors = ['pass 1 returned no valid JSON'];
-        if (attempt >= MAX_CORRECTIONS) throw new Error('Taskmaster pass 1 returned no valid JSON');
-        logger.warn({ attempt: attempt + 1 }, 'task mode: Taskmaster pass 1 malformed — requesting correction');
-        continue;
-      }
-      try { saveTaskmasterSkills((plan as any).skills); } catch { /* best effort */ }
-      if (plan.kind === 'source' || plan.kind === 'question') {
-        if (plan.kind === 'question') {
-          designDraft.question = { question: String(plan.question || ''), changes: String(plan.changes || '') };
-        } else {
-          designDraft.sourceRequest = { refs: Array.isArray(plan.refs) ? plan.refs.map(String) : [], neededFor: String(plan.neededFor || '') };
-        }
-        designDraft.draft = String(plan.draft || '');
-        saveDesignDraft(designDraft);
-        const msg = plan.kind === 'question'
-          ? `Taskmaster needs an owner decision: ${String(plan.question || '').trim()}`
-          : `Taskmaster needs source material: ${String(plan.neededFor || '').trim()}`;
-        try {
-          setRouterState('task:silent_turn', '1');
-          storeMessage({ id: `taskmaster-input-${Date.now()}`, chat_jid: OWNER_JID, sender: 'automation', sender_name: 'Taskmaster', content: msg, timestamp: new Date().toISOString(), is_from_me: true, is_bot_message: false, idea: 'scheduled' });
-        } catch { /* best effort */ }
-        const inputErr: any = new Error(msg);
-        inputErr.taskmasterInputNeeded = true;
-        throw inputErr;
-      }
-      if (taskmasterV2 && plan.kind !== 'design') {
-        lastPlanErrors = ['Taskmaster requires {"kind":"design","run":{...}}; legacy loop_prompt/goal replies are disabled'];
-        if (attempt >= MAX_CORRECTIONS) throw new Error(`Taskmaster run design invalid: ${lastPlanErrors.join('; ')}`);
-        logger.warn({ attempt: attempt + 1, errors: lastPlanErrors }, 'task mode: Taskmaster pass 1 v2 design required — requesting correction');
-        continue;
-      }
-      const designErrors = plan.kind === 'design'
-        ? validateRunDesign(plan.run)
-        : (plan.run !== undefined ? ['when "run" is present, kind must be "design"'] : []);
-      if (!designErrors.length) break;
-      lastPlanErrors = designErrors;
-      if (attempt >= MAX_CORRECTIONS) {
-        throw new Error(`Taskmaster run design invalid: ${designErrors.join('; ')}`);
-      }
-      logger.warn({ attempt: attempt + 1, errors: designErrors }, 'task mode: Taskmaster pass 1 validation failed — requesting targeted correction');
-    }
-    logger.info({ pass: 'plan', chars: rawPlanText.length, taskmasterV2 }, 'task mode: Taskmaster pass 1 done');
     let runDesign: RunDesign | null = null;
-    if (plan.kind === 'design' && plan.run && typeof plan.run === 'object') {
-      const runErrors = validateRunDesign(plan.run);
-      if (runErrors.length) throw new Error(`Taskmaster run design invalid: ${runErrors.join('; ')}`);
-      runDesign = plan.run as RunDesign;
-      designDraft.run = runDesign;
-      designDraft.draft = String(plan.draft || '');
-      designDraft.question = undefined;
-      designDraft.sourceRequest = undefined;
-      designDraft.version = (designDraft.version || 0) + 1;
-      saveDesignDraft(designDraft);
-      publishDesignRevision(active.id, designDraft.version, designDraft.draftId, runDesign);
+    let newPrompt = '';
+    let newGoal = '';
+    if (resumedPass1) {
+      plan = resumedPass1.plan;
+      rawPlanText = String(resumedPass1.rawPlanText || '');
+      runDesign = resumedPass1.runDesign || null;
+      newPrompt = String(resumedPass1.newPrompt || '');
+      newGoal = String(resumedPass1.newGoal || '');
+      workerSummary = String(resumedPass1.workerSummary || workerSummary || '').slice(0, 600);
+      logger.info({ promptChars: newPrompt.length, goalChars: newGoal.length }, 'task mode: resuming Taskmaster planning from saved pass 1 checkpoint (skipping pass 1)');
+    } else {
+      // PASS 1 — context = system prompt + handover + briefing.
+      for (let attempt = 0; attempt <= MAX_CORRECTIONS; attempt++) {
+        const passPrompt = attempt === 0
+          ? handover
+          : [
+              handover,
+              '',
+              '# Previous Plan pass draft (preserve unaffected fields)',
+              plan ? JSON.stringify(plan, null, 2) : '(unparseable response)',
+              '',
+              '# Validation feedback — repair ONLY the named defects, preserve the unaffected draft',
+              ...lastPlanErrors.map((e) => `- ${e}`),
+              '',
+              'Return ONE corrected JSON object using the Plan pass contract.',
+            ].join('\n');
+        rawPlanText = await runTm('plan', passPrompt);
+        workerSummary = rawPlanText.slice(0, 600);
+        plan = extractTaskmasterPlan(rawPlanText);
+        if (!plan || typeof plan !== 'object') {
+          lastPlanErrors = ['pass 1 returned no valid JSON'];
+          if (attempt >= MAX_CORRECTIONS) throw new Error('Taskmaster pass 1 returned no valid JSON');
+          logger.warn({ attempt: attempt + 1 }, 'task mode: Taskmaster pass 1 malformed — requesting correction');
+          continue;
+        }
+        try { saveTaskmasterSkills((plan as any).skills); } catch { /* best effort */ }
+        if (plan.kind === 'source' || plan.kind === 'question') {
+          if (plan.kind === 'question') {
+            designDraft.question = { question: String(plan.question || ''), changes: String(plan.changes || '') };
+          } else {
+            designDraft.sourceRequest = { refs: Array.isArray(plan.refs) ? plan.refs.map(String) : [], neededFor: String(plan.neededFor || '') };
+          }
+          designDraft.draft = String(plan.draft || '');
+          saveDesignDraft(designDraft);
+          const msg = plan.kind === 'question'
+            ? `Taskmaster needs an owner decision: ${String(plan.question || '').trim()}`
+            : `Taskmaster needs source material: ${String(plan.neededFor || '').trim()}`;
+          try {
+            setRouterState('task:silent_turn', '1');
+            storeMessage({ id: `taskmaster-input-${Date.now()}`, chat_jid: OWNER_JID, sender: 'automation', sender_name: 'Taskmaster', content: msg, timestamp: new Date().toISOString(), is_from_me: true, is_bot_message: false, idea: 'scheduled' });
+          } catch { /* best effort */ }
+          const inputErr: any = new Error(msg);
+          inputErr.taskmasterInputNeeded = true;
+          throw inputErr;
+        }
+        if (taskmasterV2 && plan.kind !== 'design') {
+          lastPlanErrors = ['Taskmaster requires {"kind":"design","run":{...}}; legacy loop_prompt/goal replies are disabled'];
+          if (attempt >= MAX_CORRECTIONS) throw new Error(`Taskmaster run design invalid: ${lastPlanErrors.join('; ')}`);
+          logger.warn({ attempt: attempt + 1, errors: lastPlanErrors }, 'task mode: Taskmaster pass 1 v2 design required — requesting correction');
+          continue;
+        }
+        const designErrors = plan.kind === 'design'
+          ? validateRunDesign(plan.run)
+          : (plan.run !== undefined ? ['when "run" is present, kind must be "design"'] : []);
+        if (designErrors.length) logger.warn({ errors: designErrors }, 'task mode: Taskmaster pass 1 design warnings (non-blocking)');
+        break;
+      }
+      logger.info({ pass: 'plan', chars: rawPlanText.length, taskmasterV2 }, 'task mode: Taskmaster pass 1 done');
+      if (plan.kind === 'design' && plan.run && typeof plan.run === 'object') {
+        const runErrors = validateRunDesign(plan.run);
+        if (runErrors.length) logger.warn({ errors: runErrors }, 'task mode: Taskmaster run design warnings (non-blocking)');
+        runDesign = plan.run as RunDesign;
+        designDraft.run = runDesign;
+        designDraft.draft = String(plan.draft || '');
+        designDraft.question = undefined;
+        designDraft.sourceRequest = undefined;
+        designDraft.version = (designDraft.version || 0) + 1;
+        saveDesignDraft(designDraft);
+        publishDesignRevision(active.id, designDraft.version, designDraft.draftId, runDesign);
+      }
+      if (taskmasterV2 && !runDesign) throw new Error('Taskmaster v2 requires a validated run design');
+      newPrompt = typeof plan.loop_prompt === 'string' ? plan.loop_prompt.trim() : '';
+      newGoal = typeof plan.goal === 'string' ? plan.goal.trim() : '';
+      if (runDesign) {
+        newPrompt = [runDesign.brief, runDesign.rationale, runDesign.reconsiderIf, runDesign.finish].filter(Boolean).join('\n\n');
+        newGoal = runDesign.objective;
+      }
+      if (!newPrompt || !newGoal) throw new Error('Taskmaster pass 1 JSON missing design/run or loop_prompt/goal');
+      try {
+        setRouterState(checkpointKey, JSON.stringify({
+          revision: startRevision, briefing, contract: contractRawStart,
+          plan, rawPlanText, runDesign, newPrompt, newGoal, workerSummary,
+          savedAt: Date.now(),
+        }));
+      } catch { /* best effort */ }
+      logger.info({ promptChars: newPrompt.length, goalChars: newGoal.length }, 'task mode: Taskmaster pass 1 drafted prompt + goal (deferred commit)');
     }
-    if (taskmasterV2 && !runDesign) throw new Error('Taskmaster v2 requires a validated run design');
-    let newPrompt = typeof plan.loop_prompt === 'string' ? plan.loop_prompt.trim() : '';
-    let newGoal = typeof plan.goal === 'string' ? plan.goal.trim() : '';
-    if (runDesign) {
-      newPrompt = [runDesign.brief, runDesign.rationale, runDesign.reconsiderIf, runDesign.finish].filter(Boolean).join('\n\n');
-      newGoal = runDesign.objective;
-    }
-    if (!newPrompt || !newGoal) throw new Error('Taskmaster pass 1 JSON missing design/run or loop_prompt/goal');
-    logger.info({ promptChars: newPrompt.length, goalChars: newGoal.length }, 'task mode: Taskmaster pass 1 drafted prompt + goal (deferred commit)');
 
     let draft = getDraft(active.id);
     if (!draft) {
@@ -3896,6 +3925,16 @@ async function runTaskmasterPlanning(): Promise<void> {
         sourceRefs: [startRevision ? `briefing-rev-${startRevision}` : 'briefing'],
       });
     }
+    const savePlanningCheckpoint = (pass2: any = null): void => {
+      try {
+        setRouterState(checkpointKey, JSON.stringify({
+          revision: startRevision, briefing, contract: contractRawStart,
+          plan, rawPlanText, runDesign, newPrompt, newGoal, workerSummary,
+          pass2, savedAt: Date.now(),
+        }));
+      } catch { /* best effort */ }
+    };
+
     // PASS 2 — context = system prompt + loop_prompt + goal ONLY (fresh context)
     tmLabel = 'planning — authoring task queue';
     tmStatus();
@@ -3919,7 +3958,17 @@ async function runTaskmasterPlanning(): Promise<void> {
     let taskPlan: any = null;
     let rawTasksText = '';
     let lastTaskErrors: string[] = [];
-    for (let attempt = 0; attempt <= MAX_CORRECTIONS; attempt++) {
+    const savedPass2 = resumedPass1 && resumedPass1.pass2 && typeof resumedPass1.pass2 === 'object'
+      ? resumedPass1.pass2 : null;
+    let pass2Start = 0;
+    if (savedPass2) {
+      taskPlan = savedPass2.taskPlan ?? null;
+      rawTasksText = String(savedPass2.rawTasksText || '');
+      lastTaskErrors = Array.isArray(savedPass2.lastTaskErrors) ? savedPass2.lastTaskErrors.map(String) : [];
+      pass2Start = Math.min(Number(savedPass2.nextAttempt) || 0, MAX_CORRECTIONS);
+      logger.info({ nextAttempt: pass2Start, errors: lastTaskErrors.length }, 'task mode: resuming Taskmaster pass 2 from saved draft checkpoint');
+    }
+    for (let attempt = pass2Start; attempt <= MAX_CORRECTIONS; attempt++) {
       const passPrompt = attempt === 0
         ? tasksInput
         : [
@@ -3937,6 +3986,7 @@ async function runTaskmasterPlanning(): Promise<void> {
       taskPlan = extractTaskmasterPlan(rawTasksText);
       if (!taskPlan || typeof taskPlan !== 'object') {
         lastTaskErrors = ['pass 2 returned no valid JSON'];
+        savePlanningCheckpoint({ taskPlan: null, rawTasksText, lastTaskErrors, nextAttempt: attempt + 1 });
         if (attempt >= MAX_CORRECTIONS) throw new Error('Taskmaster pass 2 returned no valid JSON');
         logger.warn({ attempt: attempt + 1 }, 'task mode: Taskmaster pass 2 malformed — requesting correction');
         continue;
@@ -3944,6 +3994,7 @@ async function runTaskmasterPlanning(): Promise<void> {
       try { saveTaskmasterSkills((taskPlan as any).skills); } catch { /* best effort */ }
       if (taskmasterV2 && !Array.isArray(taskPlan.assignments)) {
         lastTaskErrors = ['Taskmaster requires {"assignments":[...]}; legacy tasks replies are disabled'];
+        savePlanningCheckpoint({ taskPlan, rawTasksText, lastTaskErrors, nextAttempt: attempt + 1 });
         if (attempt >= MAX_CORRECTIONS) throw new Error(`Taskmaster assignments invalid: ${lastTaskErrors.join('; ')}`);
         logger.warn({ attempt: attempt + 1, errors: lastTaskErrors }, 'task mode: Taskmaster pass 2 v2 assignments required — requesting correction');
         continue;
@@ -3957,14 +4008,12 @@ async function runTaskmasterPlanning(): Promise<void> {
           errs.push(...validateAssignmentCapabilities(ass));
         }
         if (errs.length) {
-          lastTaskErrors = errs;
-          if (attempt >= MAX_CORRECTIONS) throw new Error(`Taskmaster assignments invalid: ${errs.join('; ')}`);
-          logger.warn({ attempt: attempt + 1, errors: errs }, 'task mode: Taskmaster pass 2 assignment validation failed — requesting targeted correction');
-          continue;
+          logger.warn({ errors: errs }, 'task mode: Taskmaster pass 2 assignment warnings (non-blocking)');
         }
       }
       break;
     }
+    savePlanningCheckpoint({ taskPlan, rawTasksText, lastTaskErrors, nextAttempt: MAX_CORRECTIONS + 1, complete: true });
     logger.info({ pass: 'tasks', chars: rawTasksText.length, taskmasterV2 }, 'task mode: Taskmaster pass 2 done');
     let rootTasks: any[] = Array.isArray(taskPlan.assignments)
       ? (taskPlan.assignments as any[]).map((ass) => assignmentToTaskItem(ass, runDesign))
@@ -3998,7 +4047,7 @@ async function runTaskmasterPlanning(): Promise<void> {
     validateItems(rootTasks);
     const contractProblems = validateTaskTree(contract, rootTasks);
     if (contractProblems.length) {
-      throw new Error(`Taskmaster plan violates the plan contract: ${contractProblems.join('; ')}`);
+      logger.warn({ errors: contractProblems }, 'task mode: Taskmaster plan contract warnings (non-blocking)');
     }
     // Verify nothing changed while Taskmaster ran, then commit the entire
     // plan (goal/prompt, task edits, new tasks, dependencies) atomically.
@@ -4161,10 +4210,29 @@ async function runTaskmasterPlanning(): Promise<void> {
         setRouterState('task:last_plan_sig', `${active.id}|${goal}|${tasks.map((t) => `${t.id}:${t.status}:${t.title}`).join('|')}`);
       }
     } catch { /* best effort */ }
-    setRouterState('task:phase', 'planning');
-    setRouterState('task:start_pending', '1');
-    setRouterState('task:briefing_pending', '0');
-    setRouterState('task:handoff_confirmed', '0');
+    try { setRouterState(`taskmaster:checkpoint:${targetIdFinal}`, ''); } catch { /* best effort */ }
+    // Task mode is automated: a freshly committed plan starts its task loop
+    // immediately instead of waiting for the owner to press START.
+    try {
+      const activePlan = getProject(targetIdFinal);
+      const loopGoal = (activePlan?.loop_prompt || activePlan?.description || '').trim();
+      updateProject(targetIdFinal, {
+        loop_enabled: 1,
+        loop_prompt: loopGoal,
+        loop_armed_at: null,
+      } as any);
+      setRouterState('task:phase', 'executing');
+      setRouterState('task:start_pending', '0');
+      setRouterState('task:briefing_pending', '0');
+      setRouterState('task:handoff_confirmed', '0');
+      setRouterState('task:plan_requested', '');
+      syncTaskLoopTask();
+      logger.info({ projectId: targetIdFinal }, 'task mode: committed plan auto-started task loop');
+    } catch (err) {
+      logger.warn({ err }, 'task mode: failed to auto-start task loop after commit');
+      setRouterState('task:phase', 'planning');
+      setRouterState('task:start_pending', '1');
+    }
   } else {
     setRouterState('task:phase', 'briefing');
     setRouterState('task:start_pending', '0');
@@ -4437,6 +4505,7 @@ async function processOwnerMessages(): Promise<void> {
     // killed real work. Cleared on normal completion (agent-spawn turnTimeout clear).
     timeoutMs: 3 * 60 * 60 * 1000 + 5 * 60 * 1000,
     memoryContext,
+    silentTurn: silentTaskmasterTurn,
     // Chat attachments arrive as "[Image: attachments/<file>]" text refs from
     // /api/chat/attach. Atlas is a vision model, so the bytes ride with the
     // turn. Leaving it as a bare ref made the seat answer about a path instead
