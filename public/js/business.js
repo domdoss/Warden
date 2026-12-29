@@ -405,17 +405,11 @@
   // ── busy lock (another viewer's request is generating) ───────────────
 
   function updateOverlay() {
-    const show = state.busy && !state.mine;
-    if (show === state.overlayShown) return;
-    const wasShown = state.overlayShown;
-    state.overlayShown = show;
-    if ($('busyOverlay')) $('busyOverlay').hidden = !show;
-    document.body.classList.toggle('is-locked', show);
-    if (wasShown && !show) {
-      toast('Done — you can respond now.', 'ok');
-      const ta = $('chatInput');
-      if (ta) ta.focus();
-    }
+    // Never block the Work view while a request/task is running; sending stays
+    // guarded by state.busy, but the owner can inspect the current request.
+    if ($('busyOverlay')) $('busyOverlay').hidden = true;
+    document.body.classList.remove('is-locked');
+    state.overlayShown = false;
   }
 
   let statusTimer = null;
