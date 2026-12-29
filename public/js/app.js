@@ -458,87 +458,54 @@
       const label = (fg.liveLabel || fg.livePhase || 'working on your message').replace(/^Warden is (generating|thinking)[.…]*$/i, 'composing a reply…');
       items.push({ key: 'fg', cls: 'ov-row fg', agent: 'Warden', title: '', html: ovRowHtml('Warden', '', label, '', '') });
     }
-    // Task loop oversight: current requirement, latest observation/proof,
-    // next decision/action, model/planning waiting reason.
+    // Task loop / planner status: show Taskmaster + every active worker as
+    // its own row; the panel auto-fits the row count.
+    const jobByAttempt = new Map();
+    for (const j of (d.jobs || [])) if (j && j.attemptId) jobByAttempt.set(String(j.attemptId), j);
     if (tl) {
-      const tlObj = tl.objective || {};
-      const reqs = Array.isArray(tlObj.requirements) ? tlObj.requirements : [];
-      const obsList = Array.isArray(tlObj.observations) ? tlObj.observations : [];
       const wait = (tl.planningWaiting && tl.planningWaiting.active)
         ? tl.planningWaiting
         : (tl.auditWaitingDetail && tl.auditWaitingDetail.active ? tl.auditWaitingDetail : null);
-      const avail = tl.modelAvailability;
-      const tmActive = !!(tl.enabled || tl.busy || tl.awaitingInput || tl.phase === 'awaiting_input' || tlWorkers.length || wait);
-      if (tmActive) {
+      const tmInfo = d.taskmaster || {};
+      const tmWaiting = tmInfo.waiting;
+      const tmModel = String(tmInfo.model || '').trim();
+      const tmWorking = !!(tmWaiting && tmWaiting.active) || !!wait || (tl.phase === 'planning' && tl.busy);
+      if (tmWorking) {
         tlVisible = true;
-        const curReqId = tl.currentRequirement || ((reqs.find(r => !r.verified) || {}).id || '');
-        const req = curReqId ? reqs.find(r => r.id === curReqId) : null;
-        if (req) {
-          const txt = `${req.id}${req.text ? ' — ' + String(req.text) : ''}`;
-          items.push({
-            key: 'tl:req', cls: 'ov-row tl', agent: 'task loop', title: String(req.text || req.id),
-            html: ovRowHtml('task loop', 'requirement', txt, req.verified ? 'verified' : 'unverified', req.verified ? 'ok' : ''),
-          });
-        } else if (tl.currentRequirement) {
-          items.push({
-            key: 'tl:req', cls: 'ov-row tl', agent: 'task loop', title: '',
-            html: ovRowHtml('task loop', 'requirement', String(tl.currentRequirement), '', ''),
-          });
-        }
-        const lastObs = obsList.length ? obsList[obsList.length - 1] : null;
-        if (lastObs) {
-          const proof = `${String(lastObs.result || '').toUpperCase()} ${(Array.isArray(lastObs.requirementIds) ? lastObs.requirementIds.join(', ') : '')} · ${lastObs.source || 'proof'} · ${String(lastObs.value || '').replace(/\s+/g, ' ').trim()}`;
-          items.push({
-            key: 'tl:obs', cls: 'ov-row tl', agent: 'proof', title: String(lastObs.value || ''),
-            html: ovRowHtml('proof', '', proof, fmtTime(lastObs.recordedAt), lastObs.result === 'fail' ? 'stalled' : 'ok'),
-          });
-        } else if (tlObj.summary || tlObj.result) {
-          items.push({
-            key: 'tl:obs', cls: 'ov-row tl', agent: 'proof', title: '',
-            html: ovRowHtml('proof', '', String(tlObj.result || 'pending'), String(tlObj.summary || '').slice(0, 160), tlObj.result === 'review' ? 'stalled' : ''),
-          });
-        }
-        if (tl.nextDecision) {
-          const nd = tl.nextDecision;
-          const detail = String(nd.gap || nd.expected || '').replace(/\s+/g, ' ').trim();
-          items.push({
-            key: 'tl:next', cls: 'ov-row tl', agent: 'next', title: detail,
-            html: ovRowHtml('next', nd.taskId ? '[' + nd.taskId + ']' : '', String(nd.action || 'next'), detail),
-          });
-        }
-        const cloudLimit = Number(tl.cloudWorkersLimit || 0);
-        const cloudActive = Number(tl.cloudActive || 0);
-        if (cloudLimit > 0 || cloudActive > 0) {
-          const cloudMeta = `${Number(tl.activeLocalAttempts || 0)} local · ${Number(tl.activeCloudAttempts || 0)} cloud attempts`;
-          items.push({
-            key: 'tl:cloud', cls: 'ov-row tl', agent: 'cloud', title: '',
-            html: ovRowHtml('cloud', '', `${cloudActive}/${cloudLimit} active`, cloudMeta, cloudActive > cloudLimit ? 'stalled' : ''),
-          });
-        }
-        if (wait) {
-          const waitMeta = [
-            wait.model ? 'model ' + wait.model : '',
-            wait.available === false ? 'unavailable' : '',
-            wait.waitFor ? 'wait ' + wait.waitFor : '',
-          ].filter(Boolean).join(' · ');
-          const detail = String(wait.detail || '').replace(/\s+/g, ' ').trim();
-          items.push({
-            key: 'tl:wait', cls: 'ov-row tl', agent: 'task loop', title: detail,
-            html: ovRowHtml('task loop', '', 'waiting — ' + String(wait.reason || 'waiting') + (detail ? ': ' + detail : ''), waitMeta, 'stalled'),
-          });
-        }
-        if (avail && avail.available === false && !(wait && wait.reason === 'model_unavailable')) {
-          items.push({
-            key: 'tl:model', cls: 'ov-row tl', agent: 'taskmaster', title: String(avail.reason || ''),
-            html: ovRowHtml('taskmaster', '', 'model unavailable — ' + String(avail.model || tl.model || 'unset'), String(avail.reason || '').slice(0, 120), 'stalled'),
-          });
-        }
-        if (tl.awaitingInput || tl.phase === 'awaiting_input') {
-          items.push({
-            key: 'tl:input', cls: 'ov-row tl', agent: 'task loop', title: '',
-            html: ovRowHtml('task loop', '', 'waiting for owner input', String(tl.waitingReason || 'owner_input'), 'stalled'),
-          });
-        }
+        const reason = (tmWaiting && tmWaiting.reason) || (wait && wait.reason) || 'planning';
+        const detail = String((tmWaiting && tmWaiting.detail) || (wait && wait.detail) || '').replace(/\s+/g, ' ').trim();
+        items.push({
+          key: 'tl:taskmaster', cls: 'ov-row tl', agent: 'taskmaster', title: detail,
+          html: ovRowHtml('taskmaster', tmModel || 'planner', reason, detail.slice(0, 140), reason === 'model_unavailable' ? 'stalled' : ''),
+        });
+      }
+      if (tl.awaitingInput || tl.phase === 'awaiting_input') {
+        tlVisible = true;
+        items.push({
+          key: 'tl:input', cls: 'ov-row tl', agent: 'task loop', title: '',
+          html: ovRowHtml('task loop', '', 'waiting for owner input', String(tl.waitingReason || 'owner_input'), 'stalled'),
+        });
+      }
+      // Each local/cloud worker gets its own row (task and seat model).
+      for (const w of tlWorkers) {
+        tlVisible = true;
+        const attemptId = String((w && w.attemptId) || '');
+        const j = jobByAttempt.get(attemptId);
+        const isCloud = !!(w && (w.cloud || w.escalation));
+        const role = isCloud ? 'vulkan' : 'worker';
+        const model = String((w && w.model) || (j && j.model) || '').replace(/^cloud\//, '');
+        const metaBits = [];
+        if (model) metaBits.push(model);
+        if (w.stage) metaBits.push('stage ' + w.stage);
+        if (w.taskRevision != null) metaBits.push('task r' + w.taskRevision);
+        if (w.waitingReason && w.waitingReason !== 'running') metaBits.push(w.waitingReason);
+        if (j && j.elapsed != null) metaBits.push(ovDur(j.elapsed));
+        if (j && j.calls != null) metaBits.push(j.calls + ' call' + (j.calls === 1 ? '' : 's'));
+        const stalled = w.waitingReason && w.waitingReason !== 'running' ? 'stalled' : '';
+        items.push({
+          key: 'tl:worker:' + attemptId, cls: 'ov-row tl worker', agent: role, title: String(w.taskTitle || ''),
+          html: ovRowHtml(role, w.taskTitle || attemptId, w.phase || 'working', metaBits.join(' · '), stalled),
+        });
       }
     }
     // One row per running background job — factual reporting only.
@@ -548,6 +515,7 @@
       const j = jobs[i];
       const worker = workerByAttempt.get(String(j.attemptId || j.id || ''));
       if (worker) seenWorkerAttempts.add(String(worker.attemptId || ''));
+      if (String(j.agent || '') === 'task-loop') continue;
       const idle = j.idle == null ? null : Number(j.idle);
       const elapsed = j.elapsed == null ? null : Number(j.elapsed);
       const calls = j.calls == null ? null : Number(j.calls);
@@ -581,47 +549,11 @@
         });
       }
     }
-    // Per-worker rows are normally represented by the live job rows above;
-    // keep a fallback row if a worker exists before its job snapshot appears.
-    for (const w of tlWorkers) {
-      const attemptId = String((w && w.attemptId) || '');
-      if (!attemptId || seenWorkerAttempts.has(attemptId)) continue;
-      const revBits = [];
-      if (w.stage) revBits.push('stage ' + w.stage);
-      if (w.taskRevision != null) revBits.push('task r' + w.taskRevision);
-      if (w.assignmentRevision != null) revBits.push('assign r' + w.assignmentRevision);
-      if (w.waitingReason && w.waitingReason !== 'running') revBits.push('waiting ' + w.waitingReason);
-      const metaClass = w.waitingReason && w.waitingReason !== 'running' ? 'stalled' : '';
-      items.push({
-        key: 'tl:worker:' + attemptId, cls: 'ov-row tl worker', agent: 'worker', title: String(w.taskTitle || ''),
-        html: ovRowHtml('worker', w.taskTitle || attemptId, w.phase || 'working', revBits.join(' · '), metaClass),
-      });
-    }
     // Supervisor's latest monitor-tick note (prose, routed here instead of chat).
     const sups = (d.progress || []).filter(e => e.kind === 'supervisor' && e.label);
     const sup = sups[sups.length - 1];
     if (sup && Date.now() - sup.ts < 2 * 60 * 60 * 1000) {
       items.push({ key: 'sup', cls: 'ov-row sup', agent: 'supervisor', title: '', html: ovRowHtml('supervisor', '', sup.label, fmtTime(sup.ts), '') });
-    }
-    // Oversight has room for one line: show only the current task.
-    if (items.length > 1) {
-      const nd = tl && tl.nextDecision;
-      const ndTitle = nd && typeof nd.gap === 'string' && nd.gap.includes(' for ')
-        ? nd.gap.slice(nd.gap.lastIndexOf(' for ') + 5).trim()
-        : '';
-      const curTask = (tlWorkers[0] && tlWorkers[0].taskTitle)
-        || (jobs[0] && jobs[0].task)
-        || (tl && tl.nextTask && tl.nextTask.title)
-        || ndTitle
-        || (tl && tl.currentRequirement)
-        || 'task loop';
-      const curMeta = tl && tl.waitingReason && !['running', 'idle'].includes(String(tl.waitingReason))
-        ? String(tl.waitingReason) : '';
-      items.length = 0;
-      items.push({
-        key: 'ov:task', cls: 'ov-row tl', agent: 'task', title: String(curTask),
-        html: ovRowHtml('task', String(curTask), '', curMeta, curMeta ? 'stalled' : ''),
-      });
     }
     if (!items.length) {
       items.push({ key: 'quiet', cls: 'ov-row quiet', agent: 'quiet', title: '', html: ovRowHtml('quiet', '', 'nothing running right now', '', '') });
