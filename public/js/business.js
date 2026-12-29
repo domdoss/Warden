@@ -34,6 +34,8 @@
     loopSig: '',
 
     planMode: false, // on once a message is sent in this tab (viewing does not enable it)
+    taskMode: null,
+    tmNotice: null,
 
     models: { warden: '', taskmaster: '', taskloop: '' },
     catalog: [],
@@ -484,6 +486,71 @@
       if (!on) await api('/api/plan-mode', { method: 'POST', body: { enabled: true } });
       if (!state.planMode) { state.planMode = true; renderPlanMode(); }
     } catch { /* sending continues; server state refreshes via the messages poll */ }
+  }
+
+  // ── Taskmaster planner status ────────────────────────────────────────
+
+  function cleanTmNotice(content) {
+    let text = String(content || '').trim();
+    text = text.replace(/^Taskmaster finished the plan update\.\s*/i, '');
+    text = text.replace(/\s*Report to the owner what changed and ask whether to start it[\s\S]*$/i, '');
+    text = text.replace(/^Taskmaster planning FAILED:\s*/i, '');
+    text = text.replace(/^Taskmaster finished but made NO changes[^.]*\.\s*/i, 'Plan unchanged — ');
+    text = text.replace(/\s*Do NOT say the plan was authored[\s\S]*$/i, '');
+    text = text.replace(/\s*Tell the owner planning failed[\s\S]*$/i, '');
+    return text.trim();
+  }
+
+  function renderPlanner() {
+    const el = $('plannerCard');
+    if (!el) return;
+    const tm = state.taskMode || {};
+    const enabled = !!tm.enabled;
+    const phase = String(tm.phase || '').trim();
+    const model = state.models.taskmaster || tm.model || '';
+    const notice = state.tmNotice;
+    if (!enabled && !notice) { el.hidden = true; return; }
+    el.hidden = false;
+    const active = enabled && (phase === 'planning' || phase === 'briefing') && !notice;
+    el.classList.toggle('is-active', active);
+    const cloud = isCloud(model);
+    const phaseLabel = phase ? phase.replace(/_/g, ' ') : (enabled ? 'on' : 'off');
+    const phaseClass = active ? 'badge-amber' : (phase === 'executing' ? 'badge-blue' : '');
+    let noteHtml = '';
+    if (notice) {
+      const c = String(notice.content || '');
+      const kind = /FAILED|NO changes/i.test(c) ? 'is-err' : (/needs source|needs an owner/i.test(c) ? 'is-warn' : 'is-ok');
+      const title = kind === 'is-err' ? 'Planning failed' : kind === 'is-warn' ? 'Needs owner input' : 'Plan updated';
+      const body = cleanTmNotice(c);
+      noteHtml = `<div class="planner-note ${kind}"><span class="nt">${esc(title)}<span class="ntime">${esc(fmtAgo(notice.timestamp))}</span></span>${esc(body)}</div>`;
+    }
+    el.innerHTML = `
+      <div class="planner-top">
+        <div class="planner-status">
+          <span class="planner-dot" aria-hidden="true"></span>
+          <div>
+            <div class="planner-title">Taskmaster <span class="badge ${phaseClass}">${esc(phaseLabel)}</span>${cloud ? ' <span class="badge badge-amber">cloud</span>' : ''}</div>
+            <div class="planner-model">${model ? `Planner <code>${esc(optLabel(model) || model)}</code>` : 'Planner not set'}${enabled ? ' · Task mode on' : ''}</div>
+          </div>
+        </div>
+      </div>
+      ${noteHtml}`;
+  }
+
+  async function loadTaskMode() {
+    try {
+      const [tm, msgs] = await Promise.all([
+        api('/api/task-mode'),
+        api(`/api/messages?jid=${encodeURIComponent(JID)}&limit=20`).catch(() => null),
+      ]);
+      state.taskMode = tm || null;
+      if (msgs && Array.isArray(msgs.messages)) {
+        const tms = msgs.messages.filter((m) => m && m.sender === 'automation' && m.sender_name === 'Taskmaster');
+        const last = tms.length ? tms[tms.length - 1] : null;
+        state.tmNotice = last ? { content: last.content || '', timestamp: last.timestamp || '' } : null;
+      }
+      renderPlanner();
+    } catch { /* keep last state */ }
   }
 
   // ── projects & plan ──────────────────────────────────────────────────
@@ -1028,6 +1095,7 @@
     renderStats();
     renderDesc();
     renderLoop();
+    renderPlanner();
     renderTasks();
   }
 
@@ -1040,6 +1108,7 @@
       loadProjects(),
       loadLoop(),
       loadPlanMode(),
+      loadTaskMode(),
       loadSettings().then(() => {
         const w = $('pickWarden');
         const t = $('pickTaskmaster');
@@ -1139,6 +1208,7 @@
 
     pollStatus();
     setInterval(() => { if (!document.hidden) loadLoop().catch(() => {}); }, 4000);
+    setInterval(() => { if (!document.hidden) loadTaskMode().catch(() => {}); }, 5000);
     setInterval(() => { if (!document.hidden) loadProjects().catch(() => {}); }, 20000);
     setInterval(() => { if (!document.hidden && state.projectId) loadProject(state.projectId).catch(() => {}); }, 8000);
   }
