@@ -552,26 +552,8 @@ function maybeRefreshMarmGraph(): void {
 
 /** Forward the bot's reply to every connected channel + persist to DB. */
 let activeConversationId = 'main';
-let currentTurnIsAutomation = false;
 
 async function deliverReply(text: string): Promise<void> {
-  // Automation-triggered turns (Taskmaster source/question handoffs) can end
-  // with the same short acknowledgement as the prior owner turn; suppress an
-  // identical duplicate reply instead of showing the same line twice.
-  if (currentTurnIsAutomation) {
-    try {
-      const norm = (v: unknown) => String(v || '').replace(/\s+/g, ' ').trim();
-      const prev = getDb().prepare(
-        `SELECT content, timestamp FROM messages WHERE chat_jid = ? AND sender = 'assistant:local'
-         AND COALESCE(conversation_id, 'main') = ? ORDER BY timestamp DESC LIMIT 1`
-      ).get(OWNER_JID, activeConversationId) as { content?: string; timestamp?: string } | undefined;
-      const ageMs = prev?.timestamp ? Date.now() - Date.parse(prev.timestamp) : Infinity;
-      if (prev && norm(prev.content) === norm(text) && ageMs >= 0 && ageMs < 30 * 60_000) {
-        logger.info({ chars: text.length, ageSec: Math.round(ageMs / 1000) }, 'deliverReply: suppressed duplicate automation-triggered reply');
-        return;
-      }
-    } catch { /* best effort dedupe */ }
-  }
   const messageId = `bot-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
   const timestamp = new Date().toISOString();
   storeMessage({
@@ -3854,6 +3836,7 @@ async function runTaskmasterPlanning(): Promise<void> {
           ? `Taskmaster needs an owner decision: ${String(plan.question || '').trim()}`
           : `Taskmaster needs source material: ${String(plan.neededFor || '').trim()}`;
         try {
+          setRouterState('task:silent_turn', '1');
           storeMessage({ id: `taskmaster-input-${Date.now()}`, chat_jid: OWNER_JID, sender: 'automation', sender_name: 'Taskmaster', content: msg, timestamp: new Date().toISOString(), is_from_me: true, is_bot_message: false, idea: 'scheduled' });
         } catch { /* best effort */ }
         const inputErr: any = new Error(msg);
@@ -4379,8 +4362,7 @@ async function processOwnerMessages(): Promise<void> {
     { chatJid: OWNER_JID, messageCount: pending.length },
     'Processing messages for owner chat',
   );
-  currentTurnIsAutomation = pending.length > 0 && pending.every((m: any) =>
-    String(m?.sender || '') === 'automation' || String(m?.sender || '') === 'task-loop' || String(m?.channel || '') === 'scheduled');
+
 
   // Sync tools model into env so agent subprocess inherits it
   const subagentModel = getRouterState('local:subagent_model');
@@ -4434,6 +4416,11 @@ async function processOwnerMessages(): Promise<void> {
   // context: the briefing (or discussion transcript) + goal + task list).
   const seatModelRaw = getRouterState('atlas:model') || '';
 
+  // Internal Taskmaster handoff turns (source retrieval / design answer
+  // resume) are triggered by automation and must not emit a user-facing chat
+  // reply — the original planning announcement already went out.
+  const silentTaskmasterTurn = getRouterState('task:silent_turn') === '1';
+  if (silentTaskmasterTurn) setRouterState('task:silent_turn', '0');
   const input: AgentInput = {
     prompt,
     conversationId,
@@ -4625,6 +4612,11 @@ async function processOwnerMessages(): Promise<void> {
     return;
   }
 
+  if (silentTaskmasterTurn) {
+    logger.info({ chars: text.length }, 'silent Taskmaster handoff turn — assistant reply not delivered');
+    if (taskmasterPending) await runTaskmasterOnce();
+    return;
+  }
   await deliverReply(text);
   if (taskmasterPending) await runTaskmasterOnce();
 
