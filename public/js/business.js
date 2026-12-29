@@ -37,7 +37,7 @@
     taskMode: null,
     tmNotice: null,
 
-    models: { warden: '', taskmaster: '', taskloop: '' },
+    models: { warden: '', taskmaster: '', vulkan: '', taskloop: '' },
     catalog: [],
 
     filter: 'all',
@@ -152,6 +152,7 @@
     const d = await api('/api/settings');
     state.models.warden = String(d.atlasModel || '').replace(/^local:/, '');
     state.models.taskmaster = String(d.taskmasterModel || '');
+    state.models.vulkan = String(d.vulkanModel || '');
     state.models.taskloop = String(d.taskLoopModel || '');
   }
 
@@ -223,7 +224,7 @@
       }
     }
 
-    for (const v of [state.models.warden, state.models.taskmaster, state.models.taskloop]) {
+    for (const v of [state.models.warden, state.models.taskmaster, state.models.vulkan, state.models.taskloop]) {
       if (v) add(v, v, isCloud(v) ? 'Cloud' : 'Local', isCloud(v));
     }
 
@@ -232,6 +233,7 @@
 
     fillModelSelect($('pickWarden'), state.models.warden);
     fillModelSelect($('pickTaskmaster'), state.models.taskmaster);
+    if ($('pickVulkan')) fillModelSelect($('pickVulkan'), state.models.vulkan);
     if ($('pickTaskloop')) fillModelSelect($('pickTaskloop'), state.models.taskloop);
   }
 
@@ -244,13 +246,17 @@
     const value = sel.value;
     const prev = state.models[which];
     if (value === prev) return;
-    const body = which === 'warden' ? { atlasModel: value } : which === 'taskmaster' ? { taskmasterModel: value } : { taskLoopModel: value };
+    const body = which === 'warden' ? { atlasModel: value }
+      : which === 'taskmaster' ? { taskmasterModel: value }
+      : which === 'vulkan' ? { vulkanModel: value }
+      : { taskLoopModel: value };
     try {
       await api('/api/settings', { method: 'POST', body });
       state.models[which] = value;
-      const who = which === 'warden' ? 'Warden' : which === 'taskmaster' ? 'Taskmaster' : 'Task loop';
+      const who = which === 'warden' ? 'Warden' : which === 'taskmaster' ? 'Taskmaster' : which === 'vulkan' ? 'Vulkan' : 'Task loop';
       toast(`${who} model set to ${optLabel(value)}`, 'ok');
       renderLoop();
+      renderPlanner();
     } catch (e) {
       sel.value = prev;
       toast('Could not change model: ' + e.message, 'err');
@@ -706,6 +712,8 @@
     const nowTitle = inProg ? inProg.title : (next ? next.title : '');
     const tmModel = state.models.taskmaster;
     const tmCloud = isCloud(tmModel);
+    const vkModel = state.models.vulkan;
+    const vkCloud = isCloud(vkModel);
     const phaseClass = /awaiting/i.test(phase)
       ? 'badge-amber'
       : /(planning|executing|testing|running|working)/i.test(phase) ? 'badge-blue' : '';
@@ -731,8 +739,10 @@
       ${nowTitle ? `<div class="loop-now"><span class="k">${nowLabel}</span><span class="v" title="${esc(nowTitle)}">${esc(nowTitle)}</span></div>` : ''}
       <div class="loop-foot">
         <span>Taskmaster <b>${esc(optLabel(tmModel) || 'not set')}</b></span>
+        <span>Vulkan <b>${esc(optLabel(vkModel) || 'not set')}</b> <span class="dim">escalation</span></span>
         <span>Task loop <b>${esc(optLabel(state.models.taskloop) || 'Atlas (inherit)')}</b></span>
-        ${tmCloud ? '<span class="cloud-note">Cloud model — used only on tasks Warden marks as non-sensitive.</span>' : ''}
+        ${tmCloud ? '<span class="cloud-note">Taskmaster cloud — plans without local VRAM.</span>' : ''}
+        ${vkCloud ? '<span class="cloud-note">Vulkan cloud — handles escalated failures.</span>' : ''}
         <span>Runs every <b>${esc(String(loop.intervalMinutes || 5))} min</b></span>
         ${lastDone ? `<span>${lastDone}</span>` : ''}
       </div>
@@ -1112,9 +1122,11 @@
       loadSettings().then(() => {
         const w = $('pickWarden');
         const t = $('pickTaskmaster');
+        const v = $('pickVulkan');
         const l = $('pickTaskloop');
         if (w && document.activeElement !== w) w.value = state.models.warden;
         if (t && document.activeElement !== t) t.value = state.models.taskmaster;
+        if (v && document.activeElement !== v) v.value = state.models.vulkan;
         if (l && document.activeElement !== l) l.value = state.models.taskloop;
         renderLoop();
       }),
@@ -1131,6 +1143,7 @@
   function bind() {
     $('pickWarden').addEventListener('change', (e) => onPickModel('warden', e.target));
     $('pickTaskmaster').addEventListener('change', (e) => onPickModel('taskmaster', e.target));
+    if ($('pickVulkan')) $('pickVulkan').addEventListener('change', (e) => onPickModel('vulkan', e.target));
     if ($('pickTaskloop')) $('pickTaskloop').addEventListener('change', (e) => onPickModel('taskloop', e.target));
     if ($('planModeBadge')) $('planModeBadge').addEventListener('click', togglePlanMode);
     $('projectSelect').addEventListener('change', (e) => setProject(e.target.value));
