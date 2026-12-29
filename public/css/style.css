@@ -525,7 +525,7 @@ textarea { resize: vertical; min-height: 34px; line-height: 1.5; }
 .msg-text pre {max-width:100%;white-space:pre;overflow-x:auto}
 .messages .msg.failed {border-color:var(--danger);background:var(--danger-soft)}
 .msg.task-loop .sender {color:var(--ok)!important}
-#chatLockBanner {position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:8;width:var(--measure);max-width:calc(100% - 32px);background:var(--surface-2);border:1px solid var(--warn);color:var(--warn);padding:9px 14px;border-radius:10px;font-size:13px;margin:0;max-height:15dvh;overflow:auto;box-shadow:var(--shadow-2)}
+#chatLockBanner {flex:none;width:var(--measure);max-width:calc(100% - 32px);background:var(--surface-2);border:1px solid var(--warn);color:var(--warn);padding:9px 14px;border-radius:10px;font-size:13px;margin:10px 0 0;max-height:15dvh;overflow:auto;box-shadow:var(--shadow-2)}
 .chat .oversight {width:var(--measure);height:auto;background:var(--surface);border:1px solid var(--border);border-radius:10px;margin:4px 0 6px;padding:3px 0;max-height:min(42dvh, 360px);overflow-y:auto}
 .oversight.hidden {display:none}
 .oversight-head {position:static;background:var(--surface)}
@@ -1829,4 +1829,3 @@ ul.tight li { margin-bottom: 4px; }
 .service-state-error { background: var(--danger-soft); color: var(--danger); }
 .service-state-stopped { background: var(--surface-2); color: var(--text-dim); }
 
-.plan-banner { width: var(--measure); max-width: calc(100% - 32px); align-self: center; background: rgba(255, 210, 63, .12); border: 1px solid #ffd23f; color: #ffe27a; padding: 8px 12px; border-radius: 10px; font-size: 12.5px; font-weight: 600; box-shadow: 0 0 14px rgba(255, 210, 63, .25); }

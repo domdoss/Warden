@@ -2607,8 +2607,12 @@ function problem(run: Run, task: WorkTask, reason: string, detail: string, outpu
   }
   state.consecutiveFailures++;
   const out = failureRecord();
-  if (scheduleEscalation(run, task, out)) return;
-  if (rounds >= reassessmentLimit(task) || attemptCount >= MAX_WORKER_ATTEMPTS) {
+  const reassessCap = Math.min(reassessmentLimit(task), 1);
+  if (rounds >= reassessCap) {
+    if (scheduleEscalation(run, task, out)) return;
+    return parkTask(run, task, `Local retry failed and cloud escalation unavailable: ${diagnosis} — owner review required.`, out);
+  }
+  if (attemptCount >= MAX_WORKER_ATTEMPTS) {
     return parkTask(run, task, `${diagnosis}. Budget exhausted (${attemptCount} attempts, ${rounds} reassessments) — owner review required.`, out);
   }
   updateWorkTask(task.id, { status: 'failed', completion_evidence: '', summary: oneLine(`${diagnosis} [${classified.kind}]`, 400) });
@@ -2809,9 +2813,10 @@ async function repairFailures(run: Run, failed: WorkTask[]): Promise<void> {
   const { state, projectId, deps } = run;
   state.lineageRounds ??= {};
   const candidateRounds = (t: WorkTask) => Math.max(Number(state.replanRetries[t.id] || 0), Number(state.lineageRounds?.[lineageKey(t)] || 0));
+  const reassessCap = (t: WorkTask) => Math.min(reassessmentLimit(t), 1);
   const candidates = failed.filter((t) =>
     t.status === 'failed'
-    && candidateRounds(t) < reassessmentLimit(t)
+    && candidateRounds(t) < reassessCap(t)
     && Math.max(Number(t.attempts || 0), Number(state.lineageStarts?.[lineageKey(t)] || 0)) < MAX_WORKER_ATTEMPTS
   ).slice(0, 8);
   if (!candidates.length) return;
@@ -2843,13 +2848,30 @@ async function repairFailures(run: Run, failed: WorkTask[]): Promise<void> {
     const row = getWorkTask(task.id);
     if (!row || row.status !== 'failed' || taskRevision(row) !== taskRevision(task)) continue;
     const round = Number(state.replanRetries[task.id] || 0);
-    const limit = reassessmentLimit(task);
+    const limit = reassessCap(task);
     const rev = revisions.get(task.id);
-    const built = !deps.reassessFailed
+    let built: any = !deps.reassessFailed
       ? { error: 'Taskmaster reassessment unavailable' }
       : rev
         ? buildRevisionUpdates(row, rev)
         : { error: 'Taskmaster returned no revision for this task' };
+    if (!built.updates && deps.reassessFailed) {
+      // Taskmaster's first reassessment reply was malformed/unusable — give it
+      // one same-pass correction retry before moving the task to cloud.
+      try {
+        const retry = await deps.reassessFailed(projectId, [{
+          id: task.id, title: task.title, description: task.description || '', error: task.summary || '',
+          workerOutput: state.failureOutputs?.[task.id] || task.completion_evidence || '',
+        }]);
+        const r2 = (retry || []).find((r: any) => r && String(r.id || '') === task.id);
+        if (r2) {
+          const b2 = buildRevisionUpdates(row, r2);
+          built = b2;
+        }
+      } catch (err) {
+        notify(run, `⚠ Taskmaster correction retry failed: ${oneLine(err)}`);
+      }
+    }
     if (built.updates) {
       const updates = built.updates as Record<string, any>;
       updateWorkTask(task.id, {
@@ -2873,7 +2895,10 @@ async function repairFailures(run: Run, failed: WorkTask[]): Promise<void> {
       const reason = built.error || 'revision made no changes';
       if (round >= limit) {
         const prior = state.failureOutputs?.[task.id] || task.summary || '';
-        parkTask(run, task, `Reassessment failed after ${round}/${limit} rounds: ${reason}. Original failure: ${oneLine(prior, 240)}. Owner review required.`, prior);
+        updateWorkTask(task.id, {
+          status: 'failed',
+          summary: oneLine(`Reassessment failed (${round}/${limit}): ${reason}. Escalating to cloud. Original: ${prior}`, 400),
+        });
       } else {
         updateWorkTask(task.id, { status: 'failed', summary: oneLine(`Reassessment round ${round}/${limit} produced no usable revision: ${reason}`, 400) });
         notify(run, `↻ [${task.id}] Reassessment round ${round}/${limit}: ${oneLine(reason, 160)}`);
@@ -3012,6 +3037,7 @@ function requeueReviewBlockersForTaskmaster(run: Run): boolean {
   const targets = projectTasksFor(projectId).filter((t) => {
     if (t.status !== 'review') return false;
     if (!reassessmentLimit(t) || (state.reviewReplans?.[t.id] || 0) >= 1) return false;
+    if (/cloud escalation unavailable|owner review required/i.test(String(t.summary || ''))) return false;
     return classifyReviewBlocker(t.summary || '') !== 'owner';
   });
   if (!targets.length) return false;
@@ -3758,7 +3784,7 @@ async function coordinateTasks(run: Run, pending: Map<string, Promise<void>>): P
     if (reconcileObjective(run, queue)) continue;
     if (await preferHostObservation(run, queue)) continue;
     if (!ownsPlan(run)) return null;
-    ensureAssignedVulkanEscalations(run, queue);
+    // Cascade: pass 1 is local-only; Vulkan only runs after a local retry fails.
     // Claim local and cloud attempts from their independent pools. Failed
     // tasks marked for escalation become pending with a pinned escalation model
     // and are claimed here without waiting for every local task to finish.
@@ -3813,15 +3839,21 @@ async function coordinateTasks(run: Run, pending: Map<string, Promise<void>>): P
       let queuedEscalation = false;
       for (const t of failed) {
         const diagnosticText = state.failureOutputs?.[t.id] || t.completion_evidence || t.summary || t.title;
-        if (scheduleEscalation(run, t, diagnosticText)) {
-          queuedEscalation = true;
-          continue;
-        }
         const lkey = lineageKey(t);
         const rounds = Math.max(Number(state.replanRetries[t.id] || 0), Number(state.lineageRounds?.[lkey] || 0));
         const attemptsTotal = Math.max(Number(t.attempts || 0), Number(state.lineageStarts?.[lkey] || 0));
-        if (rounds >= reassessmentLimit(t) || attemptsTotal >= MAX_WORKER_ATTEMPTS) {
-          parkTask(run, t, `Failed after ${Number(t.attempts) || 0} attempts and ${rounds} reassessments. ${oneLine(t.summary || t.title, 180)}`, state.failureOutputs?.[t.id] || t.completion_evidence || '');
+        const reassessCap = Math.min(reassessmentLimit(t), 1);
+        if (rounds >= reassessCap) {
+          if (scheduleEscalation(run, t, diagnosticText)) {
+            queuedEscalation = true;
+          } else {
+            parkTask(run, t, `Local retry failed and cloud escalation unavailable. ${oneLine(diagnosticText || t.summary || t.title, 260)}`, diagnosticText);
+            parked = true;
+          }
+          continue;
+        }
+        if (attemptsTotal >= MAX_WORKER_ATTEMPTS) {
+          parkTask(run, t, `Failed after ${Number(t.attempts) || 0} attempts and ${rounds} reassessments. ${oneLine(t.summary || t.title, 180)}`, diagnosticText);
           parked = true;
         }
       }
@@ -3830,6 +3862,28 @@ async function coordinateTasks(run: Run, pending: Map<string, Promise<void>>): P
       if (!ownsPlan(run)) return null;
       continue;
     }
+    // "Probably done / needs review" is not terminal in the local passes:
+    // loop it back once through Taskmaster reassessment, then to cloud.
+    const reviewTasks = remaining.filter((t) => t.status === 'review');
+    let reviewChanged = false;
+    for (const t of reviewTasks) {
+      const esc = state.escalations?.[t.id];
+      if (esc?.used) continue;
+      if (/cloud escalation unavailable|owner review required/i.test(String(t.summary || ''))) continue;
+      const diag = state.failureOutputs?.[t.id] || t.completion_evidence || t.summary || t.title;
+      state.failureOutputs ??= {};
+      if (!state.failureOutputs[t.id]) state.failureOutputs[t.id] = diag;
+      const lkey = lineageKey(t);
+      const rounds = Math.max(Number(state.replanRetries[t.id] || 0), Number(state.lineageRounds?.[lkey] || 0));
+      const reassessCap = Math.min(reassessmentLimit(t), 1);
+      if (rounds >= reassessCap) {
+        if (scheduleEscalation(run, t, diag)) reviewChanged = true;
+      } else {
+        updateWorkTask(t.id, { status: 'failed', summary: `Review looped back for Taskmaster reassessment: ${oneLine(t.summary || t.title, 360)}` });
+        reviewChanged = true;
+      }
+    }
+    if (reviewChanged) continue;
     const deferred = remaining.filter((t) => Number(t.deferred));
     if (deferred.length) {
       askDeferred(run, deferred);

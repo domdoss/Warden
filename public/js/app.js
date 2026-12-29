@@ -501,8 +501,11 @@
       const cloudReqs = Array.isArray(tl.cloudRequests) ? tl.cloudRequests : [];
       for (const r of cloudReqs) {
         if (!r) continue;
-        tlVisible = true;
         const kind = String(r.kind || 'cloud');
+        // Escalation/cloud worker attempts are already shown by the tlWorkers
+        // loop below; only planning/reassessment cloud requests need their own row.
+        if ((kind === 'escalation' || kind === 'worker') && tlWorkers.some((w) => w && r.attemptId && String(w.attemptId) === String(r.attemptId))) continue;
+        tlVisible = true;
         const role = (kind === 'planning' || kind === 'reassessment') ? 'taskmaster' : 'vulkan';
         const model = String(r.model || '').replace(/^cloud\//, '');
         const elapsed = r.startedAt ? ovDur((Date.now() - Number(r.startedAt)) / 1000) : '';
@@ -833,7 +836,6 @@
   // ── Plan mode UI ──────────────────────────────────────────────────────────
   function renderPlanMode() {
     const pill = $('planPill');
-    const banner = $('planBanner');
     const input = $('chatInput');
     const sendLabel = $('btnSendLabel');
     const btn = $('btnPlanMode');
@@ -843,12 +845,6 @@
       pill.title = STATE.planMode ? 'Task mode on — click to turn off' : 'Task mode off — click to turn on';
     }
     if (btn) btn.classList.toggle('btn-plan-on', STATE.planMode);
-    if (banner) {
-      banner.style.display = STATE.planMode ? '' : 'none';
-      const phase = String(STATE.planPhase || '').trim();
-      const txt = $('planBannerText');
-      if (txt) txt.textContent = 'Task mode ON' + (phase ? ' — ' + phase.replace(/_/g, ' ') : '') + ' · Taskmaster plans, the task loop executes';
-    }
     if (input) input.placeholder = STATE.planMode ? 'Describe what you want to plan…' : 'Give Warden a task…';
     if (sendLabel) sendLabel.textContent = STATE.planMode ? 'Task' : 'Send';
   }
