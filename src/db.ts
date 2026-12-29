@@ -171,11 +171,27 @@ function createSchema(database: Database.Database): void {
       deferred INTEGER DEFAULT 0,
       position INTEGER DEFAULT 0,
       tools TEXT DEFAULT '[]',
+      scope TEXT DEFAULT '',
+      requirement_ids TEXT DEFAULT '[]',
+      harness TEXT DEFAULT '',
       summary TEXT DEFAULT '',
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
       confirmed INTEGER DEFAULT 1
     );
+    CREATE TABLE IF NOT EXISTS task_loop_attempts (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL,
+      run_id TEXT NOT NULL,
+      task_id TEXT NOT NULL,
+      input_digest TEXT NOT NULL,
+      state TEXT NOT NULL,
+      started_at INTEGER NOT NULL,
+      finished_at INTEGER,
+      result TEXT
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS one_live_loop_attempt
+      ON task_loop_attempts(project_id, task_id) WHERE finished_at IS NULL;
 
     CREATE TABLE IF NOT EXISTS project_priorities (
       id TEXT PRIMARY KEY,
@@ -654,6 +670,9 @@ export function initDatabase(): void {
     // Structured planning contract (goal/scope/ground_truth/constraints/output/done).
     ['projects', 'plan_contract', "TEXT DEFAULT ''"],
     ['user_work_tasks', 'tools', "TEXT DEFAULT '[]'"],
+    ['user_work_tasks', 'scope', "TEXT DEFAULT ''"],
+    ['user_work_tasks', 'requirement_ids', "TEXT DEFAULT '[]'"],
+    ['user_work_tasks', 'harness', "TEXT DEFAULT ''"],
     ['user_work_tasks', 'summary', "TEXT DEFAULT ''"],
     ['calendar_events', 'confirmed', 'INTEGER DEFAULT 1'],
     // Friends BBS columns added 2026-10-18: which specialists a friend can
@@ -693,6 +712,31 @@ export function initDatabase(): void {
   ] as const) {
     try { db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`); } catch { /* already exists */ }
   }
+
+  // Taskmaster handover: durable versioned design + assignment revisions.
+  try {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS taskmaster_design_revisions (
+        project_id TEXT NOT NULL,
+        version INTEGER NOT NULL,
+        draft_id TEXT NOT NULL,
+        payload TEXT NOT NULL,
+        published_at INTEGER NOT NULL,
+        PRIMARY KEY (project_id, version)
+      );
+      CREATE TABLE IF NOT EXISTS taskmaster_assignment_revisions (
+        task_id TEXT NOT NULL,
+        revision INTEGER NOT NULL,
+        project_id TEXT NOT NULL,
+        run_version INTEGER NOT NULL,
+        draft_id TEXT NOT NULL,
+        payload TEXT NOT NULL,
+        published_at INTEGER NOT NULL,
+        PRIMARY KEY (task_id, revision)
+      );
+      CREATE INDEX IF NOT EXISTS idx_tm_assign_project ON taskmaster_assignment_revisions(project_id, run_version);
+    `);
+  } catch { /* table migration best effort */ }
 
   // Normalize work-task statuses to the canonical three: pending, in_progress,
   // completed. Older code wrote todo/open/done; collapses them so the loop,
@@ -1682,6 +1726,9 @@ export interface WorkTask {
   position: number;
   depends_on: string;
   tools: string;
+  scope?: string;
+  requirement_ids?: string;
+  harness?: string;
   summary: string;
   attempts: number;
   deferred: number;
@@ -1722,6 +1769,7 @@ export function createWorkTask(task: {
   depends_on?: string[] | string | null;
   position?: number;
   tools?: string[] | string | null;
+  scope?: string | Record<string, unknown> | null;
   summary?: string;
   confirmed?: number;
 }): WorkTask {
@@ -1745,9 +1793,10 @@ export function createWorkTask(task: {
   const dependsJson = Array.isArray(task.depends_on)
     ? JSON.stringify(task.depends_on.map(String))
     : (typeof task.depends_on === 'string' && task.depends_on.trim() ? task.depends_on : '[]');
+  const scopeJson = task.scope == null ? '' : (typeof task.scope === 'string' ? task.scope : JSON.stringify(task.scope));
   db.prepare(
-    'INSERT INTO user_work_tasks (id, title, description, notes, priority, assigned_to, created_by, due_date, project_id, parent_id, test_command, definition_of_done, completion_evidence, position, tools, summary, depends_on, created_at, updated_at, confirmed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-  ).run(id, task.title, task.description || '', task.notes || '', task.priority || 'medium', task.assigned_to || null, task.created_by, task.due_date || null, projectId, parentId, task.test_command || null, dodJson, '', position, toolsJson, task.summary || '', dependsJson, now, now, task.confirmed ?? 1);
+    'INSERT INTO user_work_tasks (id, title, description, notes, priority, assigned_to, created_by, due_date, project_id, parent_id, test_command, definition_of_done, completion_evidence, position, tools, scope, summary, depends_on, created_at, updated_at, confirmed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+  ).run(id, task.title, task.description || '', task.notes || '', task.priority || 'medium', task.assigned_to || null, task.created_by, task.due_date || null, projectId, parentId, task.test_command || null, dodJson, '', position, toolsJson, scopeJson, task.summary || '', dependsJson, now, now, task.confirmed ?? 1);
   if (projectId) recalcProjectProgress(projectId);
   return getWorkTask(id)!;
 }
@@ -1779,6 +1828,20 @@ export function updateWorkTask(taskId: string, updates: Partial<Omit<WorkTask, '
       ? JSON.stringify(updates.tools.map(String))
       : (typeof updates.tools === 'string' && updates.tools.trim() ? updates.tools : '[]');
     fields.push('tools = ?'); values.push(toolsJson);
+  }
+  if ((updates as any).scope !== undefined) {
+    const sv = (updates as any).scope;
+    fields.push('scope = ?'); values.push(sv == null ? '' : (typeof sv === 'string' ? sv : JSON.stringify(sv)));
+  }
+  if ((updates as any).requirement_ids !== undefined) {
+    const rv = (updates as any).requirement_ids;
+    fields.push('requirement_ids = ?');
+    values.push(Array.isArray(rv) ? JSON.stringify(rv.map(String)) : (typeof rv === 'string' && rv.trim() ? rv : '[]'));
+  }
+  if ((updates as any).harness !== undefined) {
+    const hv = (updates as any).harness;
+    fields.push('harness = ?');
+    values.push(hv == null ? '' : (typeof hv === 'string' ? hv : JSON.stringify(hv)));
   }
   if (updates.summary !== undefined) { fields.push('summary = ?'); values.push(String(updates.summary || '')); }
   if ((updates as any).depends_on !== undefined) {

@@ -12,15 +12,29 @@
  *   definition_of_done: [{"criterion":"...","proof":"test_command / file / observation / n/a: reason"}]
  *   completion_evidence: [{"criterion":"...","evidence":"..."}]
  */
+import { createHash } from 'crypto';
 
 export interface DefinitionOfDoneItem {
   criterion: string;
   proof: string;
+  /** Stable requirement ID derived from the criterion meaning/text. */
+  id?: string;
 }
 
 export interface CompletionEvidenceItem {
+  id?: string;
   criterion: string;
   evidence: string;
+}
+
+/** Stable requirement ID for a criterion; survives revisions when wording is kept. */
+export function requirementIdFor(criterion: string): string {
+  const norm = String(criterion || '').toLowerCase().replace(/\s+/g, ' ').trim();
+  return 'req-' + createHash('sha1').update(norm).digest('hex').slice(0, 12);
+}
+
+export function doneRequirementIds(items: DefinitionOfDoneItem[]): string[] {
+  return [...new Set(items.map((it) => it.id || requirementIdFor(it.criterion)))];
 }
 
 export interface DefinitionOfDoneParse {
@@ -75,7 +89,7 @@ function itemFromString(raw: string): { ok: boolean; item?: DefinitionOfDoneItem
   if (!criterion) return { ok: false, error: 'checklist item has an empty criterion' };
   const proofErr = checkProof(proof);
   if (proofErr) return { ok: false, error: `checklist item "${criterion.slice(0, 80)}": ${proofErr}` };
-  return { ok: true, item: { criterion, proof } };
+  return { ok: true, item: { criterion, proof, id: requirementIdFor(criterion) } };
 }
 
 function itemFromUnknown(raw: unknown): { ok: boolean; item?: DefinitionOfDoneItem; error?: string } {
@@ -93,7 +107,9 @@ function itemFromUnknown(raw: unknown): { ok: boolean; item?: DefinitionOfDoneIt
     }
     const proofErr = checkProof(proof);
     if (proofErr) return { ok: false, error: `checklist item "${criterion.slice(0, 80)}": ${proofErr}` };
-    return { ok: true, item: { criterion, proof } };
+    const explicitId = typeof (o.id ?? o.requirement_id ?? o.requirementId) === 'string'
+      ? cleanLine(o.id ?? o.requirement_id ?? o.requirementId) : '';
+    return { ok: true, item: { criterion, proof, id: explicitId || requirementIdFor(criterion) } };
   }
   return { ok: false, error: 'checklist item must be a string or object' };
 }
@@ -240,8 +256,9 @@ export function extractDoneEvidence(content: string): CompletionEvidenceItem[] |
       const o = raw as Record<string, unknown>;
       const criterion = cleanLine(o.criterion ?? o.item ?? o.check ?? '');
       const evidence = cleanLine(o.evidence ?? o.proof ?? o.result ?? o.observed ?? o.status ?? '');
+      const id = cleanLine(o.id ?? o.requirement_id ?? o.requirementId ?? '');
       if (!criterion || !evidence) return null;
-      out.push({ criterion, evidence });
+      out.push({ criterion, evidence, ...(id ? { id } : {}) });
     } else {
       return null;
     }
@@ -275,26 +292,39 @@ export function verifyDoneEvidence(
   }
   const norm = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
   const byCriterion = new Map<string, string>();
+  const byId = new Map<string, string>();
   for (const e of evidence) {
+    const ev = cleanLine(e.evidence);
+    const id = cleanLine(e.id ?? '');
+    if (id) {
+      const prior = byId.get(id);
+      if (prior !== undefined && prior.trim() !== ev.trim()) {
+        return { ok: false, error: `conflicting duplicate evidence for requirement ${id}` };
+      }
+      byId.set(id, ev);
+    }
     const key = norm(e.criterion);
     if (!key) continue;
     const prior = byCriterion.get(key);
-    if (prior !== undefined && prior.trim() !== e.evidence.trim()) {
+    if (prior !== undefined && prior.trim() !== ev.trim()) {
       return { ok: false, error: `conflicting duplicate evidence for item "${e.criterion.slice(0, 80)}"` };
     }
-    byCriterion.set(key, e.evidence);
+    byCriterion.set(key, ev);
   }
   const matched: CompletionEvidenceItem[] = [];
   for (const it of items) {
-    const ev = byCriterion.get(norm(it.criterion));
+    const reqId = it.id || requirementIdFor(it.criterion);
+    // Requirement-ID match first; fall back to unambiguous criterion-text match.
+    let ev = byId.get(reqId);
+    if (ev === undefined) ev = byCriterion.get(norm(it.criterion));
     if (ev === undefined) {
-      return { ok: false, error: `missing evidence for item "${it.criterion.slice(0, 80)}" (criterion text must match exactly)` };
+      return { ok: false, error: `missing evidence for requirement ${reqId} ("${it.criterion.slice(0, 80)}")` };
     }
     const err = evidenceValueError(ev);
     if (err) {
       return { ok: false, error: `item "${it.criterion.slice(0, 80)}": ${err}` };
     }
-    matched.push({ criterion: it.criterion, evidence: cleanLine(ev) });
+    matched.push({ id: reqId, criterion: it.criterion, evidence: cleanLine(ev) });
   }
   return { ok: true, json: JSON.stringify(matched), items: matched };
 }

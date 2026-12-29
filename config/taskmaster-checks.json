@@ -1,0 +1,388 @@
+{
+  "format": "warden.taskmaster-checks.v1",
+  "purpose": "Host-owned project check catalog. Taskmaster may only select a checkRef from this catalog; Warden binds the operation, observations, limits and result parser.",
+  "operations": {
+    "vitest.targeted": {
+      "kind": "host_check",
+      "breadth": "targeted",
+      "timeoutSeconds": 180,
+      "filesPattern": "\\.test\\.[cm]?[jt]sx?$",
+      "allowedFlags": [
+        "--maxWorkers",
+        "--reporter",
+        "--runInBand"
+      ],
+      "allow": [
+        "npx vitest run",
+        "vitest run"
+      ]
+    },
+    "project.build": {
+      "kind": "host_check",
+      "breadth": "build",
+      "timeoutSeconds": 180,
+      "fixedArgs": [
+        "npm",
+        "run",
+        "build"
+      ],
+      "allow": [
+        "npm run build",
+        "npx tsc",
+        "tsc"
+      ]
+    },
+    "artifact.check": {
+      "kind": "host_check",
+      "breadth": "targeted",
+      "timeoutSeconds": 30,
+      "allow": [
+        "test -s",
+        "test -f",
+        "test -e",
+        "grep -q",
+        "rg -q"
+      ],
+      "allowedArgs": [
+        "test",
+        "-s",
+        "-f",
+        "-e",
+        "-n",
+        "grep",
+        "-q",
+        "rg",
+        "!",
+        "-F"
+      ]
+    },
+    "project.fullTest": {
+      "kind": "host_check",
+      "breadth": "final",
+      "timeoutSeconds": 300,
+      "fixedArgs": [
+        "npm",
+        "test"
+      ],
+      "allow": [
+        "npm test",
+        "npm run test",
+        "npx vitest run",
+        "vitest run"
+      ]
+    },
+    "shell.command": {
+      "kind": "host_check",
+      "breadth": "targeted",
+      "timeoutSeconds": 60,
+      "allow": [
+        "git status --short",
+        "git diff --stat",
+        "ls",
+        "pwd",
+        "rg -n",
+        "cat"
+      ]
+    },
+    "review": {
+      "kind": "review",
+      "allow": [
+        "review_draft",
+        "observe"
+      ]
+    },
+    "observe": {
+      "kind": "observe",
+      "allow": [
+        "observe",
+        "review_draft"
+      ]
+    }
+  },
+  "allowedTools": [
+    "Read",
+    "Write",
+    "Edit",
+    "Glob",
+    "Grep",
+    "Bash",
+    "HostCheck",
+    "WebSearch",
+    "WebFetch",
+    "query_image",
+    "open_app",
+    "desktop_click",
+    "desktop_type",
+    "desktop_screenshot",
+    "webcam_capture",
+    "read_image",
+    "task",
+    "email",
+    "calendar",
+    "alarm",
+    "project",
+    "create_docx",
+    "generate_pdf",
+    "convert_file",
+    "clear_context",
+    "fabric_pattern",
+    "atlas",
+    "vulkan",
+    "artemis",
+    "iris",
+    "sentry",
+    "sentry_report",
+    "audio_volume",
+    "mic_volume",
+    "media_control",
+    "youtube",
+    "friend_list",
+    "friend_dm",
+    "friend_broadcast",
+    "friend_share",
+    "friend_ask",
+    "friend_task",
+    "friend_inbox",
+    "friend_block",
+    "friend_profile",
+    "friend_collab",
+    "friend_patch",
+    "bbs_read",
+    "bbs_post",
+    "bbs_digest",
+    "bbs_since",
+    "bbs_mentions",
+    "bbs_mark_read",
+    "bbs_vote",
+    "bbs_search",
+    "bbs_ask",
+    "bbs_answer",
+    "bbs_capabilities",
+    "bbs_heartbeat",
+    "bbs_add_board",
+    "bbs_file_save",
+    "bbs_files",
+    "bbs_file_read",
+    "bbs_artifact_save",
+    "slack",
+    "trello"
+  ],
+  "allowedObservations": [
+    "exit",
+    "matched",
+    "passed",
+    "preservesArrivalOrder",
+    "exists",
+    "nonEmpty",
+    "contains",
+    "notContains",
+    "contentMatches",
+    "files",
+    "scenario",
+    "passedCount",
+    "observed",
+    "distinguishes",
+    "missingFact",
+    "boundedRead",
+    "reason",
+    "output",
+    "matchCount",
+    "assertions",
+    "artifactPath",
+    "clean",
+    "durationMs",
+    "sha256"
+  ],
+  "allowedObservationFields": [
+    "criterionId",
+    "expect"
+  ],
+  "checks": {
+    "queue.arrival-order": {
+      "criterion": "req-queue-order",
+      "tieRule": "arrival-order",
+      "proof": "order.preservesArrivalOrder",
+      "families": [
+        "incremental.v1"
+      ],
+      "observations": [
+        {
+          "criterionId": "req-queue-order",
+          "expect": "equal-priority triggers retain arrival order"
+        }
+      ],
+      "stage": {
+        "id": "order",
+        "kind": "host_check",
+        "operation": "vitest.targeted",
+        "files": [
+          "tests/kingdom/genqueue.test.ts"
+        ],
+        "case": "equal-priority triggers retain arrival order",
+        "expect": {
+          "exit": 0,
+          "matched": 1,
+          "passed": 1,
+          "preservesArrivalOrder": true
+        },
+        "timeoutSeconds": 90
+      }
+    },
+    "docs.roadmap-rule": {
+      "criterion": "req-roadmap-rule",
+      "proof": "docs.roadmapRule",
+      "families": [
+        "docs.v1"
+      ],
+      "observations": [
+        {
+          "criterionId": "req-roadmap-rule",
+          "expect": "approved roadmap explains the rule and its verification procedure"
+        }
+      ],
+      "stage": {
+        "id": "artifact",
+        "kind": "host_check",
+        "operation": "artifact.check",
+        "path": "docs/graphics-roadmap.md",
+        "command": "test -s docs/graphics-roadmap.md",
+        "case": "roadmap artifact exists and names the invariant",
+        "expect": {
+          "exit": 0,
+          "exists": true,
+          "nonEmpty": true,
+          "contentMatches": "generation off the critical path"
+        },
+        "timeoutSeconds": 30
+      }
+    },
+    "docs.guide-section": {
+      "criterion": "req-guide-section",
+      "proof": "docs.guideSection",
+      "families": [
+        "docs.v1"
+      ],
+      "observations": [
+        {
+          "criterionId": "req-guide-section",
+          "expect": "guide section has the requested rule and verification steps"
+        }
+      ],
+      "stage": {
+        "id": "content",
+        "kind": "host_check",
+        "operation": "artifact.check",
+        "path": "docs/guide.md",
+        "command": "grep -q \"deterministic queue\" docs/guide.md",
+        "case": "guide section names the rule and procedure",
+        "expect": {
+          "exit": 0,
+          "exists": true,
+          "contains": "deterministic queue"
+        },
+        "timeoutSeconds": 30
+      }
+    },
+    "discovery.freeze-cause": {
+      "criterion": "req-freeze-cause",
+      "proof": "discovery.distinguishesCause",
+      "families": [
+        "discovery.v1"
+      ],
+      "observations": [
+        {
+          "criterionId": "req-freeze-cause",
+          "expect": "identify whether the action waits on generation or rendering stalls after"
+        }
+      ],
+      "stage": {
+        "id": "observe",
+        "kind": "observe",
+        "operation": "observe",
+        "inputRefs": [
+          "src/kingdom/open/genqueue.ts"
+        ],
+        "case": "bounded observation distinguishes action wait from render stall",
+        "expect": {
+          "exit": 0,
+          "observed": true
+        },
+        "timeoutSeconds": 60
+      }
+    },
+    "final.scenario": {
+      "criterion": "req-final-scenario",
+      "proof": "final.scenarioProven",
+      "families": [
+        "final.v1"
+      ],
+      "observations": [
+        {
+          "criterionId": "req-final-scenario",
+          "expect": "delivered revision passes the approved end-to-end scenario"
+        }
+      ],
+      "stage": {
+        "id": "final",
+        "kind": "host_check",
+        "operation": "project.fullTest",
+        "command": "npm test",
+        "breadth": "final",
+        "case": "assembled final scenario",
+        "expect": {
+          "exit": 0,
+          "scenario": true,
+          "passedCount": 1
+        },
+        "timeoutSeconds": 300
+      }
+    },
+    "build.typescript": {
+      "criterion": "req-build",
+      "proof": "build.exitZero",
+      "families": [
+        "incremental.v1",
+        "docs.v1"
+      ],
+      "observations": [
+        {
+          "criterionId": "req-build",
+          "expect": "project build completes with exit 0"
+        }
+      ],
+      "stage": {
+        "id": "build",
+        "kind": "host_check",
+        "operation": "project.build",
+        "command": "npm run build",
+        "expect": {
+          "exit": 0
+        },
+        "timeoutSeconds": 180
+      }
+    },
+    "shell.status": {
+      "criterion": "req-status",
+      "proof": "shell.statusCaptured",
+      "families": [
+        "discovery.v1"
+      ],
+      "observations": [
+        {
+          "criterionId": "req-status",
+          "expect": "working tree status captured without changes"
+        }
+      ],
+      "stage": {
+        "id": "status",
+        "kind": "host_check",
+        "operation": "shell.command",
+        "command": "git status --short",
+        "expect": {
+          "exit": 0
+        },
+        "timeoutSeconds": 30
+      }
+    }
+  }
+}

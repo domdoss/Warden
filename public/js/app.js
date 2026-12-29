@@ -390,7 +390,14 @@
       // happening right now. Populated from d.jobs (background jobs), d.groups
       // (foreground), and the latest supervisor note in d.progress.
       const progress = d.progress || [];
-      renderOversight(d);
+      // Oversight updates are throttled: pollStatus can run at 1s during active
+      // work, and rewriting the panel every second caused visible compositor
+      // glitching over time. Render at most every 2s.
+      const now = Date.now();
+      if (!STATE.oversightLast || now - STATE.oversightLast >= 2000) {
+        STATE.oversightLast = now;
+        renderOversight(d);
+      }
       if (STATE.currentView === 'activity') refreshActivity();
       syncThinkingBar();
       renderStreamingReply();
@@ -440,16 +447,107 @@
       dot = $('oversightDot'), countEl = $('oversightCount');
     if (!panel || !rowsEl) return;
     const items = [];
+    const tl = d.taskLoop || null;
+    const tlWorkers = tl && Array.isArray(tl.workers) ? tl.workers : [];
+    const workerByAttempt = new Map();
+    for (const w of tlWorkers) if (w && w.attemptId) workerByAttempt.set(String(w.attemptId), w);
+    let tlVisible = false;
     // Foreground: the seat working on a user message right now.
     const fg = (d.groups || []).find(g => g.active && !g.idle);
     if (fg) {
       const label = (fg.liveLabel || fg.livePhase || 'working on your message').replace(/^Warden is (generating|thinking)[.…]*$/i, 'composing a reply…');
       items.push({ key: 'fg', cls: 'ov-row fg', agent: 'Warden', title: '', html: ovRowHtml('Warden', '', label, '', '') });
     }
+    // Task loop oversight: current requirement, latest observation/proof,
+    // next decision/action, model/planning waiting reason.
+    if (tl) {
+      const tlObj = tl.objective || {};
+      const reqs = Array.isArray(tlObj.requirements) ? tlObj.requirements : [];
+      const obsList = Array.isArray(tlObj.observations) ? tlObj.observations : [];
+      const wait = (tl.planningWaiting && tl.planningWaiting.active)
+        ? tl.planningWaiting
+        : (tl.auditWaitingDetail && tl.auditWaitingDetail.active ? tl.auditWaitingDetail : null);
+      const avail = tl.modelAvailability;
+      const tmActive = !!(tl.enabled || tl.busy || tl.awaitingInput || tl.phase === 'awaiting_input' || tlWorkers.length || wait);
+      if (tmActive) {
+        tlVisible = true;
+        const curReqId = tl.currentRequirement || ((reqs.find(r => !r.verified) || {}).id || '');
+        const req = curReqId ? reqs.find(r => r.id === curReqId) : null;
+        if (req) {
+          const txt = `${req.id}${req.text ? ' — ' + String(req.text) : ''}`;
+          items.push({
+            key: 'tl:req', cls: 'ov-row tl', agent: 'task loop', title: String(req.text || req.id),
+            html: ovRowHtml('task loop', 'requirement', txt, req.verified ? 'verified' : 'unverified', req.verified ? 'ok' : ''),
+          });
+        } else if (tl.currentRequirement) {
+          items.push({
+            key: 'tl:req', cls: 'ov-row tl', agent: 'task loop', title: '',
+            html: ovRowHtml('task loop', 'requirement', String(tl.currentRequirement), '', ''),
+          });
+        }
+        const lastObs = obsList.length ? obsList[obsList.length - 1] : null;
+        if (lastObs) {
+          const proof = `${String(lastObs.result || '').toUpperCase()} ${(Array.isArray(lastObs.requirementIds) ? lastObs.requirementIds.join(', ') : '')} · ${lastObs.source || 'proof'} · ${String(lastObs.value || '').replace(/\s+/g, ' ').trim()}`;
+          items.push({
+            key: 'tl:obs', cls: 'ov-row tl', agent: 'proof', title: String(lastObs.value || ''),
+            html: ovRowHtml('proof', '', proof, fmtTime(lastObs.recordedAt), lastObs.result === 'fail' ? 'stalled' : 'ok'),
+          });
+        } else if (tlObj.summary || tlObj.result) {
+          items.push({
+            key: 'tl:obs', cls: 'ov-row tl', agent: 'proof', title: '',
+            html: ovRowHtml('proof', '', String(tlObj.result || 'pending'), String(tlObj.summary || '').slice(0, 160), tlObj.result === 'review' ? 'stalled' : ''),
+          });
+        }
+        if (tl.nextDecision) {
+          const nd = tl.nextDecision;
+          const detail = String(nd.gap || nd.expected || '').replace(/\s+/g, ' ').trim();
+          items.push({
+            key: 'tl:next', cls: 'ov-row tl', agent: 'next', title: detail,
+            html: ovRowHtml('next', nd.taskId ? '[' + nd.taskId + ']' : '', String(nd.action || 'next'), detail),
+          });
+        }
+        const cloudLimit = Number(tl.cloudWorkersLimit || 0);
+        const cloudActive = Number(tl.cloudActive || 0);
+        if (cloudLimit > 0 || cloudActive > 0) {
+          const cloudMeta = `${Number(tl.activeLocalAttempts || 0)} local · ${Number(tl.activeCloudAttempts || 0)} cloud attempts`;
+          items.push({
+            key: 'tl:cloud', cls: 'ov-row tl', agent: 'cloud', title: '',
+            html: ovRowHtml('cloud', '', `${cloudActive}/${cloudLimit} active`, cloudMeta, cloudActive > cloudLimit ? 'stalled' : ''),
+          });
+        }
+        if (wait) {
+          const waitMeta = [
+            wait.model ? 'model ' + wait.model : '',
+            wait.available === false ? 'unavailable' : '',
+            wait.waitFor ? 'wait ' + wait.waitFor : '',
+          ].filter(Boolean).join(' · ');
+          const detail = String(wait.detail || '').replace(/\s+/g, ' ').trim();
+          items.push({
+            key: 'tl:wait', cls: 'ov-row tl', agent: 'task loop', title: detail,
+            html: ovRowHtml('task loop', '', 'waiting — ' + String(wait.reason || 'waiting') + (detail ? ': ' + detail : ''), waitMeta, 'stalled'),
+          });
+        }
+        if (avail && avail.available === false && !(wait && wait.reason === 'model_unavailable')) {
+          items.push({
+            key: 'tl:model', cls: 'ov-row tl', agent: 'taskmaster', title: String(avail.reason || ''),
+            html: ovRowHtml('taskmaster', '', 'model unavailable — ' + String(avail.model || tl.model || 'unset'), String(avail.reason || '').slice(0, 120), 'stalled'),
+          });
+        }
+        if (tl.awaitingInput || tl.phase === 'awaiting_input') {
+          items.push({
+            key: 'tl:input', cls: 'ov-row tl', agent: 'task loop', title: '',
+            html: ovRowHtml('task loop', '', 'waiting for owner input', String(tl.waitingReason || 'owner_input'), 'stalled'),
+          });
+        }
+      }
+    }
     // One row per running background job — factual reporting only.
     const jobs = d.jobs || [];
+    const seenWorkerAttempts = new Set();
     for (let i = 0; i < jobs.length; i++) {
       const j = jobs[i];
+      const worker = workerByAttempt.get(String(j.attemptId || j.id || ''));
+      if (worker) seenWorkerAttempts.add(String(worker.attemptId || ''));
       const idle = j.idle == null ? null : Number(j.idle);
       const elapsed = j.elapsed == null ? null : Number(j.elapsed);
       const calls = j.calls == null ? null : Number(j.calls);
@@ -459,9 +557,18 @@
         ? calls + ' call' + (calls === 1 ? '' : 's') : 'calls unknown';
       const elapsedLabel = elapsed != null && Number.isFinite(elapsed) ? ovDur(elapsed) : 'elapsed unknown';
       const idleLabel = idle != null && Number.isFinite(idle) && idle > 0 ? 'idle ' + ovDur(idle) : '';
+      const stage = j.stage || (worker && worker.stage) || '';
+      const taskRev = j.taskRevision != null ? j.taskRevision : (worker ? worker.taskRevision : null);
+      const assignRev = j.assignmentRevision != null ? j.assignmentRevision : (worker ? worker.assignmentRevision : null);
+      const waitReason = j.waitingReason || (worker && worker.waitingReason) || '';
+      const revBits = [];
+      if (stage) revBits.push('stage ' + stage);
+      if (taskRev != null) revBits.push('task r' + taskRev);
+      if (assignRev != null) revBits.push('assign r' + assignRev);
+      if (waitReason && waitReason !== 'running') revBits.push('waiting ' + waitReason);
       const meta = [callsLabel, elapsedLabel,
-        streaming ? 'streaming' : idleLabel].filter(Boolean).join(' · ');
-      const metaClass = !streaming && idle != null && idle > 300 ? 'stalled' : '';
+        streaming ? 'streaming' : idleLabel, ...revBits].filter(Boolean).join(' · ');
+      const metaClass = (!streaming && idle != null && idle > 300) || (waitReason && waitReason !== 'running') ? 'stalled' : '';
       items.push({
         key: 'job:' + i, cls: 'ov-row job', agent: j.agent || '', title: j.task || '',
         html: ovRowHtml(j.agent, j.task, j.lastAction || 'starting…', meta, metaClass),
@@ -474,21 +581,63 @@
         });
       }
     }
+    // Per-worker rows are normally represented by the live job rows above;
+    // keep a fallback row if a worker exists before its job snapshot appears.
+    for (const w of tlWorkers) {
+      const attemptId = String((w && w.attemptId) || '');
+      if (!attemptId || seenWorkerAttempts.has(attemptId)) continue;
+      const revBits = [];
+      if (w.stage) revBits.push('stage ' + w.stage);
+      if (w.taskRevision != null) revBits.push('task r' + w.taskRevision);
+      if (w.assignmentRevision != null) revBits.push('assign r' + w.assignmentRevision);
+      if (w.waitingReason && w.waitingReason !== 'running') revBits.push('waiting ' + w.waitingReason);
+      const metaClass = w.waitingReason && w.waitingReason !== 'running' ? 'stalled' : '';
+      items.push({
+        key: 'tl:worker:' + attemptId, cls: 'ov-row tl worker', agent: 'worker', title: String(w.taskTitle || ''),
+        html: ovRowHtml('worker', w.taskTitle || attemptId, w.phase || 'working', revBits.join(' · '), metaClass),
+      });
+    }
     // Supervisor's latest monitor-tick note (prose, routed here instead of chat).
     const sups = (d.progress || []).filter(e => e.kind === 'supervisor' && e.label);
     const sup = sups[sups.length - 1];
     if (sup && Date.now() - sup.ts < 2 * 60 * 60 * 1000) {
       items.push({ key: 'sup', cls: 'ov-row sup', agent: 'supervisor', title: '', html: ovRowHtml('supervisor', '', sup.label, fmtTime(sup.ts), '') });
     }
+    // Oversight has room for one line: show only the current task.
+    if (items.length > 1) {
+      const nd = tl && tl.nextDecision;
+      const ndTitle = nd && typeof nd.gap === 'string' && nd.gap.includes(' for ')
+        ? nd.gap.slice(nd.gap.lastIndexOf(' for ') + 5).trim()
+        : '';
+      const curTask = (tlWorkers[0] && tlWorkers[0].taskTitle)
+        || (jobs[0] && jobs[0].task)
+        || (tl && tl.nextTask && tl.nextTask.title)
+        || ndTitle
+        || (tl && tl.currentRequirement)
+        || 'task loop';
+      const curMeta = tl && tl.waitingReason && !['running', 'idle'].includes(String(tl.waitingReason))
+        ? String(tl.waitingReason) : '';
+      items.length = 0;
+      items.push({
+        key: 'ov:task', cls: 'ov-row tl', agent: 'task', title: String(curTask),
+        html: ovRowHtml('task', String(curTask), '', curMeta, curMeta ? 'stalled' : ''),
+      });
+    }
     if (!items.length) {
       items.push({ key: 'quiet', cls: 'ov-row quiet', agent: 'quiet', title: '', html: ovRowHtml('quiet', '', 'nothing running right now', '', '') });
     }
-    // Busy state: a foreground turn or any running job.
+    // Busy state: a foreground turn or any running job. Visibility is toggled
+    // here instead of a dynamic CSS :has() selector, avoiding full style
+    // recalculations on every Oversight row update.
     const jobCount = jobs.length;
-    panel.classList.toggle('busy', !!fg || jobCount > 0);
-    setText(countEl, jobCount
-      ? `${jobCount} job${jobCount > 1 ? 's' : ''}${fg ? ' · reply in progress' : ''}`
-      : (fg ? 'reply in progress' : ''));
+    const busy = !!fg || jobCount > 0 || tlVisible;
+    panel.classList.toggle('busy', busy);
+    panel.classList.toggle('hidden', !busy && !sup && !tlVisible);
+    const countBits = [];
+    if (jobCount) countBits.push(`${jobCount} job${jobCount > 1 ? 's' : ''}`);
+    if (fg) countBits.push('reply in progress');
+    if (tlVisible && tl) countBits.push(tl.phase ? `loop ${tl.phase}` : 'task loop');
+    setText(countEl, countBits.join(' · '));
 
     // Reconcile keyed row nodes in place: identical rows are never replaced,
     // and changing text only touches that node (no container re-render/reflow).
@@ -1269,6 +1418,12 @@
           <select class="select small" id="sTaskmasterCtx">${buildCtxOptions(d.taskmasterCtx)}</select>
           <span class="dim mono" style="font-size:10px">common values; blank = model default</span>
         </div>
+        <div class="setting-row"><label>Design path (v2)</label>
+          <span class="dim mono" style="font-size:10px">off = legacy planning and reassessment</span>
+        </div>
+        <div class="setting-row"><label>Model availability</label>
+          <span class="dim mono" id="sTaskmasterAvail" style="font-size:10px">${esc(!d.taskmasterModelStatus ? 'not checked' : (d.taskmasterModelStatus.available ? 'available' : 'unavailable' + (d.taskmasterModelStatus.reason ? ' — ' + d.taskmasterModelStatus.reason : '')))}</span>
+        </div>
       </div>
 
       <div class="setting-card">
@@ -1574,6 +1729,8 @@
             <span class="taskloop-current" id="tlCurrent">Loading…</span>
           </div>
           <div class="taskloop-meta" id="tlMeta"></div>
+          <div class="setting-row"><label>Concurrent workers</label><select class="select" id="tlWorkers"><option value="1">1 (serial)</option><option value="2">2 (overlap)</option></select><span class="dim" style="font-size:11px">2 needs disjoint task scopes</span></div>
+          <div class="setting-row"><label>Cloud workers</label><select class="select" id="tlCloudWorkers"><option value="0">0 (off)</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select><span class="dim" style="font-size:11px">shared cloud cap: planning, reassessment, escalation</span></div>
           <div class="save-row">
             <button class="btn btn-primary btn-sm" id="btnTlToggle" type="button">START</button>
             <span class="status" id="tlStatus"></span>
@@ -1596,6 +1753,7 @@
         let busy = false;
 
         const statusLabel = (d) => {
+          if (d.planningWaiting && d.planningWaiting.active) return 'WAITING';
           if (!d.enabled && !d.awaitingInput) return 'OFF';
           if (d.awaitingInput || d.phase === 'awaiting_input') return 'NEEDS INPUT';
           if (d.phase === 'planning') return 'PLANNING';
@@ -1622,8 +1780,23 @@
           if (Number(d.deferredCount)) bits.push(d.deferredCount + ' need input');
           if (d.jobId) bits.push('job ' + d.jobId);
           if (d.model) bits.push(String(d.model));
+          if (d.designRevision) bits.push('design r' + d.designRevision.version + ' · ' + d.designRevision.draftId);
+          if (d.currentRequirement) bits.push('req ' + d.currentRequirement);
+          const tlObj = d.objective || {};
+          const tlObs = Array.isArray(tlObj.observations) ? tlObj.observations : [];
+          const lastObs = tlObs.length ? tlObs[tlObs.length - 1] : null;
+          if (lastObs) bits.push('proof ' + String(lastObs.result || '').toUpperCase() + ' ' + (Array.isArray(lastObs.requirementIds) ? lastObs.requirementIds.join(',') : ''));
+          if (d.nextDecision && d.nextDecision.action) bits.push('next ' + String(d.nextDecision.action));
+          if (d.cloudWorkersLimit !== undefined || d.cloudActive) bits.push('cloud ' + Number(d.cloudActive || 0) + '/' + Number(d.cloudWorkersLimit || 0));
+          if (d.waitingReason) bits.push('waiting ' + String(d.waitingReason));
+          if (d.planningWaiting && d.planningWaiting.active) bits.push('wait ' + String(d.planningWaiting.reason || 'model/workers'));
+          if (d.modelAvailability && d.modelAvailability.available === false) bits.push('model unavailable');
           if (d.lastCompletedAt) bits.push('last done ' + fmtTime(d.lastCompletedAt));
           setText(metaEl, bits.join('  ·  '));
+          const workersSel = $('tlWorkers');
+          if (workersSel) workersSel.value = String(Number(d.workersLimit) === 2 ? 2 : 1);
+          const cloudSel = $('tlCloudWorkers');
+          if (cloudSel) cloudSel.value = String(Math.max(0, Math.min(4, Number(d.cloudWorkersLimit) || 0)));
           setText(toggleBtn, d.enabled ? 'STOP' : 'START');
           toggleBtn.classList.toggle('btn-primary', !d.enabled);
           toggleBtn.classList.toggle('btn-danger', !!d.enabled);
@@ -1671,6 +1844,22 @@
           refreshLoop();
         }, 2500);
 
+        const workersSelEl = $('tlWorkers');
+        if (workersSelEl) workersSelEl.addEventListener('change', async () => {
+          try {
+            await postJson('/api/settings', { taskLoopWorkers: Number(workersSelEl.value) === 2 ? 2 : 1 });
+            statusEl.textContent = `Workers: ${workersSelEl.value}`;
+            await refreshLoop();
+          } catch (e) { statusEl.textContent = 'Failed: ' + (e && e.message ? e.message : e); }
+        });
+        const cloudSelEl = $('tlCloudWorkers');
+        if (cloudSelEl) cloudSelEl.addEventListener('change', async () => {
+          try {
+            await postJson('/api/settings', { taskLoopCloudWorkers: Math.max(0, Math.min(4, Number(cloudSelEl.value) || 0)) });
+            statusEl.textContent = `Cloud workers: ${cloudSelEl.value}`;
+            await refreshLoop();
+          } catch (e) { statusEl.textContent = 'Failed: ' + (e && e.message ? e.message : e); }
+        });
         toggleBtn.addEventListener('click', async () => {
           if (busy) return;
           busy = true;

@@ -110,6 +110,12 @@ import { Channel, NewMessage, OWNER_JID, AgentInput, ScheduledTask } from './typ
 import { logger } from './logger.js';
 import { isChatLocked, getChatLock, refreshChatLocks } from './chat-lock.js';
 import { renderTaskmasterSkills, saveTaskmasterSkills } from './taskmaster-skills.js';
+import { normalizeTaskVerification, classifyTaskKind } from './task-verification.js';
+import { loadScaffold, getDraft, createDraft, deriveTaskHarness, validateHarness, type BriefDraft, type HostBindingContext } from './taskmaster-scaffold.js';
+import { ensureDesignDraft, saveDesignDraft, validateRunDesign, validateAssignment, validateRepair, assignmentToTaskItem, getDesignDraft, type RunDesign } from './taskmaster-design.js';
+import { publishDesignRevision, publishAssignmentRevision, getPublishedDesign, getPublishedAssignments } from './taskmaster-store.js';
+import { doneRequirementIds } from './definition-of-done.js';
+import { isCloudModel, acquireCloudSlot, type CloudSlot } from './task-cloud-capacity.js';
 import { captureScreenshotFromSecurityApp, captureWebcamFromSecurityApp, readHostImage } from './capture.js';
 import {
   myHostname,
@@ -690,7 +696,7 @@ async function smokeTestMcpServer(command: string, args: string[]): Promise<{ ok
  * Handlers return `{ ok: true, ... }` on success or `{ ok: false, error }`
  * on failure. The agent-runner parser surfaces the error to the agent.
  */
-export function buildAgentCallbacks(): CallbackMap {
+export function buildAgentCallbacks(bound?: { attemptId?: string; taskId?: string; projectId?: string }): CallbackMap {
   return {
     send_message: async (args: any) => {
       try {
@@ -1524,7 +1530,7 @@ export function buildAgentCallbacks(): CallbackMap {
     // and returns the saved result on a retry with the same request id.
     host_check: async (args: any) => {
       try {
-        const r = await runDeclaredHostCheck(typeof args?.requestId === 'string' ? args.requestId : '');
+        const r = await runDeclaredHostCheck(typeof args?.requestId === 'string' ? args.requestId : '', bound, typeof args?.stage === 'string' ? args.stage : '');
         if ((r as any).ok === false) return { ok: false, error: r.error || 'host check failed' };
         return { ok: true, ...r, jobId: r.id };
       } catch (err: any) {
@@ -3299,6 +3305,54 @@ async function updateMercurySummary(): Promise<void> {
  * list. Runs as its own agent run-mode, never the seat's history. Afterwards,
  * back to Atlas + ask whether to start.
  */
+function buildScaffoldHarnessForItem(it: any, projectId: string, draft?: BriefDraft | null): any {
+  const scaffold = loadScaffold();
+  const title = String(it?.title || 'task').trim();
+  const description = String(it?.description || '');
+  const testCommand = typeof it?.test_command === 'string' && it.test_command.trim() ? it.test_command.trim() : null;
+  const kind = classifyTaskKind({ title, description, test_command: testCommand });
+  let scopeRaw: any = {};
+  try { scopeRaw = typeof it?.scope === 'string' ? JSON.parse(it.scope) : (it.scope || {}); } catch { scopeRaw = {}; }
+  const reads = Array.isArray(scopeRaw.reads) ? scopeRaw.reads.map(String) : (Array.isArray(scopeRaw.read) ? scopeRaw.read.map(String) : []);
+  const writes = Array.isArray(scopeRaw.writes) ? scopeRaw.writes.map(String) : (Array.isArray(scopeRaw.write) ? scopeRaw.write.map(String) : []);
+  const dod = parseDefinitionOfDone(it?.definition_of_done);
+  const reqIds = dod.ok ? doneRequirementIds(dod.items) : [];
+  const dependsOn = Array.isArray(it?.depends_on) ? it.depends_on.map(String) : [];
+  const taskId = String(it?.existing_id || it?.existingId || it?.ref || title).slice(0, 120);
+  const harness = deriveTaskHarness({
+    taskId,
+    revision: 1,
+    title,
+    description,
+    test_command: testCommand,
+    scope: { reads, writes },
+    tools: Array.isArray(it?.tools) ? it.tools.map(String) : undefined,
+    dependsOn,
+    kind: kind as any,
+    requirementIds: reqIds,
+    outcome: 'R1',
+  });
+  const host: HostBindingContext = {
+    projectId,
+    briefId: draft?.briefId || '',
+    briefRevision: draft?.briefRevision || 1,
+    taskId,
+    revision: 1,
+    outcome: harness.requirements[0]?.outcome || 'R1',
+    criterion: harness.requirements[0]?.criterion || '',
+    dependsOn,
+    allowedReads: harness.scope.read,
+    allowedWrites: harness.scope.write,
+    tools: harness.scope.tools,
+  };
+  const errors = validateHarness(harness, host, scaffold);
+  if (errors.length) throw new Error(`scaffold harness invalid for "${title.slice(0, 60)}": ${errors.join('; ')}`);
+  return harness;
+}
+
+function newGoalForDraftFallback(contract: any): string {
+  return String(contract?.goal || '').trim() || 'Owner task';
+}
 function extractTaskmasterPlan(raw: string): any | null {
   let t = String(raw || '').trim();
   if (!t) return null;
@@ -3312,6 +3366,273 @@ function extractTaskmasterPlan(raw: string): any | null {
   return null;
 }
 
+// Generic host capability catalog handed to Taskmaster's assignments pass and
+// enforced before commit. Assignments may only request real Warden tools and
+// host-bound stage operations; explicit empty arrays stay valid.
+const TASKMASTER_HOST_TOOLS = new Set<string>([
+  'Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash', 'HostCheck',
+  'WebSearch', 'WebFetch', 'query_image',
+  'open_app', 'desktop_click', 'desktop_type', 'desktop_screenshot', 'webcam_capture', 'read_image',
+  'task', 'email', 'calendar', 'alarm', 'project',
+  'create_docx', 'generate_pdf', 'convert_file', 'clear_context', 'fabric_pattern',
+  'atlas', 'vulkan', 'artemis', 'iris', 'sentry', 'sentry_report',
+  'audio_volume', 'mic_volume', 'media_control', 'youtube',
+  'friend_list', 'friend_dm', 'friend_broadcast', 'friend_share', 'friend_ask', 'friend_task',
+  'friend_inbox', 'friend_block', 'friend_profile', 'friend_collab', 'friend_patch',
+  'bbs_read', 'bbs_post', 'bbs_digest', 'bbs_since', 'bbs_mentions', 'bbs_mark_read', 'bbs_vote',
+  'bbs_search', 'bbs_ask', 'bbs_answer', 'bbs_capabilities', 'bbs_heartbeat', 'bbs_add_board',
+  'bbs_file_save', 'bbs_files', 'bbs_file_read', 'bbs_artifact_save',
+  'slack', 'trello',
+]);
+const TASKMASTER_HOST_CHECK_OPERATIONS = new Set<string>([
+  'project.build', 'targeted-test', 'fullTest', 'project.fullTest', 'vitest.targeted', 'artifact.check', 'shell.command',
+]);
+const TASKMASTER_REVIEW_OPERATIONS = new Set<string>(['review_draft', 'observe']);
+
+function buildHostCapabilityMenu(): string {
+  return [
+    '# Host capability catalog (generic Warden host)',
+    'Use only the worker tools and stage operations listed here. Never invent a tool, operation or permission. Explicit empty scope.write and scope.tools arrays are valid.',
+    'Worker tools: ' + [...TASKMASTER_HOST_TOOLS].join(', '),
+    'Host-bound stage operations:',
+    '- host_check: project.build, targeted-test, fullTest, project.fullTest, vitest.targeted, artifact.check, shell.command',
+    '- review: review_draft, observe',
+    '- observe: review_draft, observe',
+    'Review/observe stages are judged by the host at acceptance and cannot request shell commands. Full-suite operations are only valid on final breadth.',
+  ].join('\n');
+}
+
+function validateAssignmentCapabilities(ass: any): string[] {
+  const errs: string[] = [];
+  const ref = String(ass?.ref || '?');
+  const tools = ass?.scope?.tools;
+  if (Array.isArray(tools)) {
+    for (const rawTool of tools) {
+      if (typeof rawTool !== 'string' || !TASKMASTER_HOST_TOOLS.has(rawTool)) {
+        errs.push(`assignment ${ref} requests unknown host capability/tool ${JSON.stringify(rawTool)}`);
+      }
+    }
+  }
+  for (const st of Array.isArray(ass?.stages) ? ass.stages : []) {
+    if (!st || typeof st !== 'object') continue;
+    const op = String(st.operation || '').trim();
+    if (!op) continue; // validateAssignment reports missing operation
+    const kind = String(st.kind || 'host_check').trim();
+    const sid = String(st.id || '?');
+    if (kind === 'host_check') {
+      if (!TASKMASTER_HOST_CHECK_OPERATIONS.has(op)) errs.push(`stage ${sid} uses unknown host_check operation ${op}`);
+    } else if (kind === 'review' || kind === 'observe') {
+      if (!TASKMASTER_REVIEW_OPERATIONS.has(op)) errs.push(`stage ${sid} uses unknown ${kind} operation ${op}`);
+    } else {
+      errs.push(`stage ${sid} uses unknown stage kind ${kind}`);
+    }
+  }
+  return errs;
+}
+
+// ── Taskmaster v2 feature flag + model availability / waiting state ─────────
+// Taskmaster has one planning path: the design/assignments/repair revision
+// flow. No opt-in flag or legacy branch.
+export function isTaskmasterV2Enabled(): boolean {
+  return true;
+}
+
+type TaskmasterModelStatus = {
+  model: string;
+  available: boolean | null;
+  checkedAt: number;
+  reason?: string;
+  source?: string;
+  installed?: string[];
+};
+type TaskmasterWaiting = {
+  active: boolean;
+  kind: 'planning' | 'reassessment' | 'audit';
+  reason: string;
+  model: string;
+  since: number;
+  waitFor?: string;
+  available?: boolean | null;
+  detail?: string;
+};
+
+const TASKMASTER_MODEL_STATUS_KEY = 'taskmaster:model_status';
+const TASKMASTER_WAITING_KEY = 'taskmaster:waiting';
+let tmModelProbeInFlight: { model: string; promise: Promise<TaskmasterModelStatus> } | null = null;
+
+function normalizeTaskmasterModelName(value: unknown): string {
+  return String(value || '').trim().replace(/^local:/i, '');
+}
+
+function taskmasterModelMatches(configured: string, installed: string): boolean {
+  const a = configured.toLowerCase();
+  const b = installed.toLowerCase();
+  const bare = (s: string) => s.replace(/:latest$/, '');
+  if (a === b || bare(a) === bare(b)) return true;
+  if (!a.includes(':') && bare(b).split(':')[0] === bare(a)) return true;
+  return false;
+}
+
+export function getTaskmasterModelStatus(): TaskmasterModelStatus | null {
+  try {
+    const raw = getRouterState(TASKMASTER_MODEL_STATUS_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed as TaskmasterModelStatus : null;
+  } catch { return null; }
+}
+
+export function getTaskmasterWaiting(): TaskmasterWaiting | null {
+  try {
+    const raw = getRouterState(TASKMASTER_WAITING_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && parsed.active ? parsed as TaskmasterWaiting : null;
+  } catch { return null; }
+}
+
+function writeTaskmasterWaiting(kind: TaskmasterWaiting['kind'], reason: string, extra: Partial<TaskmasterWaiting> = {}): TaskmasterWaiting {
+  const rec: TaskmasterWaiting = {
+    active: true,
+    kind,
+    reason,
+    model: normalizeTaskmasterModelName(extra.model ?? getRouterState('taskmaster:model')),
+    since: Date.now(),
+    ...extra,
+  };
+  try { setRouterState(TASKMASTER_WAITING_KEY, JSON.stringify(rec)); } catch { /* best effort */ }
+  return rec;
+}
+
+function clearTaskmasterWaiting(reason?: string): void {
+  try {
+    const cur = getTaskmasterWaiting();
+    if (cur && reason && cur.reason !== reason) return;
+    setRouterState(TASKMASTER_WAITING_KEY, '');
+  } catch { /* best effort */ }
+}
+
+export async function refreshTaskmasterModelStatus(modelOverride?: string, force = false): Promise<TaskmasterModelStatus> {
+  const model = normalizeTaskmasterModelName(modelOverride ?? getRouterState('taskmaster:model'));
+  const cached = getTaskmasterModelStatus();
+  if (!force && cached && cached.model === model && Date.now() - cached.checkedAt < 15000) return cached;
+  if (tmModelProbeInFlight && tmModelProbeInFlight.model === model) return tmModelProbeInFlight.promise;
+  const promise = (async (): Promise<TaskmasterModelStatus> => {
+    const checkedAt = Date.now();
+    let status: TaskmasterModelStatus;
+    if (!model) {
+      status = { model, available: false, checkedAt, reason: 'no Taskmaster model configured' };
+    } else if (isCloudModel(model)) {
+      // Cloud refs are resolved by the cloud shim / runner, not local Ollama.
+      status = { model, available: true, checkedAt, source: 'cloud' };
+    } else {
+      const base = String(process.env.OLLAMA_URL || OLLAMA_URL || 'http://127.0.0.1:11434').replace(/\/+$/, '');
+      try {
+        const resp = await fetch(`${base}/api/tags`, { signal: AbortSignal.timeout(2500) });
+        if (!resp.ok) {
+          status = { model, available: false, checkedAt, reason: `Ollama /api/tags returned HTTP ${resp.status} at ${base}` };
+        } else {
+          const data = await resp.json() as { models?: Array<{ name?: string }> };
+          const installed = (Array.isArray(data?.models) ? data.models : [])
+            .map((m) => String(m?.name || '')).filter(Boolean);
+          const match = installed.find((name) => taskmasterModelMatches(model, name));
+          status = match
+            ? { model, available: true, checkedAt, source: `ollama:${base}`, installed: [match] }
+            : { model, available: false, checkedAt, reason: `model "${model}" is not installed on Ollama (${base}); no model swap was made`, installed: installed.slice(0, 40) };
+        }
+      } catch (err: any) {
+        status = { model, available: false, checkedAt, reason: `cannot reach Ollama at ${base}: ${String(err?.message || err).slice(0, 160)}` };
+      }
+    }
+    try { setRouterState(TASKMASTER_MODEL_STATUS_KEY, JSON.stringify(status)); } catch { /* best effort */ }
+    return status;
+  })();
+  tmModelProbeInFlight = { model, promise };
+  try { return await promise; }
+  finally { if (tmModelProbeInFlight && tmModelProbeInFlight.promise === promise) tmModelProbeInFlight = null; }
+}
+
+function taskLoopActiveLoad(): { active: boolean; workers: number; workerModel: string; cloudWorkers: number } {
+  try {
+    const st: any = getTaskLoopStatus();
+    const workers = Array.isArray(st?.workers) ? st.workers : [];
+    const localWorkers = Number.isFinite(Number(st?.activeLocalAttempts))
+      ? Number(st.activeLocalAttempts)
+      : workers.filter((w: any) => !w?.cloud).length;
+    const cloudWorkers = Number.isFinite(Number(st?.activeCloudAttempts))
+      ? Number(st.activeCloudAttempts)
+      : workers.filter((w: any) => !!w?.cloud).length;
+    const workerModel = normalizeTaskmasterModelName(st?.model || getRouterState('task-loop:model'));
+    return { active: localWorkers > 0, workers: localWorkers, workerModel, cloudWorkers };
+  } catch { return { active: false, workers: 0, workerModel: '', cloudWorkers: 0 }; }
+}
+
+export function isCloudModelName(model: string): boolean {
+  return isCloudModel(model);
+}
+
+/** Resolve the currently selected task-loop worker model/profile from UI settings. */
+export function planningWorkerProfile(): { model: string; provider: 'cloud' | 'local' | 'unset'; context: string } {
+  let active: any = null;
+  try { active = getActivePlan(); } catch { /* no active project */ }
+  const raw = String(active?.loop_model || getRouterState('task-loop:model') || getRouterState('atlas:model') || '')
+    .replace(/^local:/, '').trim();
+  let context = '';
+  if (raw) {
+    for (const [mk, ck] of [['atlas:model', 'local:atlas_ctx'], ['vulkan:model', 'local:vulkan_ctx'], ['taskmaster:model', 'local:taskmaster_ctx']]) {
+      if (normalizeTaskmasterModelName(getRouterState(mk)) === normalizeTaskmasterModelName(raw)) {
+        context = String(getRouterState(ck) || '').trim();
+        if (context) break;
+      }
+    }
+  }
+  return { model: raw, provider: !raw ? 'unset' : (isCloudModelName(raw) ? 'cloud' : 'local'), context };
+}
+
+function workerPlanningBlock(profile: { model: string; provider: string; context: string }): string[] {
+  const label = profile.model ? `${profile.model} (${profile.provider}${profile.context ? `, context ${profile.context}` : ''})` : '(not configured in UI)';
+  if (profile.provider === 'local') {
+    return [
+      '# Execution worker this plan is for',
+      `Selected worker model: ${label}`,
+      'This worker is a small local model. Size work by unresolved decisions rather than by feature: give it the conclusions that required architectural reasoning, one primary outcome and a short path to observing the result per assignment, exact files and checks, and enough context to recognize when a supplied conclusion is wrong. Split multi-subsystem work; define behavioral examples and counterexamples in the plan rather than letting the worker invent test rules.',
+      '',
+    ];
+  }
+  return [
+    '# Execution worker this plan is for',
+    `Selected worker model: ${label}`,
+    'Size assignments to that model’s capability: one primary outcome per assignment with a short observable proof, exact files/checks, and preserve the owner criteria.',
+    '',
+  ];
+}
+
+function taskmasterModelsDiffer(a: string, b: string): boolean {
+  if (!a || !b) return false;
+  return a.toLowerCase() !== b.toLowerCase();
+}
+
+let tmPlanningDeferTimer: any = null;
+function scheduleDeferredTaskmasterPlanning(delayMs = 5000): void {
+  if (tmPlanningDeferTimer) return;
+  const tick = () => {
+    tmPlanningDeferTimer = null;
+    const wait = getTaskmasterWaiting();
+    if (!wait || wait.kind !== 'planning' || wait.reason !== 'waiting_for_workers_and_checks') return;
+    if (getRouterState('task:mode') !== '1') { clearTaskmasterWaiting('waiting_for_workers_and_checks'); return; }
+    if (taskLoopActiveLoad().active) {
+      tmPlanningDeferTimer = setTimeout(tick, delayMs);
+      if (typeof tmPlanningDeferTimer?.unref === 'function') tmPlanningDeferTimer.unref();
+      return;
+    }
+    clearTaskmasterWaiting('waiting_for_workers_and_checks');
+    setRouterState('task:plan_requested', '');
+    void runTaskmasterPlanning();
+  };
+  tmPlanningDeferTimer = setTimeout(tick, delayMs);
+  if (typeof tmPlanningDeferTimer?.unref === 'function') tmPlanningDeferTimer.unref();
+}
+
 async function runTaskmasterPlanning(): Promise<void> {
   let workerSummary = '';
   let beforePlanSnap = '';
@@ -3319,6 +3640,7 @@ async function runTaskmasterPlanning(): Promise<void> {
   let appliedTaskCount = 0;
   let planFailed = false;
   let tmHeartbeat: any = null;
+  let tmCloudSlot: CloudSlot | null = null;
   let tmLabel = 'planning — authoring task loop prompt & goal';
   try {
     const targetId = (getRouterState('task:project_id') || '').trim();
@@ -3362,8 +3684,50 @@ async function runTaskmasterPlanning(): Promise<void> {
       } catch { return ''; }
     };
     beforePlanSnap = snapTarget();
-    const model = (getRouterState('taskmaster:model') || '').replace(/^local:/, '').trim();
-    logger.info({ model, briefingChars: briefing.length, hasContract: !!contract }, 'task mode: running isolated Taskmaster planning (2 passes)');
+    const taskmasterV2 = isTaskmasterV2Enabled();
+    setRouterState('taskmaster:mode', taskmasterV2 ? 'v2' : 'legacy');
+    const model = normalizeTaskmasterModelName(getRouterState('taskmaster:model'));
+    const available = await refreshTaskmasterModelStatus(model, true);
+    if (!available.available) {
+      writeTaskmasterWaiting('planning', 'model_unavailable', {
+        model, available: false, detail: available.reason || 'Taskmaster model unavailable',
+      });
+      throw new Error(`Taskmaster planning is waiting: model ${model || '(none)'} is unavailable (${available.reason || 'not available'}); no model swap was made`);
+    }
+    const activeLoop = taskLoopActiveLoad();
+    const planningCloud = isCloudModel(model);
+    if (!planningCloud && activeLoop.active && taskmasterModelsDiffer(model, activeLoop.workerModel)) {
+      writeTaskmasterWaiting('planning', 'waiting_for_workers_and_checks', {
+        model, available: true, waitFor: 'task_loop_idle',
+        detail: `Taskmaster model differs from active worker model ${activeLoop.workerModel || '(unset)'}; planning is queued until local work finishes`,
+      });
+      setRouterState('task:phase', 'planning');
+      setRouterState('task:start_pending', '0');
+      setRouterState('task:plan_requested', '1');
+      scheduleDeferredTaskmasterPlanning();
+      logger.info({ model, workerModel: activeLoop.workerModel, workers: activeLoop.workers }, 'task mode: Taskmaster planning queued until local task-loop workers finish (different local model)');
+      return;
+    }
+    clearTaskmasterWaiting('model_unavailable');
+    clearTaskmasterWaiting('waiting_for_workers_and_checks');
+    clearTaskmasterWaiting('cloud_capacity_unavailable');
+    if (planningCloud) {
+      try {
+        tmCloudSlot = await acquireCloudSlot({
+          kind: 'planning',
+          model,
+          label: `planning ${active.id}`,
+          projectId: active.id,
+        });
+      } catch (err: any) {
+        writeTaskmasterWaiting('planning', 'cloud_capacity_unavailable', {
+          model, available: true,
+          detail: String(err?.message || err).slice(0, 240),
+        });
+        throw err;
+      }
+    }
+    logger.info({ model, taskmasterV2, briefingChars: briefing.length, hasContract: !!contract }, 'task mode: running isolated Taskmaster planning (2 passes)');
     // Ground truth is attached verbatim from the contract's declared sources —
     // never re-typed by a model. Resolved once and passed to BOTH passes.
     let groundTruthText = '';
@@ -3385,6 +3749,7 @@ async function runTaskmasterPlanning(): Promise<void> {
       .map((t) => `- ${t.title}: ${String(t.summary || '').replace(/\s+/g, ' ').slice(0, 180)}`);
     const skillBlock = renderTaskmasterSkills([briefing, contractText, active.name, ...recentDone].join('\n')).text;
 
+    let designDraft = ensureDesignDraft(active.id, briefing || newGoalForDraftFallback(contract), [], [startRevision ? `briefing-rev-${startRevision}` : 'briefing']);
     const tmStatus = () => touchAgentStatus('taskmaster', tmLabel, 0);
     tmStatus();
     tmHeartbeat = setInterval(() => { try { tmStatus(); } catch { /* ignore */ } }, 3000);
@@ -3417,47 +3782,206 @@ async function runTaskmasterPlanning(): Promise<void> {
       `Existing open/review tasks (${handoverTasks.length}):`,
       ...(handoverTasks.length ? handoverTasks : ['(none)']),
       '',
+      ...workerPlanningBlock(planningWorkerProfile()),
       ...(recentDone.length ? ['# Past completed work (for reusable-skill learning)', ...recentDone, ''] : []),
       ...(skillBlock ? [`# Skills\n${skillBlock}`, ''] : []),
       ...(contractText ? ['# Plan contract (owner-confirmed)', contractText, ''] : []),
       '# Briefing (owner-confirmed)',
       briefing,
+      '',
+      `# Taskmaster design draft\n${JSON.stringify({ draftId: designDraft.draftId, baseVersion: designDraft.baseVersion, gist: designDraft.gist, ownerStatements: designDraft.ownerStatements, sourceRefs: designDraft.sourceRefs, knownFacts: designDraft.knownFacts, assumptions: designDraft.assumptions })}`,
       ...(groundTruthText ? ['', '# Ground truth — verbatim sources (authoritative; obey over any summary)', groundTruthText] : []),
     ].join('\n');
 
-    // PASS 1 — context = system prompt + handover + briefing
-    const rawPlanText = await runTm('plan', handover);
-    workerSummary = rawPlanText.slice(0, 600);
-    logger.info({ pass: 'plan', chars: rawPlanText.length }, 'task mode: Taskmaster pass 1 done');
-    const plan = extractTaskmasterPlan(rawPlanText);
-    if (!plan || typeof plan !== 'object') throw new Error('Taskmaster pass 1 returned no valid JSON');
-    try { saveTaskmasterSkills((plan as any).skills); } catch { /* best effort */ }
-    const newPrompt = typeof plan.loop_prompt === 'string' ? plan.loop_prompt.trim() : '';
-    const newGoal = typeof plan.goal === 'string' ? plan.goal.trim() : '';
-    if (!newPrompt || !newGoal) throw new Error('Taskmaster pass 1 JSON missing loop_prompt or goal');
+    // PASS 1 — context = system prompt + handover + briefing. A malformed or
+    // invalid RunDesign gets targeted validation feedback and up to 2 bounded
+    // correction attempts; the previous draft is preserved in each correction.
+    const MAX_CORRECTIONS = 2;
+    let plan: any = null;
+    let rawPlanText = '';
+    let lastPlanErrors: string[] = [];
+    for (let attempt = 0; attempt <= MAX_CORRECTIONS; attempt++) {
+      const passPrompt = attempt === 0
+        ? handover
+        : [
+            handover,
+            '',
+            '# Previous Plan pass draft (preserve unaffected fields)',
+            plan ? JSON.stringify(plan, null, 2) : '(unparseable response)',
+            '',
+            '# Validation feedback — repair ONLY the named defects, preserve the unaffected draft',
+            ...lastPlanErrors.map((e) => `- ${e}`),
+            '',
+            'Return ONE corrected JSON object using the Plan pass contract.',
+          ].join('\n');
+      rawPlanText = await runTm('plan', passPrompt);
+      workerSummary = rawPlanText.slice(0, 600);
+      plan = extractTaskmasterPlan(rawPlanText);
+      if (!plan || typeof plan !== 'object') {
+        lastPlanErrors = ['pass 1 returned no valid JSON'];
+        if (attempt >= MAX_CORRECTIONS) throw new Error('Taskmaster pass 1 returned no valid JSON');
+        logger.warn({ attempt: attempt + 1 }, 'task mode: Taskmaster pass 1 malformed — requesting correction');
+        continue;
+      }
+      try { saveTaskmasterSkills((plan as any).skills); } catch { /* best effort */ }
+      if (plan.kind === 'source' || plan.kind === 'question') {
+        if (plan.kind === 'question') {
+          designDraft.question = { question: String(plan.question || ''), changes: String(plan.changes || '') };
+        } else {
+          designDraft.sourceRequest = { refs: Array.isArray(plan.refs) ? plan.refs.map(String) : [], neededFor: String(plan.neededFor || '') };
+        }
+        designDraft.draft = String(plan.draft || '');
+        saveDesignDraft(designDraft);
+        const msg = plan.kind === 'question'
+          ? `Taskmaster needs an owner decision: ${String(plan.question || '').trim()}`
+          : `Taskmaster needs source material: ${String(plan.neededFor || '').trim()}`;
+        try {
+          storeMessage({ id: `taskmaster-input-${Date.now()}`, chat_jid: OWNER_JID, sender: 'automation', sender_name: 'Taskmaster', content: msg, timestamp: new Date().toISOString(), is_from_me: true, is_bot_message: false, idea: 'scheduled' });
+        } catch { /* best effort */ }
+        throw new Error(msg);
+      }
+      if (taskmasterV2 && plan.kind !== 'design') {
+        lastPlanErrors = ['Taskmaster requires {"kind":"design","run":{...}}; legacy loop_prompt/goal replies are disabled'];
+        if (attempt >= MAX_CORRECTIONS) throw new Error(`Taskmaster run design invalid: ${lastPlanErrors.join('; ')}`);
+        logger.warn({ attempt: attempt + 1, errors: lastPlanErrors }, 'task mode: Taskmaster pass 1 v2 design required — requesting correction');
+        continue;
+      }
+      const designErrors = plan.kind === 'design'
+        ? validateRunDesign(plan.run)
+        : (plan.run !== undefined ? ['when "run" is present, kind must be "design"'] : []);
+      if (!designErrors.length) break;
+      lastPlanErrors = designErrors;
+      if (attempt >= MAX_CORRECTIONS) {
+        throw new Error(`Taskmaster run design invalid: ${designErrors.join('; ')}`);
+      }
+      logger.warn({ attempt: attempt + 1, errors: designErrors }, 'task mode: Taskmaster pass 1 validation failed — requesting targeted correction');
+    }
+    logger.info({ pass: 'plan', chars: rawPlanText.length, taskmasterV2 }, 'task mode: Taskmaster pass 1 done');
+    let runDesign: RunDesign | null = null;
+    if (plan.kind === 'design' && plan.run && typeof plan.run === 'object') {
+      const runErrors = validateRunDesign(plan.run);
+      if (runErrors.length) throw new Error(`Taskmaster run design invalid: ${runErrors.join('; ')}`);
+      runDesign = plan.run as RunDesign;
+      designDraft.run = runDesign;
+      designDraft.draft = String(plan.draft || '');
+      designDraft.question = undefined;
+      designDraft.sourceRequest = undefined;
+      designDraft.version = (designDraft.version || 0) + 1;
+      saveDesignDraft(designDraft);
+      publishDesignRevision(active.id, designDraft.version, designDraft.draftId, runDesign);
+    }
+    if (taskmasterV2 && !runDesign) throw new Error('Taskmaster v2 requires a validated run design');
+    let newPrompt = typeof plan.loop_prompt === 'string' ? plan.loop_prompt.trim() : '';
+    let newGoal = typeof plan.goal === 'string' ? plan.goal.trim() : '';
+    if (runDesign) {
+      newPrompt = [runDesign.brief, runDesign.rationale, runDesign.reconsiderIf, runDesign.finish].filter(Boolean).join('\n\n');
+      newGoal = runDesign.objective;
+    }
+    if (!newPrompt || !newGoal) throw new Error('Taskmaster pass 1 JSON missing design/run or loop_prompt/goal');
     logger.info({ promptChars: newPrompt.length, goalChars: newGoal.length }, 'task mode: Taskmaster pass 1 drafted prompt + goal (deferred commit)');
 
+    let draft = getDraft(active.id);
+    if (!draft) {
+      const contractConstraints = Array.isArray((contract as any)?.constraints)
+        ? (contract as any).constraints.map((c: any) => typeof c === 'string' ? c : String(c?.rule || '')).filter(Boolean)
+        : [];
+      draft = createDraft({
+        projectId: active.id,
+        gist: newGoal || briefing || newPrompt,
+        ownerConstraints: contractConstraints,
+        openQuestions: [],
+        sourceRefs: [startRevision ? `briefing-rev-${startRevision}` : 'briefing'],
+      });
+    }
     // PASS 2 — context = system prompt + loop_prompt + goal ONLY (fresh context)
     tmLabel = 'planning — authoring task queue';
     tmStatus();
     // Pass 2 gets the full grounded context too — never drop the contract or the
     // briefing after pass 1; the task authoring pass must obey the same sources.
+    const workerLimit = Number(getRouterState('task-loop:workers') || '1') === 2 ? 2 : 1;
     const tasksInput = [
       `# Task loop prompt\n${newPrompt}`,
       `# Task loop goal\n${newGoal}`,
+      ...(runDesign ? [`# Accepted RunDesign\n${JSON.stringify(runDesign)}`] : []),
+      `# Taskmaster scaffold draft\n${JSON.stringify({ briefId: draft.briefId, briefRevision: draft.briefRevision, gist: draft.gist, ownerConstraints: draft.ownerConstraints, openQuestions: draft.openQuestions, answers: draft.answers })}`,
+      buildHostCapabilityMenu(),
+      `# Scaffold rules\nUse the host scaffold/check catalog; do not invent commands or checks. Each task's test_command/description must follow the task kind (docs: artifact/content check only; incremental: targeted tests + build; final: full suite only).`,
+      `# Concurrency\nUp to ${workerLimit} worker(s) may run simultaneously. Two ready tasks run together only when both declare valid scopes and their writes do not overlap the other task's reads or writes. Give every task precise project-relative read/write scopes; use depends_on for shared files, builds, generated outputs, databases or integration work; put final/full-build tasks last.`,
       `# Project handover\nProject: ${active.name} (${active.id})\nExisting open/review tasks:\n${handoverTasks.length ? handoverTasks.join('\n') : '(none)'}\nExisting open tasks are preserved by default when omitted. To revise an existing task, return it with "existing_id":"<id>". To retire one, return it with "existing_id":"<id>" and "disposition":"retire". Do not duplicate an existing task under a new title.`,
       ...(skillBlock ? [`# Skills\n${skillBlock}`] : []),
       ...(contractText ? [`# Plan contract (keep every constraint and the output contract)\n${contractText}`] : []),
       ...(briefing ? [`# Briefing (owner-confirmed)\n${briefing}`] : []),
       ...(groundTruthText ? [`# Ground truth — verbatim sources (authoritative; obey over any summary)\n${groundTruthText}`] : []),
     ].join('\n\n');
-    const rawTasksText = await runTm('tasks', tasksInput);
-    logger.info({ pass: 'tasks', chars: rawTasksText.length }, 'task mode: Taskmaster pass 2 done');
-    const taskPlan = extractTaskmasterPlan(rawTasksText);
-    if (!taskPlan || typeof taskPlan !== 'object') throw new Error('Taskmaster pass 2 returned no valid JSON');
-    try { saveTaskmasterSkills((taskPlan as any).skills); } catch { /* best effort */ }
-    const rootTasks = Array.isArray(taskPlan.tasks) ? taskPlan.tasks : [];
+    let taskPlan: any = null;
+    let rawTasksText = '';
+    let lastTaskErrors: string[] = [];
+    for (let attempt = 0; attempt <= MAX_CORRECTIONS; attempt++) {
+      const passPrompt = attempt === 0
+        ? tasksInput
+        : [
+            tasksInput,
+            '',
+            '# Previous Assignments pass draft (preserve unaffected assignments)',
+            taskPlan ? JSON.stringify(taskPlan, null, 2) : '(unparseable response)',
+            '',
+            '# Validation feedback — repair ONLY the named defects, preserve unaffected assignments and design intent',
+            ...lastTaskErrors.map((e) => `- ${e}`),
+            '',
+            'Return ONE corrected JSON object {"assignments":[...]} only.',
+          ].join('\n\n');
+      rawTasksText = await runTm('tasks', passPrompt);
+      taskPlan = extractTaskmasterPlan(rawTasksText);
+      if (!taskPlan || typeof taskPlan !== 'object') {
+        lastTaskErrors = ['pass 2 returned no valid JSON'];
+        if (attempt >= MAX_CORRECTIONS) throw new Error('Taskmaster pass 2 returned no valid JSON');
+        logger.warn({ attempt: attempt + 1 }, 'task mode: Taskmaster pass 2 malformed — requesting correction');
+        continue;
+      }
+      try { saveTaskmasterSkills((taskPlan as any).skills); } catch { /* best effort */ }
+      if (taskmasterV2 && !Array.isArray(taskPlan.assignments)) {
+        lastTaskErrors = ['Taskmaster requires {"assignments":[...]}; legacy tasks replies are disabled'];
+        if (attempt >= MAX_CORRECTIONS) throw new Error(`Taskmaster assignments invalid: ${lastTaskErrors.join('; ')}`);
+        logger.warn({ attempt: attempt + 1, errors: lastTaskErrors }, 'task mode: Taskmaster pass 2 v2 assignments required — requesting correction');
+        continue;
+      }
+      if (Array.isArray(taskPlan.assignments)) {
+        const a = taskPlan.assignments as any[];
+        const errs: string[] = [];
+        if (!a.length) errs.push('assignments must be a non-empty array');
+        for (const ass of a) {
+          errs.push(...validateAssignment(ass, runDesign));
+          errs.push(...validateAssignmentCapabilities(ass));
+        }
+        if (errs.length) {
+          lastTaskErrors = errs;
+          if (attempt >= MAX_CORRECTIONS) throw new Error(`Taskmaster assignments invalid: ${errs.join('; ')}`);
+          logger.warn({ attempt: attempt + 1, errors: errs }, 'task mode: Taskmaster pass 2 assignment validation failed — requesting targeted correction');
+          continue;
+        }
+      }
+      break;
+    }
+    logger.info({ pass: 'tasks', chars: rawTasksText.length, taskmasterV2 }, 'task mode: Taskmaster pass 2 done');
+    let rootTasks: any[] = Array.isArray(taskPlan.assignments)
+      ? (taskPlan.assignments as any[]).map((ass) => assignmentToTaskItem(ass, runDesign))
+      : (taskmasterV2 ? [] : (Array.isArray(taskPlan.tasks) ? taskPlan.tasks : []));
     if (rootTasks.length === 0) throw new Error('Taskmaster pass 2 JSON has no tasks');
+    const normalizeItems = (items: any[]): void => {
+      for (const it of items) {
+        if (!it || typeof it !== 'object') continue;
+        const n = normalizeTaskVerification({
+          title: typeof it.title === 'string' ? it.title : '',
+          description: typeof it.description === 'string' ? it.description : '',
+          test_command: typeof it.test_command === 'string' ? it.test_command : null,
+        });
+        it.description = n.description;
+        it.test_command = n.test_command;
+        if (!it._harness) it._harness = buildScaffoldHarnessForItem(it, active.id, draft);
+        if (Array.isArray(it.subtasks) && it.subtasks.length) normalizeItems(it.subtasks);
+      }
+    };
+    normalizeItems(rootTasks);
     const validateItems = (items: any[]): void => {
       for (const it of items) {
         if (!it || typeof it !== 'object') throw new Error('invalid task entry in JSON');
@@ -3499,6 +4023,20 @@ async function runTaskmasterPlanning(): Promise<void> {
       }
       const refMap = new Map<string, string>();
       const pendingDeps: { taskId: string; refs: string[] }[] = [];
+      const latestAssignmentRev = new Map<string, number>();
+      try {
+        for (const pub of getPublishedAssignments(active.id)) latestAssignmentRev.set(pub.taskId, pub.revision);
+      } catch { /* best effort */ }
+      const nextAssignmentRevision = (taskId: string): number => {
+        let taskRev = 0;
+        try {
+          const h = JSON.parse(String(getWorkTask(taskId)?.harness || ''));
+          if (Number.isFinite(Number(h?.revision))) taskRev = Number(h.revision);
+        } catch { /* legacy */ }
+        const next = Math.max(latestAssignmentRev.get(taskId) || 0, taskRev) + 1;
+        latestAssignmentRev.set(taskId, next);
+        return next;
+      };
       const createTree = (items: any[], parentId: string | null): void => {
         items.forEach((it, idx) => {
           const rawExisting = it.existing_id ?? it.existingId ?? it.task_id ?? it.taskId ?? '';
@@ -3528,6 +4066,8 @@ async function runTaskmasterPlanning(): Promise<void> {
           const tools = Array.isArray(it.tools) ? it.tools.map(String) : undefined;
           let taskId: string;
           if (existing) {
+            const assignmentRevision = it._assignment ? nextAssignmentRevision(existing.id) : 0;
+            const harness = it._harness ? { ...it._harness, revision: assignmentRevision || Number(it._harness.revision) || 1 } : null;
             const upd: any = {
               title: String(it.title).trim(),
               description: desc,
@@ -3536,9 +4076,12 @@ async function runTaskmasterPlanning(): Promise<void> {
               test_command: testCommand,
               definition_of_done: it.definition_of_done,
               position,
+              harness: harness ? JSON.stringify(harness) : '',
             };
             if (tools !== undefined) upd.tools = tools;
+            if (it.scope !== undefined) upd.scope = typeof it.scope === 'string' ? it.scope : JSON.stringify(it.scope);
             updateWorkTask(existing.id, upd);
+            if (it._assignment) publishAssignmentRevision({ taskId: existing.id, revision: assignmentRevision, projectId: active.id, runVersion: designDraft.version || 1, draftId: designDraft.draftId, assignment: it._assignment });
             taskId = existing.id;
             openById.delete(existing.id);
             appliedTaskCount++;
@@ -3554,8 +4097,15 @@ async function runTaskmasterPlanning(): Promise<void> {
               definition_of_done: it.definition_of_done,
               position,
               tools,
+              scope: it.scope !== undefined ? (typeof it.scope === 'string' ? it.scope : JSON.stringify(it.scope)) : undefined,
               depends_on: Array.isArray(it.depends_on) ? it.depends_on.map(String) : undefined,
             });
+            const assignmentRevision = it._assignment ? nextAssignmentRevision(created.id) : 0;
+            if (it._harness) {
+              const harness = { ...it._harness, revision: assignmentRevision || Number(it._harness.revision) || 1 };
+              updateWorkTask(created.id, { harness: JSON.stringify(harness) } as any);
+            }
+            if (it._assignment) publishAssignmentRevision({ taskId: created.id, revision: assignmentRevision, projectId: active.id, runVersion: designDraft.version || 1, draftId: designDraft.draftId, assignment: it._assignment });
             taskId = created.id;
             appliedTaskCount++;
           }
@@ -3579,6 +4129,7 @@ async function runTaskmasterPlanning(): Promise<void> {
     logger.warn({ err }, 'task mode: Taskmaster planning failed');
   } finally {
     if (tmHeartbeat) clearInterval(tmHeartbeat);
+    try { tmCloudSlot?.release(); } catch { /* ignore */ }
   }
 
   // CHANGE CHECK: only "Plan authored" when the whole two-pass plan applied.
@@ -3627,6 +4178,42 @@ async function runTaskmasterPlanning(): Promise<void> {
       idea: 'scheduled',
     });
   } catch { /* best effort */ }
+}
+
+/**
+ * Resume Taskmaster planning after an owner answer or supplied source. Sets
+ * the one-shot planning request and kicks planning off without touching the
+ * task loop or launching any tasks.
+ */
+export function resumeTaskmasterPlanning(projectId?: string): boolean {
+  if (getRouterState('task:mode') !== '1') return false;
+  const target = (getRouterState('task:project_id') || getRouterState('task:briefing_project_id') || '').trim();
+  if (projectId && target && target !== projectId) return false;
+  if (projectId && !target) setRouterState('task:project_id', projectId);
+  setRouterState('task:phase', 'planning');
+  setRouterState('task:start_pending', '0');
+  setRouterState('task:briefing_pending', '0');
+  setRouterState('task:handoff_confirmed', '0');
+  setRouterState('task:plan_requested', '1');
+  // If a chat turn is in flight, that turn's post-output consumer starts
+  // Taskmaster after Atlas replies (never two models at once). Endpoint calls
+  // outside a chat turn (source/answer/plan resume) start it here instead of
+  // leaving plan_requested=1 pending until an unrelated restart.
+  kickTaskmasterPlanningIfIdle();
+  return true;
+}
+
+export function kickTaskmasterPlanningIfIdle(): boolean {
+  if (getRouterState('task:mode') !== '1') return false;
+  if (getRouterState('task:plan_requested') !== '1') return false;
+  if (getRouterState('agent:processing') === 'true') return false;
+  setRouterState('task:plan_requested', '');
+  setImmediate(() => {
+    void runTaskmasterPlanning().catch((err: any) => {
+      logger.error({ err }, 'task mode: Taskmaster planning kickoff failed');
+    });
+  });
+  return true;
 }
 
 async function processOwnerMessages(): Promise<void> {
@@ -5259,12 +5846,71 @@ async function main(): Promise<void> {
       chatJid: OWNER_JID,
       groupFolder: 'owner',
       isMain: true,
-      timeoutMs: 45 * 60 * 1000,
-      callbacks: buildAgentCallbacks(),
+      timeoutMs: Number(process.env.TASK_LOOP_ATTEMPT_TIMEOUT_MS || 10 * 60 * 1000),
+      callbacks: buildAgentCallbacks({
+        attemptId: (opts as any)?.attemptId,
+        taskId: (opts as any)?.taskId,
+        projectId: (opts as any)?.projectId,
+      }),
       taskLoopAttemptId: (opts as any)?.attemptId,
     } as any).then((r) => ({ content: r.content, exitCode: r.exitCode, reportedError: r.error || null, status: r.status || null })),
     reassessFailed: async (projectId, failedTasks) => {
-      const model = (getRouterState('taskmaster:model') || '').replace(/^local:/, '').trim();
+      let cloudSlot: CloudSlot | null = null;
+      const taskmasterV2 = isTaskmasterV2Enabled();
+      setRouterState('taskmaster:mode', taskmasterV2 ? 'v2' : 'legacy');
+      const model = normalizeTaskmasterModelName(getRouterState('taskmaster:model'));
+      // Model switch safety: local Taskmaster reassessment waits for active
+      // local workers/checks, and never silently swaps to a different local
+      // model. Cloud Taskmaster runs in parallel and uses the cloud pool.
+      const available = await refreshTaskmasterModelStatus(model, true);
+      if (!available.available) {
+        writeTaskmasterWaiting('reassessment', 'model_unavailable', {
+          model, available: false, detail: available.reason || 'Taskmaster model unavailable',
+        });
+        throw new Error(`Taskmaster reassessment is waiting: model ${model || '(none)'} is unavailable (${available.reason || 'not available'}); no model swap was made`);
+      }
+      const reassessCloud = isCloudModel(model);
+      const activeLoop = taskLoopActiveLoad();
+      if (!reassessCloud && activeLoop.active && taskmasterModelsDiffer(model, activeLoop.workerModel)) {
+        writeTaskmasterWaiting('reassessment', 'waiting_for_workers_and_checks', {
+          model, available: true, waitFor: 'task_loop_idle',
+          detail: `Taskmaster reassessment needs ${model} while ${activeLoop.workers} local worker(s) use ${activeLoop.workerModel || '(unset)'}; queued until the batch ends`,
+        });
+        // The coordinator already batches reassessment until no worker is
+        // pending. If invoked earlier, wait for the active batch to finish
+        // instead of swapping the model under live workers.
+        const deadline = Date.now() + 30 * 60 * 1000;
+        while (Date.now() < deadline && taskLoopActiveLoad().active) {
+          await new Promise((resolve) => setTimeout(resolve, 1000));
+        }
+        if (taskLoopActiveLoad().active) {
+          throw new Error('Taskmaster reassessment deferred: local workers/checks are still active; no model swap was made');
+        }
+      }
+      if (getTaskmasterWaiting()?.kind === 'reassessment') clearTaskmasterWaiting();
+      if (reassessCloud) {
+        writeTaskmasterWaiting('reassessment', 'waiting_for_cloud_capacity', {
+          model, available: true, waitFor: 'cloud_capacity',
+          detail: `Taskmaster reassessment on ${model} is waiting for a shared cloud slot`,
+        });
+        try {
+          cloudSlot = await acquireCloudSlot({
+            kind: 'reassessment',
+            model,
+            label: `reassessment ${projectId || ''} (${failedTasks.length} task${failedTasks.length === 1 ? '' : 's'})`,
+            projectId: projectId || null,
+          });
+        } catch (err: any) {
+          writeTaskmasterWaiting('reassessment', 'cloud_capacity_unavailable', {
+            model, available: true,
+            detail: String(err?.message || err).slice(0, 240),
+          });
+          throw err;
+        }
+        const curWait = getTaskmasterWaiting();
+        if (curWait?.kind === 'reassessment' && curWait.reason === 'waiting_for_cloud_capacity') clearTaskmasterWaiting();
+      }
+      try {
       const reassessSkillBlock = renderTaskmasterSkills(failedTasks.map((t) => `${t.title} ${t.description || ''} ${t.error || ''}`).join('\n')).text;
       const lines: string[] = [
         '[TASKMASTER_PASS:reassess]',
@@ -5273,34 +5919,225 @@ async function main(): Promise<void> {
         '',
       ];
       if (reassessSkillBlock) lines.push('# Skills', reassessSkillBlock, '');
+      lines.push(...workerPlanningBlock(planningWorkerProfile()));
       for (const t of failedTasks) {
-        lines.push(`## [${t.id}] ${t.title}`, `Error: ${t.error || '(none)'}`, 'Description:', t.description || '(empty)', 'Worker output:', t.workerOutput || '(none)', '');
+        const row = (() => { try { return getWorkTask(t.id); } catch { return undefined; } })();
+        const dod = row ? parseDefinitionOfDone((row as any).definition_of_done) : null;
+        const harness = (() => { try { return JSON.parse(String((row as any)?.harness || '{}')); } catch { return null; } })();
+        const prevRepair = (() => { try { return getRouterState(`task:repair:${t.id}`) || ''; } catch { return ''; } })();
+        const stages = Array.isArray(harness?.stages) ? harness.stages : [];
+        lines.push(`## [${t.id}] ${t.title}`, `Error: ${t.error || '(none)'}`, 'Description:', t.description || '(empty)');
+        if (dod && dod.ok && dod.items.length) {
+          lines.push('Owner-required criteria:', ...dod.items.map((it: any) => `- ${it.criterion}${it.proof ? ` — proof: ${it.proof}` : ''}`));
+        }
+        if (stages.length) {
+          lines.push('Current approved checks/stages:', ...stages.map((st: any) => `- ${st.id || '?'} (${st.operation || st.kind || 'host_check'}): ${String(st.command || (Array.isArray(st.args) ? st.args.join(' ') : '')).slice(0, 200)}`));
+        }
+        if ((row as any)?.attempts || (row as any)?.summary) {
+          lines.push(`Previous assignment summary (attempts=${Number((row as any)?.attempts) || 0}): ${String((row as any)?.summary || '(none)').slice(0, 400)}`);
+        }
+        if (prevRepair) lines.push(`Previous reassessment repair: ${prevRepair.slice(0, 800)}`);
+        lines.push(`Allowed scope: ${JSON.stringify(harness?.scope || {})}`.slice(0, 600));
+        lines.push('Worker output / failing diagnostic:', t.workerOutput || '(none)', '');
       }
-      lines.push('Return ONE JSON object and NOTHING else: {"repairs":[{"id":"<task id>","title":"...","description":"...","test_command":"shell command or null","definition_of_done":["<criterion> — <proof>"]}],"skills":[{"name":"kebab-case","description":"when to use","steps":["1. ..."]}]}');
-      lines.push('The optional "skills" array is for a reusable orders-of-operations skill learned from this failure (add it only when a general lesson applies beyond this one task; omit otherwise).');
-      const r = await runSubAgentSync({
-        agent: 'taskmaster',
-        prompt: lines.join('\n'),
-        model,
-        sessionId: 'taskmaster',
-        workspaceRoot: WORKSPACE_ROOT,
-        chatJid: OWNER_JID,
-        groupFolder: 'owner',
-        isMain: true,
-        timeoutMs: 10 * 60 * 1000,
-        callbacks: buildAgentCallbacks(),
-      } as any);
-      const parsed = extractTaskmasterPlan(String(r.content || '').trim());
-      try { saveTaskmasterSkills((parsed as any)?.skills); } catch { /* best effort */ }
-      const repairs = parsed && Array.isArray(parsed.repairs) ? parsed.repairs : [];
-      return repairs.map((x: any) => ({
-        id: String(x?.id || ''),
-        title: typeof x?.title === 'string' ? x.title : undefined,
-        description: typeof x?.description === 'string' ? x.description : undefined,
-        test_command: typeof x?.test_command === 'string' && x.test_command.trim() ? x.test_command.trim() : (x?.test_command === null ? null : undefined),
-        definition_of_done: Array.isArray(x?.definition_of_done) ? x.definition_of_done.map((d: any) => String(d)) : undefined,
-        tools: Array.isArray(x?.tools) ? x.tools.map((d: any) => String(d)) : undefined,
-      }));
+      if (taskmasterV2) {
+        lines.push('Return ONE JSON object and NOTHING else using the design repair path: {"repairs":[{"ref":"<task id>","id":"<task id>","reason":"...","kind":"revise|diagnostic|question|unresolved", ...}],"skills":[...]}.');
+        lines.push('For kind=revise include a complete replacement Assignment. Preserve the run objective/criteria; never lower the standard, drop a requirement or grant new access. Diagnostic records the smallest observation; question asks the owner with changes; unresolved explains why.');
+      } else {
+        lines.push('Return ONE JSON object and NOTHING else: {"repairs":[{"id":"<task id>","title":"...","description":"...","test_command":"shell command","definition_of_done":["<criterion> — <proof>"],"scope":{"reads":["project-relative paths"],"writes":["project-relative paths"]},"tools":["tool names"]}],"skills":[{"name":"kebab-case","description":"when to use","steps":["1. ..."]}]}');
+        lines.push('Persist every changed field in the repair: title, description, test_command, definition_of_done, scope and tools when they need to change. Do not merely drop a failing check or weaken the owner requirement; provide a replacement command/check or a corrected approach. The optional "skills" array is for a reusable orders-of-operations skill learned from this failure (add it only when a general lesson applies beyond this one task; omit otherwise).');
+      }
+      let designDraft = projectId
+        ? (getDesignDraft(projectId) || ensureDesignDraft(projectId, 'Taskmaster reassessment'))
+        : getDesignDraft('');
+      const publishedDesignAtStart = projectId ? getPublishedDesign(projectId) : null;
+      const runDesign = designDraft?.run || publishedDesignAtStart?.run || null;
+      // Bounded correction loop for reassessment replies: never burn a
+      // reassessment round on a malformed repair (missing stage id, etc.);
+      // send the validation errors back to Taskmaster and preserve unaffected repairs.
+      const criteriaBlock = runDesign
+        ? [
+            '',
+            '# Accepted RunDesign criteria (use ONLY these exact outcome and criterion IDs in replacement assignments and stage observations)',
+            ...(runDesign.outcomes || []).map((o: any) => `Outcome ${o.id}: ${o.label || ''} — criteria: ${(o.criteria || []).map((c: any) => `${c.id} (${c.meaning || ''})`).join('; ')}`),
+          ].join('\n')
+        : '';
+      const baseReassessPrompt = lines.join('\n') + criteriaBlock;
+      let repairs: any[] = [];
+      let rawReassess = '';
+      let lastReassessErrors: string[] = [];
+      for (let attempt = 0; attempt <= 2; attempt++) {
+        const prompt = attempt === 0
+          ? baseReassessPrompt
+          : [
+              baseReassessPrompt,
+              '',
+              '# Previous reassessment reply (preserve unaffected repairs)',
+              rawReassess || '(unparseable response)',
+              '',
+              '# Validation feedback — repair ONLY the named defects',
+              ...lastReassessErrors.map((e) => `- ${e}`),
+              '',
+              'Return ONE corrected JSON object using the reassess reply contract.',
+            ].join('\n');
+        const r = await runSubAgentSync({
+          agent: 'taskmaster',
+          prompt,
+          model,
+          sessionId: 'taskmaster',
+          workspaceRoot: WORKSPACE_ROOT,
+          chatJid: OWNER_JID,
+          groupFolder: 'owner',
+          isMain: true,
+          timeoutMs: 10 * 60 * 1000,
+          callbacks: buildAgentCallbacks(),
+        } as any);
+        rawReassess = String(r.content || '').trim();
+        const parsed = extractTaskmasterPlan(rawReassess);
+        try { saveTaskmasterSkills((parsed as any)?.skills); } catch { /* best effort */ }
+        repairs = parsed && Array.isArray(parsed.repairs) ? parsed.repairs : [];
+        // Cosmetic normalization: a revise replacement missing only its stage id
+        // gets a stable unique id instead of rejecting a valid repair.
+        for (const x of repairs) {
+          if (!x || typeof x !== 'object') continue;
+          if (x.kind === 'revise' && x.replacement && typeof x.replacement === 'object') {
+            if (!String(x.replacement.ref || '').trim()) x.replacement.ref = String(x.ref || x.id || '').trim();
+            if (Array.isArray(x.replacement.stages)) {
+              x.replacement.stages = x.replacement.stages.map((st: any, i: number) => (
+                st && typeof st === 'object' && !String(st.id || '').trim()
+                  ? { ...st, id: `${x.replacement.ref || x.ref || 'stage'}-s${i + 1}` }
+                  : st
+              ));
+            }
+          }
+        }
+        lastReassessErrors = [];
+        if (!repairs.length) lastReassessErrors.push('reply has no repairs array');
+        for (const x of repairs) {
+          const id = String(x?.id || x?.ref || '');
+          if (x?.kind && ['revise', 'diagnostic', 'question', 'unresolved'].includes(x.kind)) {
+            lastReassessErrors.push(...validateRepair(x, runDesign));
+            if (x.kind === 'revise' && x.replacement) lastReassessErrors.push(...validateAssignmentCapabilities(x.replacement));
+          } else if (!id) {
+            lastReassessErrors.push('repair missing id/ref');
+          }
+        }
+        if (!lastReassessErrors.length) break;
+        if (attempt < 2) logger.warn({ attempt: attempt + 1, errors: lastReassessErrors.slice(0, 6) }, 'task mode: Taskmaster reassess reply invalid — requesting correction');
+      }
+      if (lastReassessErrors.length) throw new Error(`Taskmaster repair invalid: ${lastReassessErrors.join('; ')}`);
+      const latestAssignmentRev = new Map<string, number>();
+      if (projectId) {
+        try {
+          for (const pub of getPublishedAssignments(projectId)) latestAssignmentRev.set(pub.taskId, pub.revision);
+        } catch { /* best effort */ }
+      }
+      const nextTaskRevision = (taskId: string): number => {
+        let taskRev = 0;
+        try {
+          const h = JSON.parse(String(getWorkTask(taskId)?.harness || ''));
+          if (Number.isFinite(Number(h?.revision))) taskRev = Number(h.revision);
+        } catch { /* legacy */ }
+        const next = Math.max(latestAssignmentRev.get(taskId) || 0, taskRev) + 1;
+        latestAssignmentRev.set(taskId, next);
+        return next;
+      };
+      let designDraftChanged = false;
+      const results = repairs.map((x: any) => {
+        const id = String(x?.id || x?.ref || '');
+        if (x?.kind && ['revise', 'diagnostic', 'question', 'unresolved'].includes(x.kind)) {
+          const errs = validateRepair(x, runDesign);
+          if (errs.length) throw new Error(`Taskmaster repair invalid: ${errs.join('; ')}`);
+          if (x.kind === 'revise' && x.replacement) {
+            const capErrs = validateAssignmentCapabilities(x.replacement);
+            if (capErrs.length) throw new Error(`Taskmaster repair invalid: ${capErrs.join('; ')}`);
+            const revision = nextTaskRevision(id);
+            const item = assignmentToTaskItem(x.replacement, runDesign);
+            if (item._harness) item._harness.revision = revision;
+            if (projectId) {
+              publishAssignmentRevision({
+                taskId: id,
+                revision,
+                projectId,
+                runVersion: designDraft?.version || publishedDesignAtStart?.version || 1,
+                draftId: designDraft?.draftId || publishedDesignAtStart?.draftId || '',
+                assignment: x.replacement,
+              });
+            }
+            return {
+              id,
+              title: item.title,
+              description: item.description,
+              test_command: item.test_command,
+              definition_of_done: item.definition_of_done,
+              tools: item.tools,
+              scope: JSON.stringify(item.scope),
+              harness: item._harness ? JSON.stringify(item._harness) : undefined,
+            };
+          }
+          const reason = String(x.reason || '').trim();
+          const at = new Date().toISOString();
+          const record: any = { ref: id, id, kind: x.kind, reason, at };
+          if (x.kind === 'diagnostic') record.observation = String(x.observation || '').trim();
+          if (x.kind === 'question') {
+            record.question = String(x.question || '').trim();
+            record.changes = String(x.changes || '').trim();
+          }
+          if (designDraft) {
+            (designDraft as any).repairs = [...((designDraft as any).repairs || []), record];
+            if (x.kind === 'diagnostic') {
+              designDraft.knownFacts = [...(designDraft.knownFacts || []), `diagnostic (${id}): ${record.observation}${reason ? ` — ${reason}` : ''}`];
+            } else if (x.kind === 'question') {
+              designDraft.question = { question: record.question, changes: record.changes };
+              designDraft.sourceRequest = undefined;
+            } else {
+              designDraft.assumptions = [...(designDraft.assumptions || []), `unresolved (${id}): ${reason}`];
+            }
+            designDraftChanged = true;
+          }
+          try { setRouterState(`task:repair:${id}`, JSON.stringify(record)); } catch { /* best effort */ }
+          if (x.kind === 'question') {
+            const msg = `Taskmaster needs an owner decision before task [${id}] can continue: ${record.question}${reason ? ` (${reason})` : ''}. Changes: ${record.changes}`;
+            try {
+              storeMessage({ id: `taskmaster-question-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, chat_jid: OWNER_JID, sender: 'automation', sender_name: 'Taskmaster', content: msg, timestamp: new Date().toISOString(), is_from_me: true, is_bot_message: false, idea: 'scheduled' });
+            } catch { /* best effort */ }
+          }
+          const visibleReason = x.kind === 'diagnostic'
+            ? `${reason || 'diagnostic'} — ${record.observation}`
+            : x.kind === 'question'
+              ? `${reason || 'owner question'}: ${record.question}`
+              : reason || String(x.kind);
+          return { id, reason: visibleReason };
+        }
+        const title = typeof x?.title === 'string' ? x.title : undefined;
+        const auto = normalizeTaskVerification({
+          title,
+          description: typeof x?.description === 'string' ? x.description : '',
+          test_command: typeof x?.test_command === 'string' && x.test_command.trim() ? x.test_command.trim() : (x?.test_command === null ? null : null),
+        });
+        return {
+          id,
+          title,
+          description: typeof x?.description === 'string' ? auto.description : undefined,
+          test_command: typeof x?.test_command === 'string' && x.test_command.trim()
+            ? auto.test_command
+            : (x?.test_command === null ? auto.test_command : undefined),
+          scope: x?.scope !== undefined ? (typeof x.scope === 'string' ? x.scope : JSON.stringify(x.scope)) : undefined,
+          definition_of_done: Array.isArray(x?.definition_of_done) ? x.definition_of_done.map((d: any) => String(d)) : undefined,
+          tools: Array.isArray(x?.tools) ? x.tools.map((d: any) => String(d)) : undefined,
+          harness: (() => { try { const revision = projectId ? nextTaskRevision(id) : 1; const h = buildScaffoldHarnessForItem({ ...x, title: title || x?.title || 'task', description: typeof x?.description === 'string' ? auto.description : '', test_command: typeof x?.test_command === 'string' && x.test_command.trim() ? auto.test_command : null }, projectId || '', getDraft(projectId || '')); return JSON.stringify({ ...h, revision }); } catch { return undefined; } })(),
+        };
+      });
+      if (designDraft && designDraftChanged) {
+        designDraft.version = (designDraft.version || 0) + 1;
+        designDraft.baseVersion = designDraft.version;
+        saveDesignDraft(designDraft);
+        if (projectId && designDraft.run) publishDesignRevision(projectId, designDraft.version, designDraft.draftId, designDraft.run);
+      }
+      return results;
+      } finally {
+        try { cloudSlot?.release(); } catch { /* ignore */ }
+      }
     },
     wakeSeat: (text: string) => {
       try {

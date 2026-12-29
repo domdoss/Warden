@@ -271,7 +271,7 @@ export function killSyncAgents(agentName?: string): number {
         child.kill('SIGTERM');
         const t = setTimeout(() => {
           try { if (child.exitCode === null) child.kill('SIGKILL'); } catch { /* gone */ }
-        }, 1500);
+        }, 2500);
         if (typeof (t as any).unref === 'function') (t as any).unref();
         n++;
       }
@@ -319,12 +319,21 @@ export function runSubAgentSync(input: AgentRunInput): Promise<{ content: string
     let outputOpen = false;
     let outputLines: string[] = [];
     let resolved = false;
+    let timedOut = false;
+    let timeoutErrorMessage: string | null = null;
 
-    const finish = (content: string, exitCode: number | null) => {
+    let timeoutTimer: ReturnType<typeof setTimeout> | null = null;
+    let timeoutKillTimer: ReturnType<typeof setTimeout> | null = null;
+    let timeoutForceTimer: ReturnType<typeof setTimeout> | null = null;
+    const finish = (content: string, exitCode: number | null, errorOverride?: string | null) => {
       if (resolved) return;
       resolved = true;
+      if (timeoutTimer) clearTimeout(timeoutTimer);
+      if (timeoutKillTimer) clearTimeout(timeoutKillTimer);
+      if (timeoutForceTimer) clearTimeout(timeoutForceTimer);
       try { child.stdin.end(); } catch { /* ignore */ }
-      resolve({ content, exitCode, status: capturedStatus, error: capturedError });
+      const error = errorOverride !== undefined ? errorOverride : capturedError;
+      resolve({ content, exitCode, status: capturedStatus, error: error ?? null });
     };
 
     const writeResp = (payload: any) => {
@@ -436,19 +445,66 @@ export function runSubAgentSync(input: AgentRunInput): Promise<{ content: string
       const t = c.toString().trim();
       if (t) logger.info(`sync-agent[${agentName}]: ${t.slice(0, 300)}`);
     });
-    child.on('exit', (code, signal) => {
+    child.on('close', (code, signal) => {
       activeSyncChildren.delete(child);
       activeSyncJobs.delete(child);
       logger.info({ agent: agentName, code, signal }, `sync-agent[${agentName}]: exited`);
-      finish(capturedOutput ?? '', code);
+      if (resolved) return;
+      if (timedOut) {
+        // Prefer the host's structured deadline error, but keep any chat/output
+        // the worker emitted before termination as the result content.
+        const content = capturedOutput ?? `agent timeout after ${Math.round((Number(input.timeoutMs) || 0) / 60000)}m`;
+        finish(content, -1, timeoutErrorMessage || capturedError);
+        return;
+      }
+      let error = capturedError;
+      if (!error && (code !== 0 || signal)) {
+        error = JSON.stringify({
+          code: typeof code === 'number' && code > 0 ? code : 1,
+          reason: 'worker_exit',
+          message: `worker stopped: exited with ${code === null ? 'no exit code' : `code ${code}`}${signal ? ` (signal ${signal})` : ''}`,
+          diagnostic: `child exited with code ${code}${signal ? ` signal ${signal}` : ''}`,
+        });
+      }
+      finish(capturedOutput ?? '', code, error ?? null);
     });
     child.on('error', (err) => {
       activeSyncChildren.delete(child);
       activeSyncJobs.delete(child);
       logger.warn({ err, agent: agentName }, `sync-agent[${agentName}]: spawn error`);
-      finish(`spawn error: ${err?.message ?? String(err)}`, null);
+      if (timedOut) finish(capturedOutput ?? `agent timeout`, -1, timeoutErrorMessage || capturedError);
+      else finish(`spawn error: ${err?.message ?? String(err)}`, null, `spawn error: ${err?.message ?? String(err)}`);
     });
 
+    const timeoutMs = Number(input.timeoutMs) || 0;
+    if (timeoutMs > 0) {
+      timeoutTimer = setTimeout(() => {
+        timedOut = true;
+        const mins = Math.round(timeoutMs / 60000);
+        const message = `attempt deadline (${mins}m) exceeded`;
+        timeoutErrorMessage = JSON.stringify({
+          code: 124,
+          reason: 'attempt_deadline',
+          message: `worker stopped: ${message} — BLOCKED: deadline exceeded`,
+          diagnostic: `agent timeout after ${timeoutMs}ms`,
+        });
+        logger.warn({ agent: agentName, timeoutMs }, `sync-agent[${agentName}]: attempt timeout — aborting model and tool waits`);
+        // SIGTERM lets the runner abort its model request, pending HostCheck/tool
+        // callbacks and owned Bash children, then write its reportedError and
+        // exit. Wait for that cleanup before falling back to SIGKILL.
+        try { child.kill('SIGTERM'); } catch { /* gone */ }
+        timeoutKillTimer = setTimeout(() => {
+          try { if (child.exitCode === null) child.kill('SIGKILL'); } catch { /* gone */ }
+        }, 2500);
+        if (typeof (timeoutKillTimer as any).unref === 'function') (timeoutKillTimer as any).unref();
+        timeoutForceTimer = setTimeout(() => {
+          const content = capturedOutput ?? `agent timeout after ${mins}m`;
+          finish(content, -1, timeoutErrorMessage || capturedError);
+        }, 5000);
+        if (typeof (timeoutForceTimer as any).unref === 'function') (timeoutForceTimer as any).unref();
+      }, timeoutMs);
+      if (typeof (timeoutTimer as any).unref === 'function') (timeoutTimer as any).unref();
+    }
     const payload = JSON.stringify({
       agent: agentName,
       prompt: input.prompt,

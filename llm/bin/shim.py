@@ -672,8 +672,10 @@ def _clear_stale_runtime():
     every launch is a silent no-op."""
     try:
         import glob
-        for p in (glob.glob(f"{RUNTIME_DIR}/launch-*.ready.json")
-                  + glob.glob(f"{RUNTIME_DIR}/launch-*.child.json")):
+        for p in (glob.glob(f"{RUNTIME_DIR}/launch-*.json")
+                  + glob.glob(f"{RUNTIME_DIR}/launch-*.ready.json")
+                  + glob.glob(f"{RUNTIME_DIR}/launch-*.child.json")
+                  + glob.glob(f"{RUNTIME_DIR}/*.sock")):
             try:
                 os.unlink(p)
             except Exception:
@@ -703,7 +705,15 @@ def _launch_meta(cmd):
         model = cmd[cmd.index("--model") + 1] if "--model" in cmd else ""
         if not model:
             return budget, ready
-        for p in glob.glob(f"{LAUNCH_DIR}/{model}-*.json"):
+        all_files = glob.glob(f"{LAUNCH_DIR}/{model}-*.json")
+        # Prefer the exact context profile this launch uses; globbing every
+        # context of the same model picks up another profile's huge resident
+        # budget (47 GiB) and makes every load wait a full minute for RAM.
+        exact = []
+        if "--context" in cmd:
+            ctx = str(cmd[cmd.index("--context") + 1]).strip()
+            exact = [p for p in all_files if os.path.basename(p) == f"{model}-{ctx}.json"]
+        for p in (exact or all_files):
             try:
                 d = _json.load(open(p))
                 args = d.get("args") or []
@@ -758,8 +768,13 @@ DEVNULL = subprocess.DEVNULL
 
 def _strata_pids():
     """PIDs of every Strata process that holds model memory — server, engine,
-    vision encoder (whatever launched them)."""
+    vision encoder (whatever launched them). Ignores shells/CLI processes whose
+    command text merely mentions these names (pgrep -f used to match a shell
+    running a monitor command, so the shim killed it and waited on its own
+    apparent orphan)."""
     pids = set()
+    mine = {os.getpid(), os.getppid()}
+    skip_comm = {"sh", "bash", "zsh", "dash", "fish", "pgrep", "pkill", "opencode", "node", "python3"}
     for pat in ("serve/server.py --engine strata", "serve.server --engine strata",
                 "strata --serve --pack", "strata-vision", "strata-host", "strata-nemochonk",
                 "strata_control.runtime", "llama-server.*Muse-Glimmer",
@@ -767,8 +782,27 @@ def _strata_pids():
         try:
             out = subprocess.run(["pgrep", "-f", pat], capture_output=True, text=True, timeout=5)
             for x in out.stdout.split():
-                if x.isdigit():
-                    pids.add(int(x))
+                if not x.isdigit():
+                    continue
+                pid = int(x)
+                if pid in mine:
+                    continue
+                try:
+                    with open(f"/proc/{pid}/cmdline", "rb") as f:
+                        argv = [a.decode("utf-8", "replace") for a in f.read().split(b"\0") if a]
+                    if not argv:
+                        continue
+                    exe = os.path.basename(argv[0])
+                    # python -m serve.server / strata_control are engines; a bare
+                    # python3 process (e.g. shim.py) is not. Shells/CLIs are never.
+                    if exe in ("sh", "bash", "zsh", "dash", "fish", "pgrep", "pkill", "opencode"):
+                        continue
+                    if exe.startswith("python") and any(a in ("serve.server", "serve/server.py", "strata_control.runtime") for a in argv):
+                        pids.add(pid)
+                    elif exe in ("strata", "strata-vision", "strata-host", "strata-nemochonk", "llama-server"):
+                        pids.add(pid)
+                except Exception:
+                    continue
         except Exception:
             pass
     return sorted(pids)
@@ -780,13 +814,17 @@ def stop_resident(budget_gib=0):
     unlocked build runs from serve/server.py and survives it, and the engine's
     children (strata-vision) outlive the server. Starting the next model before
     that RAM returns is what OOM-killed the box."""
+    t0 = time.time()
     try:
+        # `strata launch --stop` waits out in-flight requests and can block for
+        # minutes on a wedged/old resident. Bound it, then take the engine down
+        # directly so a restart/swap never burns 100+ s in teardown.
         subprocess.run([STRATA_BIN, "launch", "--stop"],
-                       stdout=DEVNULL, stderr=DEVNULL, timeout=180)
+                       stdout=DEVNULL, stderr=DEVNULL, timeout=8)
     except Exception:
         pass
     _strata_cache["t"] = 0.0
-    for sig in (signal.SIGTERM, signal.SIGKILL):
+    for sig, grace in ((signal.SIGTERM, 4), (signal.SIGKILL, 4)):
         pids = _strata_pids()
         if not pids:
             break
@@ -795,18 +833,19 @@ def stop_resident(budget_gib=0):
                 os.kill(pid, sig)
             except Exception:
                 pass
-        for _ in range(30 if sig == signal.SIGTERM else 10):
+        for _ in range(grace * 4):
             if not _strata_pids():
                 break
-            time.sleep(1)
+            time.sleep(0.25)
     # Ramps down to the incoming model's budget (from its own launch file) plus
     # headroom; 8 GiB floor so a small model still waits for the big engine out.
     want = max(budget_gib + 2, 8)
-    for _ in range(180):
+    for _ in range(60):
         if not _strata_pids() and _mem_available_gib() >= want:
             break
-        time.sleep(1)
+        time.sleep(0.5)
     _strata_cache["t"] = 0.0
+    print(f"[shim] resident unloaded in {time.time() - t0:.1f}s (mem {_mem_available_gib():.1f} GiB free)", flush=True)
 
 
 def ensure_strata_model(model):
@@ -828,6 +867,8 @@ def ensure_strata_model(model):
         cur = _fetch_strata_models()
         if _strata_id(model) in cur:
             return True
+        t_swap = time.time()
+        print(f"[shim] loading {model}: current={cur or 'none'}", flush=True)
         budget_gib, ready_s = _launch_meta(cmd)
         if cur:
             # Hard unload: the resident must be gone — and its RAM back — before
@@ -892,6 +933,7 @@ def ensure_strata_model(model):
         wait_s = max(300, ready_s + 60) if ready_s else 300
         for _ in range(wait_s):
             if _strata_id(model) in _fetch_strata_models():
+                print(f"[shim] {model} ready in {time.time() - t_swap:.1f}s", flush=True)
                 return True
             time.sleep(1)
         print(f"[shim] {model} did not come up in {wait_s}s — see {log_path}", flush=True)

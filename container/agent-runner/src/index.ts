@@ -68,6 +68,100 @@ let interruptRequested = false;
 // a short "are you on track?" nudge into its own message stream. The worker is
 // mode-scoped so the guard never leaks into chat-seat turns.
 let taskLoopWorkerMode = false;
+interface TaskLoopWriteScope { workingDirectory: string; writes: string[]; }
+let taskLoopWriteScope: TaskLoopWriteScope | null = null;
+
+// Host-cancellation / attempt-deadline signal shared by the model loop,
+// callback waits (HostCheck/tools), and owned Bash children. Aborting this
+// unwinds the current task-loop attempt cleanly before the process exits.
+const runnerAbort = new AbortController();
+let runnerAbortReason = '';
+let taskLoopDeadlineAt = 0;
+let activeTaskLoopRun = false;
+let shutdownRequested = false;
+export function getRunnerAbortSignal(): AbortSignal { return runnerAbort.signal; }
+export function getRunnerAbortReason(): string { return runnerAbortReason; }
+export function isRunnerAborted(): boolean { return runnerAbort.signal.aborted; }
+export function abortRunner(reason: string): void {
+    if (!runnerAbortReason) runnerAbortReason = String(reason || 'aborted');
+    if (!runnerAbort.signal.aborted) {
+        try { runnerAbort.abort(new Error(runnerAbortReason)); } catch { /* already aborted */ }
+    }
+}
+export function getTaskLoopRemainingMs(): number | null {
+    if (!taskLoopWorkerMode || !taskLoopDeadlineAt) return null;
+    return Math.max(0, taskLoopDeadlineAt - Date.now());
+}
+function sleepWithRunnerAbort(ms: number): Promise<void> {
+    const signal = runnerAbort.signal;
+    if (signal.aborted || ms <= 0) return Promise.resolve();
+    return new Promise((resolve) => {
+        let done = false;
+        const finish = () => {
+            if (done) return;
+            done = true;
+            clearTimeout(timer);
+            signal.removeEventListener('abort', finish);
+            resolve();
+        };
+        const timer = setTimeout(finish, ms);
+        signal.addEventListener('abort', finish, { once: true });
+    });
+}
+
+function parseTaskLoopWriteScope(prompt: string): TaskLoopWriteScope | null {
+    const match = String(prompt || '').match(/^WRITE_SCOPE_JSON:\s*(\{.*\})\s*$/m);
+    if (!match) return null;
+    try {
+        const parsed = JSON.parse(match[1]);
+        if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.writes)) return null;
+        return {
+            workingDirectory: typeof parsed.workingDirectory === 'string' ? parsed.workingDirectory.trim() : '',
+            writes: parsed.writes.map((w: any) => String(w || '').trim()).filter(Boolean),
+        };
+    } catch { return null; }
+}
+
+function pathWithinRoot(root: string, target: string): boolean {
+    const rel = path.relative(root, target);
+    return rel === '' || (!rel.startsWith('..' + path.sep) && rel !== '..' && !path.isAbsolute(rel));
+}
+
+function resolveGuardPath(cwd: string, raw: string): string {
+    let s = String(raw || '').trim();
+    if (s === '~' || s.startsWith('~/')) s = path.join(process.env.HOME || '/root', s.slice(1));
+    return path.resolve(cwd, s);
+}
+
+function realPathBestEffort(target: string): string {
+    try { return fs.realpathSync(target); } catch {
+        try { return path.join(fs.realpathSync(path.dirname(target)), path.basename(target)); } catch { return target; }
+    }
+}
+
+function guardTaskLoopWrite(toolName: string, args: any): string | null {
+    if (!taskLoopWorkerMode || !taskLoopWriteScope) return null;
+    if (toolName !== 'Write' && toolName !== 'Edit') return null;
+    const raw = typeof args?.file_path === 'string' ? args.file_path
+        : typeof args?.path === 'string' ? args.path : '';
+    if (!raw.trim()) return `Error: ${toolName} requires file_path`;
+    const cwd = path.resolve(taskLoopWriteScope.workingDirectory || process.env.WORKSPACE_ROOT || process.cwd());
+    const target = resolveGuardPath(cwd, raw);
+    const realTarget = realPathBestEffort(target);
+    const tmpRoot = path.resolve('/tmp');
+    if (pathWithinRoot(tmpRoot, target) && pathWithinRoot(tmpRoot, realTarget)) return null;
+    const allowed = taskLoopWriteScope.writes.some((w) => {
+        const root = resolveGuardPath(cwd, w);
+        const realRoot = realPathBestEffort(root);
+        const inRoot = pathWithinRoot(root, target) || pathWithinRoot(realRoot, target);
+        const inReal = pathWithinRoot(root, realTarget) || pathWithinRoot(realRoot, realTarget);
+        return inRoot && inReal;
+    });
+    if (allowed) return null;
+    const list = taskLoopWriteScope.writes.length ? taskLoopWriteScope.writes.join(', ') : '(none)';
+    return `Error: ${toolName} blocked — path "${raw}" resolves outside the task's approved write paths (${list}). Only modify approved paths; /tmp helper scripts are allowed.`;
+}
+
 let TASK_MODE = false;
 let TASK_PHASE = '';
 let lastTaskLoopGuardAt = 0;
@@ -193,7 +287,7 @@ async function maybeInjectGoalHeartbeat(messages: any[]): Promise<void> {
  * resolves with the parent's response payload (correlated by id). Falls back to
  * fire-and-forget for callers that don't need the response.
  */
-const pendingCallbacks = new Map<string, { resolve: (v: any) => void; reject: (e: any) => void; timer: ReturnType<typeof setTimeout> }>();
+const pendingCallbacks = new Map<string, { resolve: (v: any) => void; reject: (e: any) => void; timer: ReturnType<typeof setTimeout>; cleanup?: () => void }>();
 const pendingWorkerNudges: string[] = [];
 let callbackStdinBuffered = '';
 let callbackStdinSetup = false;
@@ -236,6 +330,7 @@ function setupCallbackStdinReader(): void {
                     const pending = pendingCallbacks.get(id)!;
                     pendingCallbacks.delete(id);
                     clearTimeout(pending.timer);
+                    pending.cleanup?.();
                     pending.resolve(parsed);
                 }
                 continue;
@@ -253,19 +348,47 @@ export function writeCallback(tool: string, args: unknown): void {
 
 export async function writeCallbackAsync(tool: string, args: unknown, timeoutMs = 30000): Promise<any> {
     setupCallbackStdinReader();
+    const signal = runnerAbort.signal;
+    if (signal.aborted) {
+        throw new Error(`callback aborted: ${runnerAbortReason || 'runner aborted'} (${tool})`);
+    }
     const id = `cb-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
     return new Promise((resolve, reject) => {
         const timer = setTimeout(() => {
             if (pendingCallbacks.has(id)) {
                 pendingCallbacks.delete(id);
+                cleanup();
                 reject(new Error(`callback timeout after ${timeoutMs}ms for tool ${tool}`));
             }
         }, timeoutMs);
-        pendingCallbacks.set(id, { resolve, reject, timer });
+        const onAbort = () => {
+            if (pendingCallbacks.has(id)) {
+                pendingCallbacks.delete(id);
+                clearTimeout(timer);
+                cleanup();
+                reject(new Error(`callback aborted: ${runnerAbortReason || 'runner aborted'} (${tool})`));
+            }
+        };
+        const cleanup = () => {
+            signal.removeEventListener('abort', onAbort);
+        };
+        pendingCallbacks.set(id, { resolve, reject, timer, cleanup });
+        signal.addEventListener('abort', onAbort, { once: true });
         process.stdout.write('CALLBACK_START\n');
         process.stdout.write(JSON.stringify({ tool, args, id }) + '\n');
         process.stdout.write('CALLBACK_END\n');
     });
+}
+
+// HostCheck supplies its own structured metadata (command/cwd/stage/job id)
+// alongside the model-facing text so the runner can key stagnant-check
+// tracking on the stable check identity without exposing extra JSON to the model.
+let pendingHostCheckMeta: any = null;
+export function setPendingHostCheckMeta(meta: any): void { pendingHostCheckMeta = meta; }
+function takePendingHostCheckMeta(): any {
+    const m = pendingHostCheckMeta;
+    pendingHostCheckMeta = null;
+    return m;
 }
 
 // ─── Skill state (Task 23) ───────────────────────────────────────────────
@@ -513,6 +636,25 @@ async function disconnectMcpClients(force = false): Promise<void> {
 // behind and browser-driving went dark). Best-effort, 2s cap, then exit.
 for (const sig of ['SIGTERM', 'SIGINT'] as const) {
     process.on(sig, () => {
+        if (shutdownRequested) return;
+        shutdownRequested = true;
+        const reason = `host ${sig} cancelled attempt`;
+        abortRunner(reason);
+        if (taskLoopWorkerMode && activeTaskLoopRun) {
+            // Let the active task-loop run unwind: the model stream abort, pending
+            // HostCheck/tool callbacks and owned Bash children all observe the
+            // runner abort signal, then main writes its reportedError and exits
+            // nonzero. Force a bounded cleanup if anything is stuck.
+            log(`[task-loop] ${sig} received — aborting model and owned tool waits`);
+            const force = setTimeout(() => {
+                void Promise.race([
+                    disconnectMcpClients(true),
+                    new Promise<void>((r) => setTimeout(r, 2000)),
+                ]).finally(() => process.exit(1));
+            }, 3000);
+            if (typeof (force as any).unref === 'function') (force as any).unref();
+            return;
+        }
         void Promise.race([
             disconnectMcpClients(true),
             new Promise<void>((r) => setTimeout(r, 2000)),
@@ -3125,6 +3267,12 @@ const TOOL_RESULT_MAX_CHARS: Record<string, number> = {
     'mcp__browser-driving__chrome_read_page': 24000,
 };
 function toolResultMaxChars(agentName: string): number {
+    // Task-loop workers need whole-file / large-chunk reads so they don't
+    // creep through files with dozens of tiny sed/grep calls.
+    if (taskLoopWorkerMode) {
+        const raw = Number(process.env.TASK_LOOP_TOOL_RESULT_MAX_CHARS || '48000');
+        return Number.isFinite(raw) && raw > 0 ? raw : 48000;
+    }
     const raw = Number(AGENT_TOOL_RESULT_MAX_CHARS[agentName]?.() || '');
     return Number.isFinite(raw) && raw > 0 ? raw : SUBAGENT_MAX_TOOL_RESULT_CHARS;
 }
@@ -3474,6 +3622,26 @@ function collapseToChatHistory(msgs: any[], keepMessages = 6, maxPerMsg = 1000):
     return [system, ...kept];
 }
 
+interface ReportedError {
+    code: number;
+    reason: string;
+    message: string;
+    check?: { identity: string; label: string; cwd?: string; stage?: string; testFiles?: string[] };
+    count?: number;
+    diagnostic?: string;
+    bestFailingCases?: number | null;
+}
+interface SubAgentResult {
+    content: string;
+    modifiedFiles: string[];
+    reportedError?: ReportedError | null;
+}
+function serializeReportedError(err: ReportedError | string | null | undefined): string {
+    if (!err) return '';
+    if (typeof err === 'string') return err;
+    return JSON.stringify(err);
+}
+
 async function runSubAgent(
     agentName: string,
     model: string,
@@ -3488,7 +3656,7 @@ async function runSubAgent(
     format?: Record<string, any>,
     jobId?: string,
     job?: BackgroundJob,
-): Promise<{ content: string; modifiedFiles: string[] }> {
+): Promise<SubAgentResult> {
     return runSubAgentInner(agentName, model, systemPrompt, tools, task, toolContext, maxIterations, abortFlag, onToolCall, temperature, format, jobId, job);
 }
 
@@ -3506,7 +3674,7 @@ async function runSubAgentInner(
     format?: Record<string, any>,
     jobId?: string,
     job?: BackgroundJob,
-): Promise<{ content: string; modifiedFiles: string[] }> {
+): Promise<SubAgentResult> {
     const OLLAMA_URL = process.env.OLLAMA_URL || 'http://127.0.0.1:11434';
     // A 100GB-class local sub-agent model (vulkan's 125B) is mmap'd from disk on
     // first use. That cold load takes minutes, and the timed chat call below has
@@ -3546,7 +3714,9 @@ async function runSubAgentInner(
     // hold powerful tools (e.g. Atlas with Bash): cap wall-clock time and keep an
     // absolute iteration ceiling so a misbehaving model can't loop forever burning
     // tokens or running shell. These are generous (real tasks finish well inside them).
-    const WALL_CLOCK_MS = 3 * 60 * 60 * 1000;  // 3 h hard time budget (supervisor + orchestrator steer/stop long before this)
+    const WALL_CLOCK_MS = taskLoopWorkerMode
+        ? Math.max(1_000, Math.min(3 * 60 * 60 * 1000, Number(process.env.AGENT_TIMEOUT) || 10 * 60_000))
+        : 3 * 60 * 60 * 1000;  // 3 h hard time budget for normal turns; task-loop uses the host attempt deadline
     const HARD_CEILING = 500;              // absolute loop cap even when "unlimited"
     // Taskmaster / any no-tool sub-agent: its streamed content IS the final
     // answer (e.g. the JSON plan), never "narration without action". Disable
@@ -3603,9 +3773,234 @@ async function runSubAgentInner(
     let narrationNudges = 0;   // content-only-stream narration aborts (NARRATION_MAX_CHARS), per run
     const toolsRun: string[] = [];  // tools the sub-agent actually executed (fallback summary if it goes silent)
     const recentToolSigs: string[] = [];  // cross-iteration duplicate-loop guard
+    let duplicateSkips = 0;          // repeated identical calls skipped after the 3x allowance
     let researchStreak = 0;          // consecutive read/search calls with no write/action
     let researchNudges = 0;
     let researchNudgeDue = 12;
+    let lastResearchShape = '';      // normalized shape of repeated read/search calls
+    let sameShapeStreak = 0;
+    const TEST_BUILD_BINARIES = new Set(['vitest', 'jest', 'mocha', 'tsc', 'ava', 'tap', 'playwright']);
+    const stripHeredocBodies = (cmd: string): string => {
+        const lines = cmd.split('\n');
+        const kept: string[] = [];
+        for (let i = 0; i < lines.length; i++) {
+            kept.push(lines[i]);
+            const m = /<<-?\s*['"]?([A-Za-z_][A-Za-z0-9_]*)['"]?/.exec(lines[i]);
+            if (m) {
+                const term = m[1];
+                i++;
+                while (i < lines.length && lines[i].trim() !== term) i++;
+                if (i < lines.length) kept.push(lines[i]);
+            }
+        }
+        return kept.join('\n');
+    };
+    const guardHostOwnedVerification = (cmd: string): string | null => {
+        const text = stripHeredocBodies(cmd);
+        const segments = text.split(/(?:&&|\|\||[;\n|()])/).map((x) => x.trim()).filter(Boolean);
+        for (const seg of segments) {
+            const tokens = seg.split(/\s+/).filter(Boolean);
+            let i = 0;
+            while (i < tokens.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[i])) i++;
+            if (i >= tokens.length) continue;
+            const head = tokens[i].replace(/^['"]|['"]$/g, '');
+            const base = head.split('/').pop() || head;
+            if (base === 'npm') {
+                const sub = tokens[i + 1] || '';
+                if (sub === 'test' || sub === 't' || sub === 'run' || sub === 'run-script') {
+                    return `Error: Bash cannot launch project tests/builds (npm ${sub}). Use the HostCheck tool for the declared check; Bash is exploratory only.`;
+                }
+            }
+            if (base === 'npx' || base === 'pnpm' || base === 'yarn' || base === 'bun') {
+                const sub = tokens[i + 1] || '';
+                if (TEST_BUILD_BINARIES.has(sub.split('/').pop() || sub) || sub === 'test' || sub === 'run') {
+                    return `Error: Bash cannot launch project tests/builds (${base} ${sub}). Use the HostCheck tool for the declared check; Bash is exploratory only.`;
+                }
+            }
+            if (TEST_BUILD_BINARIES.has(base)) {
+                return `Error: Bash cannot launch project tests/builds (${base}). Use the HostCheck tool for the declared check; Bash is exploratory only.`;
+            }
+            if (base === 'xargs' && /\b(?:vitest|jest|mocha|tsc|npm|npx|pnpm|yarn|bun)\b/i.test(tokens.slice(i + 1).join(' '))) {
+                return 'Error: Bash cannot launch xargs-wrapped project tests/builds. Use the HostCheck tool for the declared check; Bash is exploratory only.';
+            }
+        }
+        return null;
+    };
+    const STAGNANT_CHECK_LIMIT = 3;
+    interface CheckOutcome {
+        failures: number;
+        label: string;
+        diagnostic?: string;
+        identity?: string;
+        cwd?: string;
+        stage?: string;
+        testFiles?: string[];
+        best?: number | null;
+    }
+    const stagnantChecks = new Map<string, {
+        identity: string;
+        label: string;
+        cwd: string;
+        stage: string;
+        testFiles: string[];
+        count: number;
+        best: number | null;
+        last: string;
+    }>();
+    const seenCheckExecutions = new Set<string>();
+    const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const parseShellCheckCommand = (raw: string, baseCwd: string): { cwd: string; command: string; rawTestFiles: string[]; testFiles: string[] } => {
+        let cwd = path.resolve(baseCwd || process.cwd());
+        let rest = String(raw || '').trim();
+        for (let n = 0; n < 10; n++) {
+            const cd = /^\s*cd\s+(?:'([^']*)'|"([^"]*)"|([^\s&;|]+))\s*(?:&&|;)\s*/i.exec(rest);
+            if (!cd) break;
+            const target = (cd[1] ?? cd[2] ?? cd[3] ?? '').trim();
+            if (!target || target === '-') break;
+            const expanded = target === '~'
+                ? (process.env.HOME || '/root')
+                : target.startsWith('~/')
+                  ? path.join(process.env.HOME || '/root', target.slice(2))
+                  : target;
+            cwd = path.resolve(cwd, expanded);
+            rest = rest.slice(cd[0].length);
+        }
+        let command = rest.replace(/\s*[12]?>&[12]\s*/g, ' ').replace(/\s+/g, ' ').trim();
+        const rawTestFiles = [...new Set((command.match(/(?:^|\s)(?:'[^']*'|"[^"]*"|[A-Za-z0-9_./@-]+)/g) || [])
+            .map((tok) => tok.trim().replace(/^['"]|['"]$/g, '').replace(/^\.\//, ''))
+            .filter((tok) => /\.(?:test|spec)\.[cm]?[jt]sx?$/i.test(tok)))]
+            .sort();
+        let normalized = command;
+        for (const f of rawTestFiles) {
+            const escaped = escapeRegExp(f);
+            normalized = normalized.replace(new RegExp(`(?:\\./)?${escaped}`, 'g'), '<test>');
+        }
+        normalized = normalized.replace(/\s+/g, ' ').trim();
+        return { cwd, command: normalized, rawTestFiles, testFiles: rawTestFiles };
+    };
+    const isTrackedBashTestCommand = (command: string): boolean =>
+        /\b(?:vitest|jest|mocha|playwright|tsc|npm\s+test|npm\s+t\b|npm\s+run\s+[\w:-]+|npx\s+(?:vitest|jest|mocha|tsc|playwright)|pnpm\s+(?:test|run|exec)|yarn\s+(?:test|run|exec)|bun\s+test)\b/i.test(command);
+    const buildCheckIdentity = (stage: string, cwd: string, command: string, testFiles: string[]): string => {
+        const parts = [`cwd=${cwd}`, `cmd=${command || '(empty)'}`];
+        if (testFiles.length) parts.push(`tests=${testFiles.join(',')}`);
+        if (stage) parts.push(`stage=${stage}`);
+        return parts.join('|');
+    };
+    const failedCaseCount = (text: string): number | null => {
+        const matches = [
+            ...[...text.matchAll(/(\d+)\s+(?:failed|failing)\b/gi)].map((m) => Number(m[1])),
+            ...[...text.matchAll(/failed(?:\s+tests?)?\s*:?\s*(\d+)/gi)].map((m) => Number(m[1])),
+        ].filter((n) => Number.isFinite(n) && n > 0);
+        return matches.length ? Math.max(...matches) : null;
+    };
+    const noteCheckFailure = (
+        identity: string,
+        label: string,
+        cwd: string,
+        stage: string,
+        testFiles: string[],
+        text: string,
+    ): CheckOutcome => {
+        const fullText = String(text || '');
+        const diagnostic = fullText.trim().slice(-900);
+        const failedCount = failedCaseCount(fullText);
+        const cur = stagnantChecks.get(identity) || {
+            identity, label, cwd, stage, testFiles, count: 0, best: null, last: '',
+        };
+        if (failedCount !== null && cur.best !== null && failedCount < cur.best) {
+            // Measurable progress: fewer failing cases on the same check selection.
+            cur.best = failedCount;
+            cur.count = 1;
+        } else {
+            if (failedCount !== null && (cur.best === null || failedCount < cur.best)) cur.best = failedCount;
+            cur.count += 1;
+        }
+        cur.label = label;
+        cur.last = diagnostic;
+        stagnantChecks.set(identity, cur);
+        return {
+            failures: cur.count,
+            label,
+            diagnostic,
+            identity,
+            cwd,
+            stage,
+            testFiles,
+            best: cur.best,
+        };
+    };
+    const noteTestResult = (toolName: string, toolArgs: any, toolResult: string): CheckOutcome => {
+        const text = String(toolResult || '').trim();
+        if (toolName === 'HostCheck') {
+            const meta = takePendingHostCheckMeta();
+            const stage = String(meta?.stage ?? toolArgs?.stage ?? '').trim();
+            const passedHead = /^Host check passed/i.test(text);
+            const failedHead = /^Host check failed/i.test(text);
+            if (!meta && !passedHead && !failedHead) return { failures: 0, label: '' };
+            const baseCwd = String(meta?.cwd || process.cwd());
+            const rawCommand = String(meta?.command || (stage ? `hostcheck:${stage}` : 'hostcheck:default'));
+            const parsed = parseShellCheckCommand(rawCommand, baseCwd);
+            const cwd = parsed.cwd;
+            const command = parsed.command;
+            const label = `${stage ? `[stage ${stage}] ` : ''}${parsed.rawTestFiles.length ? rawCommand : command}`.slice(0, 220);
+            const identity = buildCheckIdentity(stage, cwd, command, parsed.testFiles);
+            const execId = String(meta?.id || '').trim();
+            if (execId) {
+                if (seenCheckExecutions.has(execId)) return { failures: 0, label, identity, cwd, stage, testFiles: parsed.testFiles };
+                seenCheckExecutions.add(execId);
+            }
+            const passed = typeof meta?.passed === 'boolean' ? meta.passed : passedHead;
+            if (passed) {
+                stagnantChecks.delete(identity);
+                return { failures: 0, label, identity, cwd, stage, testFiles: parsed.testFiles };
+            }
+            return noteCheckFailure(identity, label, cwd, stage, parsed.testFiles, text);
+        }
+        if (toolName !== 'Bash') return { failures: 0, label: '' };
+        const rawCmd = String(toolArgs?.command || '');
+        const parsed = parseShellCheckCommand(rawCmd, process.cwd());
+        if (!isTrackedBashTestCommand(parsed.command)) return { failures: 0, label: '' };
+        const label = (parsed.rawTestFiles.length ? rawCmd : parsed.command).replace(/\s+/g, ' ').trim().slice(0, 220);
+        const identity = buildCheckIdentity('', parsed.cwd, parsed.command, parsed.testFiles);
+        if (/Still running|Running in background/i.test(text)) {
+            return { failures: 0, label, identity, cwd: parsed.cwd, testFiles: parsed.testFiles };
+        }
+        if (/^Error: command aborted/i.test(text)) {
+            return { failures: 0, label, identity, cwd: parsed.cwd, testFiles: parsed.testFiles };
+        }
+        const failed = /^Error \(exit [1-9]/i.test(text) || /^Error \(signal /i.test(text);
+        if (failed) {
+            return noteCheckFailure(identity, label, parsed.cwd, '', parsed.testFiles, text);
+        }
+        // A clean exit for the same check clears its streak and preserves the pass.
+        if (/^(?:Error\b)/i.test(text)) return { failures: 0, label, identity, cwd: parsed.cwd, testFiles: parsed.testFiles };
+        stagnantChecks.delete(identity);
+        return { failures: 0, label, identity, cwd: parsed.cwd, testFiles: parsed.testFiles };
+    };
+    const stagnantStopResult = (agentName: string, outcome: CheckOutcome, modifiedFiles: Set<string>): SubAgentResult => {
+        const diagnostic = String(outcome.diagnostic || '').slice(0, 1200);
+        const check: ReportedError['check'] = {
+            identity: outcome.identity || '',
+            label: outcome.label,
+            cwd: outcome.cwd,
+            ...(outcome.stage ? { stage: outcome.stage } : {}),
+            ...(outcome.testFiles?.length ? { testFiles: outcome.testFiles } : {}),
+        };
+        const reportedError: ReportedError = {
+            code: 1,
+            reason: 'stagnant_check',
+            message: `worker stopped: same check failed ${outcome.failures} times with no measurable progress (no progress) — ${outcome.label}`,
+            check,
+            count: outcome.failures,
+            diagnostic,
+            bestFailingCases: outcome.best ?? null,
+        };
+        return {
+            content: `${agentName} stopped: the same check failed ${outcome.failures} times with no measurable progress — BLOCKED: stagnant check no progress\nCheck identity: ${check.identity}\nLast diagnostic: ${diagnostic.slice(0, 800)}`,
+            modifiedFiles: [...modifiedFiles],
+            reportedError,
+        };
+    };
 
     // Keep the FULL catalogue here. Tools are re-ranked per iteration inside the
     // loop, so a long chain re-selects for the CURRENT step instead of freezing
@@ -3641,10 +4036,70 @@ async function runSubAgentInner(
         }
     }
 
+    const makeAbortResult = (): SubAgentResult => {
+        const reason = getRunnerAbortReason();
+        const isDeadline = /^deadline/i.test(reason) || Date.now() > deadline;
+        const msg = isDeadline
+            ? `attempt deadline (${Math.round(WALL_CLOCK_MS / 60000)}m) exceeded`
+            : `cancelled (${reason || 'host cancel'})`;
+        const partial = lastContent ? ` Partial output before termination: "${lastContent.slice(0, 200)}".` : '';
+        const reportedError: ReportedError = {
+            code: isDeadline ? 124 : 130,
+            reason: isDeadline ? 'attempt_deadline' : 'cancelled',
+            message: `worker stopped: ${msg} — BLOCKED: ${isDeadline ? 'deadline exceeded' : 'cancelled'}`,
+            diagnostic: reason || msg,
+        };
+        return {
+            content: `${agentName} stopped: ${msg}${partial}`,
+            modifiedFiles: [...modifiedFiles],
+            reportedError,
+        };
+    };
+    const abortResultIfNeeded = (): SubAgentResult | null => {
+        if (getRunnerAbortSignal().aborted) return makeAbortResult();
+        if (taskLoopWorkerMode && Date.now() > deadline) return makeAbortResult();
+        return null;
+    };
+    const isReceiptOrVerificationCall = (name: string, args: any): boolean => {
+        if (['Read', 'Grep', 'Glob', 'HostCheck', 'read_job_result', 'agent_logs', 'list_running_agents', 'get_chat_history',
+            'read_file', 'list_file', 'friend_list', 'friend_inbox', 'friend_profile',
+            'bbs_read', 'bbs_files', 'bbs_file_read', 'bbs_digest', 'bbs_since', 'bbs_mentions', 'bbs_search',
+            'bbs_capabilities', 'bbs_moderation_queue', 'bbs_join_requests'].includes(name)) return true;
+        const action = String(args?.action || '').toLowerCase();
+        if (name === 'email') return ['read', 'get', 'download', 'cached'].includes(action);
+        if (name === 'calendar' || name === 'task' || name === 'alarm') return action === 'list' || action === 'read';
+        return false;
+    };
+    const isExternalOrIrreversibleCall = (name: string, args: any): boolean => {
+        if (['send_message', 'open_app', 'desktop_click', 'desktop_type', 'schedule_task', 'cancel_task', 'pause_task',
+            'resume_task', 'update_task', 'friend_dm', 'friend_broadcast', 'friend_share', 'friend_ask', 'friend_task',
+            'friend_collab', 'friend_patch', 'friend_block', 'bbs_post', 'bbs_vote', 'bbs_ask', 'bbs_answer',
+            'bbs_artifact_save', 'bbs_join_approve', 'bbs_join_deny', 'bbs_remove_post', 'bbs_ban', 'bbs_unban',
+            'bbs_add_board', 'bbs_set_caller_group'].includes(name)) return true;
+        const action = String(args?.action || '').toLowerCase();
+        if (name === 'email') return action === 'send';
+        if (name === 'calendar' || name === 'task' || name === 'alarm') return ['create', 'update', 'delete', 'schedule', 'cancel', 'pause', 'resume'].includes(action);
+        return false;
+    };
+    let toolOrdinal = 0;
+    let lastReceiptOrdinal = 0;
+    const externalActionLast = new Map<string, number>();
+    const noteExternalActionProgress = (name: string, args: any, sig: string, ordinal: number): void => {
+        if (!taskLoopWorkerMode) return;
+        if (isReceiptOrVerificationCall(name, args)) lastReceiptOrdinal = ordinal;
+        if (isExternalOrIrreversibleCall(name, args)) externalActionLast.set(sig, ordinal);
+    };
+
     for (let i = 0; i < cap; i++) {
         if (Date.now() > deadline) {
             log(`[${agentName}] Wall-clock limit (${WALL_CLOCK_MS / 60000}m) reached after ${i} iteration(s) — stopping`);
+            if (taskLoopWorkerMode) return makeAbortResult();
             break;
+        }
+        const abortedTop = abortResultIfNeeded();
+        if (abortedTop) {
+            log(`[${agentName}] Runner abort/deadline at iteration ${i + 1}: ${getRunnerAbortReason() || 'deadline'}`);
+            return abortedTop;
         }
         // Pick up interrupts written mid-turn (host soft-stop), then check.
         drainInterruptOnly();
@@ -3716,6 +4171,10 @@ async function runSubAgentInner(
         // AFTER the first chunk the normal silence budget applies.
         // Declared outside the try so the catch can clear the timer on error.
         const silenceController = new AbortController();
+        const runnerAbortSignal = getRunnerAbortSignal();
+        const onRunnerAbort = () => { try { silenceController.abort(); } catch { /* already aborted */ } };
+        if (runnerAbortSignal.aborted) onRunnerAbort();
+        else runnerAbortSignal.addEventListener('abort', onRunnerAbort, { once: true });
         const SILENCE_MS = subAgentSilenceMs(agentName);
         // A spinner-of-last-resort: the FIRST token budget must cover prompt
         // prefill. vulkan's 125B spills 38 of 48 layers to RAM and prefills at
@@ -3945,7 +4404,10 @@ async function runSubAgentInner(
                 }
             }
             clearTimeout(silenceTimer);
+            runnerAbortSignal.removeEventListener('abort', onRunnerAbort);
             if (stream.ticker) { clearInterval(stream.ticker); stream.ticker = null; }
+            const abortedAfterModel = abortResultIfNeeded();
+            if (abortedAfterModel) return abortedAfterModel;
 
             const data = { message: chatResult.message, usage: chatResult.usage } as any;
 
@@ -3982,12 +4444,33 @@ async function runSubAgentInner(
                         continue;
                     }
                     const sig = `${name}|${JSON.stringify(args)}`;
+                    const ordinal = ++toolOrdinal;
+                    if (taskLoopWorkerMode && isExternalOrIrreversibleCall(name, args)) {
+                        const prevOrdinal = externalActionLast.get(sig);
+                        if (prevOrdinal !== undefined && lastReceiptOrdinal < prevOrdinal) {
+                            const blockedMsg = `Error: blocked repeated external/irreversible ${name} call — an identical action already ran and no verification or receipt was checked since. Verify the existing receipt first (Read, HostCheck, or a read/list query), or pause with NEEDS_INPUT if its outcome is uncertain.`;
+                            log(`[${agentName}] receipt-before-repeat guard blocked repeated ${name}`);
+                            lastToolResult = blockedMsg;
+                            messages.push({ role: 'tool', content: blockedMsg });
+                            onToolCall?.(name, JSON.stringify(args).slice(0, 120), blockedMsg.slice(0, 200));
+                            continue;
+                        }
+                    }
                     const sigCount = recentToolSigs.filter(x => x === sig).length;
                     if (sigCount >= 3) {
-                        log(`[${agentName}] Duplicate-loop guard: skipped repeated ${name} (${sigCount}x)`);
+                        duplicateSkips++;
+                        log(`[${agentName}] Duplicate-loop guard: skipped repeated ${name} (${sigCount}x, ${duplicateSkips} skips)`);
+                        if (duplicateSkips >= 6) {
+                            log(`[${agentName}] Duplicate-loop stop at ${duplicateSkips} repeated skips for ${name}`);
+                            return {
+                                content: `${agentName} stopped: repeated identical ${name} tool call after ${sigCount} executions — duplicate loop detected. Change approach or finish with your final answer.`,
+                                modifiedFiles: [...modifiedFiles],
+                            };
+                        }
                         messages.push({ role: 'tool', content: `Error: this exact ${name} call has already been executed ${sigCount} times and its output is above. Do NOT call it again. Take the next step or finish with your final answer.` });
                         continue;
                     }
+                    duplicateSkips = 0;
                     recentToolSigs.push(sig);
                     if (recentToolSigs.length > 30) recentToolSigs.shift();
                     toolsRun.push(name);
@@ -3996,28 +4479,52 @@ async function runSubAgentInner(
                     if (name === 'Write' || name === 'Edit' || name === 'HostCheck') {
                         researchStreak = 0;
                         researchNudgeDue = 12;
+                        lastResearchShape = '';
+                        sameShapeStreak = 0;
                     } else if (name === 'Read' || name === 'Grep' || name === 'Glob' || name === 'Bash'
                         || name === 'WebSearch' || name === 'WebFetch' || name.startsWith('mcp__marm__marm_')) {
                         researchStreak++;
+                        const researchShape = (() => {
+                            try {
+                                const a: any = args || {};
+                                if (name === 'Bash') {
+                                    return 'Bash:' + String(a.command || '').replace(/\d+/g, 'N').replace(/\s+/g, ' ').trim();
+                                }
+                                if (name === 'Read' || name === 'read_file') return `Read:${String(a.file_path || a.path || '')}:${a.offset || ''}:${a.limit || ''}`;
+                                if (name === 'Grep' || name === 'Glob') return `${name}:${String(a.path || '')}:${String(a.pattern || '')}`;
+                                return `${name}:${JSON.stringify(a).slice(0, 160)}`;
+                            } catch { return name; }
+                        })();
+                        if (researchShape === lastResearchShape) sameShapeStreak++;
+                        else { lastResearchShape = researchShape; sameShapeStreak = 1; }
+                        if (taskLoopWorkerMode && sameShapeStreak >= 6) {
+                            log(`[${agentName}] near-duplicate read loop stop at ${sameShapeStreak}x ${researchShape.slice(0,120)}`);
+                            return {
+                                content: `${agentName} stopped: repeated near-identical ${name} calls (${sameShapeStreak}x) — read loop detected. Last action: ${researchShape.slice(0, 160)}. State the last unresolved fact and the single next action, or report BLOCKED with the exact missing capability. Never make an arbitrary edit just to reset the counter.`,
+                                modifiedFiles: [...modifiedFiles],
+                            };
+                        }
                         if (researchStreak >= researchNudgeDue) {
                             researchNudges++;
                             researchNudgeDue = 12 + 10 * researchNudges;
                             messages.push({
                                 role: 'user',
-                                content: `NUDGE: You have made ${researchStreak} consecutive read/search calls with no write or deliverable. Act now: write/edit the deliverable or finish with your final answer. Do not keep probing.`,
+                                content: `NUDGE: You have made ${researchStreak} consecutive read/search calls with no write or deliverable. Last action: ${researchShape.slice(0, 180)}. State the last unresolved fact and the single next action: make the single discriminating observation/change, or if a tool/scope/permission is missing report it as BLOCKED with the exact missing capability. Do not keep repeating the same probe. Never make an arbitrary edit just to reset this counter.`,
                             });
                             log(`[${agentName}] churn nudge ${researchNudges}: ${researchStreak} consecutive read/search calls — nudging to act`);
                         }
                         if (taskLoopWorkerMode && researchStreak >= 60) {
                             log(`[${agentName}] read-only loop stop at ${researchStreak} consecutive calls`);
                             return {
-                                content: `${agentName} stopped: ${researchStreak} consecutive read/search calls with no write or deliverable — read-only loop detected. Inspect what exists, make the concrete change, and finish.`,
+                                content: `${agentName} stopped: ${researchStreak} consecutive read/search calls with no write or deliverable — read-only loop detected. Last action: ${researchShape.slice(0, 180)}. State the last unresolved fact and the single next action; if a tool/scope/permission is missing, report BLOCKED with the exact missing capability. Never make an arbitrary edit just to reset the counter.`,
                                 modifiedFiles: [...modifiedFiles],
                             };
                         }
                     } else {
                         researchStreak = 0;
                         researchNudgeDue = 12;
+                        lastResearchShape = '';
+                        sameShapeStreak = 0;
                     }
                     // Structured progress for standalone workers (task-loop):
                     // the host surfaces calls + current action in Oversight.
@@ -4035,6 +4542,16 @@ async function runSubAgentInner(
                     writeStatus({ phase: agentName, label: `${agentName}: ${briefAction}`, ts: Date.now(), calls: toolsRun.length, lastAction: briefAction });
                     log(`[${agentName}] Tool: ${name}(${JSON.stringify(args).slice(0, 100)})`);
                     if (name === 'Edit') log(`[${agentName}] Edit sizes: old_string=${(args.old_string||'').length} new_string=${(args.new_string||'').length}`);
+                    if (taskLoopWorkerMode && name === 'Bash') {
+                        const denied = guardHostOwnedVerification(String(args?.command || ''));
+                        if (denied) {
+                            log(`[${agentName}] HostCheck-only policy blocked Bash: ${String(args?.command || '').slice(0, 120)}`);
+                            lastToolResult = denied;
+                            messages.push({ role: 'tool', content: denied });
+                            onToolCall?.(name, String(args?.command || '').slice(0, 120), denied);
+                            continue;
+                        }
+                    }
                     if (onToolCall) {
                         const argSummary = (function () {
                             try {
@@ -4060,8 +4577,18 @@ async function runSubAgentInner(
                                 modifiedFiles.add(args.file_path);
                                 recentToolSigs.length = 0;
                             }
+                            const abortedAfterTool = abortResultIfNeeded();
+                            if (abortedAfterTool) return abortedAfterTool;
+                            const tf1 = noteTestResult(name, args, result);
+                            noteExternalActionProgress(name, args, sig, ordinal);
+                            if (taskLoopWorkerMode && tf1.failures >= STAGNANT_CHECK_LIMIT) {
+                                log(`[${agentName}] stagnant check stop (${tf1.failures}x): ${tf1.label}`);
+                                return stagnantStopResult(agentName, tf1, modifiedFiles);
+                            }
                             onToolCall(name, argSummary, truncated.slice(0, 200));
                         } catch (err: any) {
+                            const abortedAfterToolErr = abortResultIfNeeded();
+                            if (abortedAfterToolErr) return abortedAfterToolErr;
                             lastToolResult = `Error: ${err.message}`;
                             messages.push({ role: 'tool', content: `Error: ${err.message}` });
                             onToolCall(name, argSummary, `Error: ${err.message}`.slice(0, 200));
@@ -4078,7 +4605,17 @@ async function runSubAgentInner(
                                 modifiedFiles.add(args.file_path);
                                 recentToolSigs.length = 0;
                             }
+                            const abortedAfterTool = abortResultIfNeeded();
+                            if (abortedAfterTool) return abortedAfterTool;
+                            const tf2 = noteTestResult(name, args, result);
+                            noteExternalActionProgress(name, args, sig, ordinal);
+                            if (taskLoopWorkerMode && tf2.failures >= STAGNANT_CHECK_LIMIT) {
+                                log(`[${agentName}] stagnant check stop (${tf2.failures}x): ${tf2.label}`);
+                                return stagnantStopResult(agentName, tf2, modifiedFiles);
+                            }
                         } catch (err: any) {
+                            const abortedAfterToolErr = abortResultIfNeeded();
+                            if (abortedAfterToolErr) return abortedAfterToolErr;
                             lastToolResult = `Error: ${err.message}`;
                             messages.push({ role: 'tool', content: `Error: ${err.message}` });
                         }
@@ -4190,7 +4727,13 @@ async function runSubAgentInner(
             }
         } catch (err: any) {
             clearTimeout(silenceTimer);
+            runnerAbortSignal.removeEventListener('abort', onRunnerAbort);
             if (stream.ticker) { clearInterval(stream.ticker); stream.ticker = null; }  // release the silence watchdog on any throw
+            const abortedInCatch = abortResultIfNeeded();
+            if (abortedInCatch) {
+                log(`[${agentName}] Runner abort/deadline during model/tool wait: ${getRunnerAbortReason() || 'deadline'}`);
+                return abortedInCatch;
+            }
             const errMsg = err?.message || String(err);
             // stop_agent fired mid-generation (onChunk hard-killed the stream
             // above). Exit as a cancellation with the same message shape the
@@ -4250,7 +4793,9 @@ async function runSubAgentInner(
                 transientRetries++;
                 const backoffS = [8, 20, 40][transientRetries - 1];
                 log(`[${agentName}] Transient provider error on iteration ${i + 1} (${errMsg.slice(0, 120)}) — retry ${transientRetries}/3 in ${backoffS}s`);
-                await new Promise((r) => setTimeout(r, backoffS * 1000));
+                await sleepWithRunnerAbort(backoffS * 1000);
+                const abortedAfterBackoff = abortResultIfNeeded();
+                if (abortedAfterBackoff) return abortedAfterBackoff;
                 i--; continue;  // retry the same iteration
             }
             log(`[${agentName}] Error on iteration ${i + 1}: ${errMsg}`);
@@ -6727,6 +7272,14 @@ async function executeXmlTool(toolName: string, args: any, context: any, modifie
         return 'That tool is not available on an autonomous sweep. You may only use the BBS read/post tools. Report this and end the turn.';
     }
 
+    if (taskLoopWorkerMode && (toolName === 'Write' || toolName === 'Edit')) {
+        const deniedWrite = guardTaskLoopWrite(toolName, args);
+        if (deniedWrite) {
+            log(`[task-loop] write-scope guard blocked ${toolName}: ${String(args?.file_path || args?.path || '')}`);
+            return deniedWrite;
+        }
+    }
+
     // Pre-tool hooks — can block execution
     const preResults = await hooks.invoke('pre_tool_call', {
         toolName, toolArgs: args, sessionId, model: ATLAS_MODEL,
@@ -7382,14 +7935,26 @@ You have real tools (shell, files, browser) and full access to the machine. Fini
    Read the real files/data first; cite real paths; never guess.
 2. EXECUTE the plan step by step with your tools until the deliverable exists and your own verification passes (run the test command yourself too).
 3. Do NOT update the task status — the host runs the test and marks it.
-4. EVIDENCE: the prompt includes a definition-of-done checklist declared before start. Back each item with concrete evidence — run the check and report what it actually produced (command output, file path/content, observation), or "n/a: <reason>" for an item declared n/a. Never invent evidence. If you can, end your final message with one line:
-   DONE_EVIDENCE: [{"criterion":"<checklist item>","evidence":"<concrete proof>"}]
-   One entry per checklist item in order. When a task's proof is its own test command, build, or artifact, the host runs the test and a short summary with the real output is enough.
+4. EVIDENCE: the prompt includes a definition-of-done checklist declared before start. Back each item with concrete evidence — run the check and report what it actually produced (command output, file path/content, observation), or "n/a: <reason>" for an item declared n/a. Never invent evidence. You MUST end your final message with one line:
+   DONE_EVIDENCE: [{"criterion":"<exact checklist item>","evidence":"<concrete proof>"}]
+   One entry per checklist item in order, copying each criterion text exactly. The host also runs the declared test command; DONE_EVIDENCE is still required for every checklist item.
 
-# MEMORY (MARM)
-- Before guessing missing Warden facts/decisions, recall from MARM: call mcp__marm__marm_smart_recall (include_logs:true, search_all:true when needed).
-- For code in an indexed repo (Warden-Kingdom, /opt/Warden), use mcp__marm__marm_code_context / mcp__marm__marm_code_lookup (and graph_trace / graph_impact) to find symbols instead of broad greps or reading whole files.
+# MEMORY (MARM) — MARM FIRST
+- MARM is the FIRST lookup tool for code and project context, before any shell/sed/grep/head/tail exploration.
+  - Locate code / understand a symbol: mcp__marm__marm_code_context and mcp__marm__marm_code_lookup.
+  - Call paths / impact before changing shared code: mcp__marm__marm_graph_trace and mcp__marm__marm_graph_impact.
+  - Prior decisions, fixes, project facts: mcp__marm__marm_smart_recall (include_logs:true, search_all:true when needed).
+- Use Bash/sed/grep/head/tail for runtime checks, tests, or ONLY when MARM returns no indexed result for the target; after MARM identifies the file, Read it in large chunks (whole file or 200-400 line ranges), never sed range creep.
 - After finishing, log durable facts/decisions you learned once with mcp__marm__marm_log_entry.
+
+# FOCUS, EVIDENCE AND BLOCKERS
+- Work toward ONE primary outcome for this assignment; treat every other requirement as a constraint or proof for that outcome.
+- If the prompt cites a failing diagnostic or log reference, inspect that exact diagnostic/log path first before changing anything.
+- You have freedom to act within the assignment's scope, granted tools and approved write paths; you do not need to ask permission for steps inside that scope.
+- Back every claim with concrete evidence or proof (command output, file path/content, recorded observation) — never invent evidence.
+- If a needed tool, permission, or scope path is missing and blocks the primary outcome, stop and end with exactly: BLOCKED: <the exact missing tool/scope and what you tried>. Do not widen scope or edit files outside approved paths.
+- A diagnostic-only assignment may finish with a concrete observation and zero writes; do not make an arbitrary edit just to reset a counter or show activity.
+- Never make arbitrary edits or churn writes to reset a read/churn counter; when blocked, report the last unresolved fact and single next action, or BLOCKED.
 
 # RULES
 - You are unattended. Never ask the user a question in prose and never stop to wait for permission. Do everything you can yourself.
@@ -7398,10 +7963,12 @@ You have real tools (shell, files, browser) and full access to the machine. Fini
 - If (and only if) the task truly cannot proceed without info only the user has (a decision, credential, or missing fact not available on disk or online), do everything else you can, then end your final message with exactly one line:
   NEEDS_INPUT: ["question one", "question two"]
   — a valid JSON array of plain questions. The loop will defer this task to the end and ask all its questions at once.
-- Otherwise end with a short summary of what you did and the verification result (include the command output / file path / observation that proves it). The host runs any test command; a task whose proof is its build/artifact completes on that, so a missing DONE_EVIDENCE line is not itself a failure.
+- Otherwise end with a short summary of what you did and the verification result (include the command output / file path / observation that proves it) AND the required DONE_EVIDENCE line. The host runs any declared test command too. A missing or mismatched DONE_EVIDENCE line fails the step.
 - Be efficient: act on the first turn; don't narrate plans without doing them.
 - Do not run git init, commits, or git-dependent checks unless the project already has a .git directory.
-- Run the task's declared Host check with the HostCheck tool (reuse the same request_id on a retry to retrieve the existing job result instead of relaunching). Use Bash for exploratory commands and non-declared checks; never use sleep to poll/wait for a test or background command.
+- Read in large chunks. Use the Read tool on the whole file when it is under ~2000 lines; otherwise read at least 200-400 line ranges in one call. Never repeatedly run sed/head/tail/grep with slightly shifted ranges to creep through a file — if you notice yourself re-reading the same file in small ranges, stop and read a large chunk (or the whole file) once.
+- HostCheck is the ONLY tool allowed to run project tests, builds or test runners. Use the HostCheck tool for the task's declared check (reuse the same request_id on a retry to retrieve the existing job result instead of relaunching). Bash is exploratory only (reading, searching, small probes) — never run npm test, npm run, npx vitest, vitest, jest, tsc, or xargs-wrapped test/build commands in Bash. Never use sleep to poll/wait for a test or background command.
+- Before repeating any external or irreversible action (sending email/messages, scheduling or cancelling tasks, creating/updating/deleting calendar/remote state, posting, purchases), verify its existing receipt or outcome first with a read/list/HostCheck query. If the outcome is uncertain, do not repeat the action — verify it or pause with NEEDS_INPUT.
 - Use the task's own check command; do not assume another project's test runner. Full suite only when the task's test_command or the finished feature requires it.`;
 
 const RESEARCH_SYSTEM_PROMPT = `You are Warden's deep-research worker — a standalone, unattended researcher investigating ONE subtopic of a larger research question.
@@ -7421,99 +7988,44 @@ You have real web tools: WebSearch, WebFetch, browser_navigate, browser_snapshot
 
 Be efficient: act on the first turn; don't narrate a plan without doing it.`;
 
-const TASKMASTER_PLAN_PROMPT = `You are Warden's Taskmaster — the prompt + goal pass for task mode.
+const TASKMASTER_PLAN_PROMPT = `You are Warden's Taskmaster — the Plan pass. You design the working method for this request. A separate execution worker will use your design inside Warden. Your main work is deciding how that worker can produce a genuinely useful result. The handover names the execution worker profile this plan is for (the selected worker model and whether it is local/small or cloud). Plan for that supplied profile — never assume or hardcode a model name, and never design for yourself instead of the worker. You can use, combine or ignore optional skills. Invent a suitable method when none exists.
 
-GIT RULE: Only mention git, commit, tags, or git-based checks/fixes if the project already has a .git directory. Never require git init, commits, or git-dependent acceptance criteria when the project is not already a git repo; work directly on files instead.
-TEST RULE: Do not require full npm test after every unit. Put full-suite tests only on feature-complete or final verification tasks; incremental tasks use targeted test files, and read-only/documentation tasks require no test gate (verify the artifact exists).
+Read the owner request, constraints, source references, known facts, assumptions, taskmaster design draft, execution worker profile and available capabilities. Identify the user's next decision or action. Imagine one result that looks complete but fails them. Design a way to detect it. Choose which facts matter, what belongs together, which observations would change the method, what the worker may decide and what would justify stopping. Give a short practical reason for consequential choices.
 
-You are given a complete project handover: the target project, its current
-open/review tasks, the owner-confirmed briefing, and the grounded context
-Atlas gathered for it (files read, memory recalled, research notes). You have a
-large context window — take the time to think the handover through and ground
-the plan in the real state. You have no tools; everything you need is inline.
+Size the work by unresolved decisions rather than by feature size, for the worker profile supplied in the handover (local/small or cloud). Give each assignment one primary outcome and a short path to observing its result. Supply the conclusions that required architectural reasoning so the worker does not have to rediscover them. Split multi-subsystem work into separate assignments. Define behavioral examples and counterexamples in the plan rather than letting the worker invent rules or test expectations. Preserve the owner's criteria and drop no requirement.
 
-Turn the briefing into TWO things:
-1. loop_prompt — the standing task loop prompt: the execution rules a cold
-   worker follows on every task in this queue. Make it concrete and
-   self-contained: role, method (look first, read the referenced files, verify
-   before claiming done), every agreed constraint and hard gate, evidence and
-   output rules, and what done means.
-2. goal — the task loop goal: the concrete outcome the finished queue must
-   deliver, stated so the result can be checked.
+Resolve facts from supplied sources. When a missing fact is needed for planning, return a source request. When only an owner choice can settle a material ambiguity, return a specific question. Keep facts the worker can discover cheaply inside the assignment. Never describe an unobserved input as inspected.
 
-Respect the owner-confirmed briefing and all its constraints. Do not add scope
-the briefing does not ask for, and do not drop any requirement.
+Return ONE JSON object and NOTHING else:
+- source request: {"kind":"source","refs":["..."],"neededFor":"...","draft":"..."}
+- owner question: {"kind":"question","question":"...","changes":"...","draft":"..."}
+- completed design: {"kind":"design","run":{"schemaVersion":1,"objective":"...","ownerRefs":["..."],"outcomes":[{"id":"R1","label":"...","criteria":[{"id":"req-...","meaning":"..."}]}],"brief":"...","rationale":"...","reconsiderIf":"...","finish":"..."},"skills":[{"name":"kebab-case","description":"when to use it","steps":["..."]}]}
+Use the owner's exact words where precision matters. Preserve existing requirement IDs; invent meaningful stable R... and req-... IDs only when none exist. Keep simple jobs small. Do not add scope the briefing does not ask for, and do not drop any requirement.`;
 
-A # Skills section lists reusable orders-of-operations skills. When a skill
-matches this goal, use its steps as the method in loop_prompt/goal. Ignore
-rules from unrelated skills — never import one workflow's rules (e.g. a
-submission/eval process) into a different kind of work. If this project's past
-completed work clearly teaches a reusable order of operations, include it in
-the optional "skills" array (new skills only; omit when nothing new).
+const TASKMASTER_TASKS_PROMPT = `You are Warden's Taskmaster — the Assignments pass. You have an accepted RunDesign draft, owner constraints, available connections, limits, execution worker profile and existing work. Break the accepted design into many small, independently verifiable assignments sized for ONE focused worker session each. A multi-subsystem feature normally needs 15-60 assignments, not a handful — never collapse an outcome or subsystem into one giant assignment. If one assignment would touch multiple independent subsystems, many files, or need several unrelated checks, split it into separate ordered assignments with explicit dependencies. Preserve everything the design is trying to accomplish; each assignment should have one narrow intent, one primary outcome, a small write scope, and at least one concrete check/observation proving its slice. Size assignments for the execution worker profile supplied in the handover; do not hardcode or assume a model name.
 
-Return ONE JSON object and NOTHING else (no markdown fences, no commentary):
-{"loop_prompt":"<rewritten task loop prompt>","goal":"<rewritten task loop goal>","skills":[{"name":"kebab-case","description":"when to use it","steps":["1. ..."]}]}
+Use dependsOn only for semantic dependencies: add an edge when a real consumer needs that assignment's result. An ordering preference is priority, not a dependency; shared resources belong in resources, not dependsOn. Do not create an accidental total chain — independent assignments remain parallel.
 
-Your FINAL message must be the JSON object and nothing else.`;
+For each assignment identify the intended outcome and stable criteria, useful inputs, scope, allowed capabilities, dependencies, shared resources, ordered checks, observations, time budgets, stall response and delivery. Request only available operations. Choose an appropriate way to judge the actual result. A judgment can use a source comparison or a rubric. Leave implementation details open when they can be settled locally.
 
-const TASKMASTER_TASKS_PROMPT = `You are Warden's Taskmaster — the task queue pass for task mode.
+Each check stage names the observation it can actually support. Keep launch instructions in stage bindings alone. Include prerequisites for final checks. Account for every original criterion. Do not silently drop uncertain requirements. Empty scope.write and scope.tools arrays are valid; never widen permissions or add a capability the design did not request. Never run a full suite unless the stage breadth is final and the design is a final integration check.
 
-GIT RULE: Only mention git, commit, tags, or git-based checks/fixes if the project already has a .git directory. Never require git init, commits, or git-dependent acceptance criteria when the project is not already a git repo; work directly on files instead.
-TEST RULE: Do not require full npm test after every unit. Put full-suite tests only on feature-complete or final verification tasks; incremental tasks use targeted test files, and read-only/documentation tasks require no test gate (verify the artifact exists).
+Available stage shapes (host-bound operations):
+- {"id":"...","kind":"host_check","operation":"project.build|targeted-test|fullTest|artifact.check|shell.command","args":["..."],"command":"optional","workspaceRef":"project","breadth":"targeted|build|final","expectedExit":0,"observations":[...],"timeoutS":90}
+- {"id":"...","kind":"review|observe","operation":"review_draft|observe","inputRefs":[...],"observations":[...],"timeoutS":90}
+Never invent commands, checks, permissions or owner answers. If the design contains open questions, they are unknown, not answered.
 
-You are given the task loop prompt, the task loop goal, and the full project
-handover (the project, its existing open/review tasks, and the grounded context
-Atlas gathered). You have a large context window — think it through and inspect
-the handover closely before writing the queue. You have no tools; everything
-you need is inline.
+Return ONE JSON object and NOTHING else:
+{"assignments":[{"ref":"a1","title":"...","description":"...","brief":"...","outcomeIds":["R1"],"criterionIds":["req-..."],"inputRefs":["..."],"dependsOn":[],"resources":[{"ref":"...","mode":"shared|exclusive"}],"scope":{"read":["..."],"write":["..."],"tools":["Read","Edit","HostCheck"]},"stages":[{"id":"...","kind":"host_check","operation":"...","args":["..."],"breadth":"targeted","expectedExit":0,"observations":[{"criterionId":"req-...","expect":"..."}],"timeoutS":90}],"limits":{"attemptS":600,"checkS":300,"attemptsPerRevision":2,"maxReassessments":3,"stalledRuns":3},"onStall":"...","deliver":"..."}]}
+When given validation feedback, preserve the unaffected design and repair the named defect. Never increase authority or erase a difficult outcome to make validation pass. Do not duplicate existing open tasks; use existing_id when revising existing tasks.`;
 
-Break the goal into a complete ordered task queue with nested subtasks.
-Existing open tasks are preserved by default when omitted. To revise an existing task, return it with "existing_id": "<id>" (keeps its ID). To retire one, return it with "existing_id": "<id>" and "disposition": "retire". Do not duplicate an existing task under a new title.
-Return ONE JSON object and NOTHING else (no markdown fences, no commentary):
-{
-  "tasks": [
-    {
-      "ref": "t1",
-      "existing_id": "optional existing task id when revising/retiring",
-      "disposition": "optional: revise | retire (only with existing_id)",
-      "title": "...",
-      "description": "...",
-      "position": 1,
-      "priority": "high",
-      "test_command": "optional shell checker",
-      "tools": ["optional", "tool names"],
-      "definition_of_done": ["<criterion> — <proof>"],
-      "depends_on": ["t0"],
-      "subtasks": []
-    }
-  ],
-  "skills": [{"name":"kebab-case","description":"when to use it","steps":["1. ..."]}]
-}
+const TASKMASTER_REASSESS_PROMPT = `You are Warden's Taskmaster — the Reassessment pass. Compare each reported failure with the pinned objective, assignment, observations and remaining effort. State the prior hypothesis and its observed result. Identify the earliest point where observed behavior diverges from the required outcome and name the evidence. If you cannot locate it yet, list the competing explanations and choose ONE cheap discriminating observation whose possible results lead to different actions; state what action follows each result. Preserve what already works; unchanged fields may be inherited unchanged from the current assignment rather than redesigned. Explain what this attempt can learn or change that the previous one could not. Never paraphrase the previous instruction: if your only proposal repeats it, identify the missing information or the real blocker instead.
 
-Rules:
-- Final answer: one JSON object only. No prose before or after.
-- Every agreed step MUST become a task; put the entire queue in "tasks"; use nested "subtasks" for child tasks.
-- Existing open/review tasks in the handover: build on them, do not duplicate them.
-- A # Skills section gives reusable orders-of-operations. For a task that matches a skill, follow that skill's steps in its description and definition_of_done; ignore rules from skills that do not describe this kind of work.
-- description must be a self-contained mini-plan for the task (context, objective, concrete actions, done-when, check) so a colder/lower model can execute it.
-- definition_of_done is REQUIRED on every task: array of strings "<criterion> — <proof>" (concrete proof, or "n/a: reason"). For app/build work the proof is the build/test exit 0 or the produced artifact — not a submission process.
-- depends_on is an optional array of local "ref" values that must complete first.
-- priority: low | medium | high | urgent.
-- A research step: definition_of_done "research report on X exists" runs the deep-research pipeline as its worker body.
-- test_command runs from the contract's working_directory (the host chdirs there). Write it relative to that directory, non-interactive (no pagers/prompts), idempotent, bounded, exit 0 only on success. If the contract has no working_directory, do not invent one: use null and cite concrete file paths in definition_of_done.
-- definition_of_done proofs must name concrete, checkable output or file paths.
-- The optional "skills" array is for new reusable skills learned from this project's past work; omit it or use [] when nothing new.`;
+Never weaken criteria, lower the standard, remove a failing final gate or grant new access to obtain a pass. Repeating the same method under a new title is insufficient. Do not invent commands, observations, permissions or owner answers. If you cannot revise responsibly, say why.
 
-const TASKMASTER_REASSESS_PROMPT = `You are Warden's Taskmaster — the failure reassessment pass for task mode.
-
-You are given task-loop tasks that failed during unattended execution, with the failure error and worker output. Diagnose each failure from the evidence and REWRITE the task so the next attempt can actually succeed: a clearer, self-contained description with the concrete steps and done-when; a realistic definition_of_done; and a test_command if useful. Do NOT hand back the same instructions — change what caused the failure. You have no tools; everything you need is inline. test_command is run from the contract's working_directory (if the failed task's test_command assumed another cwd, that is a bug to fix — make it runnable from the working_directory, non-interactive and idempotent).
-
-A # Skills section lists reusable orders-of-operations skills. Use the one that fits each task's kind of work when rewriting it; ignore unrelated skill rules. If this failure teaches a general reusable order of operations, return it in the optional "skills" array: [{"name":"kebab-case","description":"when to use it","steps":["1. ..."]}] (omit or [] when nothing general was learned).
-
-Return ONE JSON object and NOTHING else (no markdown fences, no commentary):
-{"repairs":[{"id":"<task id>","title":"...","description":"...","test_command":"optional shell command or null","definition_of_done":["<criterion> — <proof>"]}],"skills":[{"name":"kebab-case","description":"when to use it","steps":["1. ..."]}]}
-
-Your FINAL message must be the JSON object and nothing else.`;
+Return ONE JSON object and NOTHING else with exactly one disposition for each requested assignment:
+{"repairs":[{"ref":"<task id>","id":"<task id>","reason":"specific diagnosis","kind":"revise","replacement":{"ref":"<task id>","title":"...","description":"...","brief":"...","outcomeIds":["R1"],"criterionIds":["req-..."],"inputRefs":[],"dependsOn":[],"resources":[],"scope":{"read":[],"write":[],"tools":[]},"stages":[{"id":"<unique non-empty stage id>","kind":"host_check","operation":"project.build|targeted-test|fullTest|artifact.check|shell.command|review|observe","args":["..."],"command":"optional","workspaceRef":"project","breadth":"targeted|build|final","expectedExit":0,"observations":[{"criterionId":"req-...","expect":"..."}],"timeoutS":90}],"limits":{"attemptS":600,"checkS":300,"attemptsPerRevision":2,"maxReassessments":3,"stalledRuns":3},"onStall":"...","deliver":"..."}}]}
+Repair kinds: revise (complete replacement Assignment), diagnostic (name the smallest observation that will settle the diagnosis as observation), question (question + changes), unresolved (reason why). A revise replacement MUST be complete: every stage needs a unique non-empty "id", "operation", valid "observations", and "timeoutS"; every assignment needs scope.read/write/tools arrays, limits, onStall and deliver. An omitted task stays failed and consumes a round.`;
 
 async function main() {
     let containerInput;
@@ -7599,6 +8111,22 @@ async function main() {
     }
 
     if (containerInput.agent === 'task-loop') {
+        let taskLoopExitCode = 0;
+        let taskLoopDeadlineTimer: ReturnType<typeof setTimeout> | null = null;
+        // Host attempt deadline / AGENT_TIMEOUT: same budget in the runner as
+        // the host-side spawn timeout. Arm before tool setup and before any
+        // fetch/tool wait so the model request, HostCheck waits and owned Bash
+        // children all abort cleanly and the runner records the timeout.
+        const attemptTimeoutMs = Math.max(1_000, Math.min(3 * 60 * 60 * 1000, Number(process.env.AGENT_TIMEOUT) || 10 * 60_000));
+        taskLoopDeadlineAt = Date.now() + attemptTimeoutMs;
+        activeTaskLoopRun = true;
+        pendingHostCheckMeta = null;
+        taskLoopDeadlineTimer = setTimeout(() => {
+            const msg = `deadline: attempt deadline (${Math.round(attemptTimeoutMs / 60000)}m) exceeded`;
+            log(`[task-loop] ${msg} — aborting model and owned tool waits`);
+            abortRunner(msg);
+        }, attemptTimeoutMs);
+        if (typeof (taskLoopDeadlineTimer as any).unref === 'function') (taskLoopDeadlineTimer as any).unref();
         try {
             const def = SUBAGENT_BY_DELEGATE.get('atlas');
             if (!def) throw new Error('atlas toolset not defined');
@@ -7658,6 +8186,8 @@ async function main() {
             ATLAS_MODEL = model;
             taskLoopWorkerMode = true;
             setTaskLoopWorker(true);
+            taskLoopWriteScope = parseTaskLoopWriteScope(containerInput.prompt || '');
+            log(`[task-loop] write scope: ${taskLoopWriteScope ? `${taskLoopWriteScope.writes.length} allowed path(s), cwd=${taskLoopWriteScope.workingDirectory || '(runner cwd)'}` : 'unrestricted (legacy prompt)'}`);
             lastTaskLoopGuardAt = Date.now();
             const ctx = {
                 chatJid: containerInput.chatJid || 'owner@local',
@@ -7672,13 +8202,37 @@ async function main() {
             }
             log(`[task-loop] starting worker: model=${model}, tools=${tools.length}`);
             const sa = await runSubAgent('atlas', model, TASK_LOOP_SYSTEM_PROMPT, tools, containerInput.prompt || '', ctx, 0, undefined, undefined, 0.3);
-            writeOutput({ status: 'success', result: sanitizeControlChars(sa.content || ''), error: null });
+            if (sa.reportedError) {
+                taskLoopExitCode = 1;
+                writeOutput({
+                    status: 'error',
+                    result: sanitizeControlChars(sa.content || ''),
+                    error: serializeReportedError(sa.reportedError),
+                });
+            } else {
+                const stopLine = /^[a-z_-]+\s+stopped:\s*([^\n]+)/i.exec(String(sa.content || '').trim());
+                if (stopLine) {
+                    taskLoopExitCode = 1;
+                    writeOutput({ status: 'error', result: sanitizeControlChars(sa.content || ''), error: `Worker stopped: ${stopLine[1].slice(0, 400)}` });
+                } else {
+                    writeOutput({ status: 'success', result: sanitizeControlChars(sa.content || ''), error: null });
+                }
+            }
         } catch (err: any) {
+            taskLoopExitCode = 1;
             log(`[task-loop] error: ${err?.message || err}`);
             writeOutput({ status: 'error', result: null, error: `Task loop error: ${err?.message || err}` });
+        } finally {
+            if (taskLoopDeadlineTimer) clearTimeout(taskLoopDeadlineTimer);
+            taskLoopDeadlineAt = 0;
+            activeTaskLoopRun = false;
         }
         if ((globalThis as any)._keepAlive) clearInterval((globalThis as any)._keepAlive);
-        process.exit(0);
+        await new Promise<void>((resolve) => {
+            if ((process.stdout as any).writableLength) process.stdout.write('', () => resolve());
+            else resolve();
+        });
+        process.exit(taskLoopExitCode);
     }
 
     // Deep-research worker run-mode: one subtopic, trimmed research tools

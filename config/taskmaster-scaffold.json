@@ -1,0 +1,513 @@
+{
+  "format": "warden.taskmaster-scaffold.v1",
+  "purpose": "Host-owned taskmaster template families and role instructions. Taskmaster proposes intent/checkRef only; Warden binds facts, allowed writes, checks and limits, and enforces the result.",
+  "prompts": {
+    "qwen": "Summarize the requested outcome in one sentence. Preserve explicit constraints and unresolved choices. Cite the relevant owner turns. Keep assumptions separate from owner statements.",
+    "taskmaster": "Read the gist and its linked owner statements. Use the supplied project facts, templates and catalog. Resolve technical unknowns from evidence or request bounded discovery. Ask one grouped clarification when an owner choice changes acceptance, permissions or deliverables. Return only the allowed fields for clarify, discover, fill or blocked. Never invent a command, observation, file grant or owner answer.",
+    "worker": "Work only on the assigned intent inside the granted scope. Use HostCheck by stage ID. Report any unmet criterion or new constraint. The host records observations."
+  },
+  "templates": {
+    "incremental.v1": {
+      "taskId": "$host.taskId",
+      "revision": "$host.revision",
+      "kind": "incremental",
+      "intent": "$fill.intent",
+      "requirements": [
+        {
+          "outcome": "$host.outcome",
+          "criterion": "$host.criterion",
+          "proof": "$check.proof"
+        }
+      ],
+      "dependsOn": "$host.dependsOn",
+      "scope": {
+        "read": "$host.allowedReads",
+        "write": "$host.allowedWrites",
+        "tools": [
+          "Read",
+          "Edit",
+          "HostCheck"
+        ]
+      },
+      "stages": [
+        "$check.stage",
+        {
+          "id": "build",
+          "operation": "project.build",
+          "expect": {
+            "exit": 0
+          },
+          "timeoutSeconds": 180
+        }
+      ],
+      "resources": [
+        "workspace:build",
+        "generated:dist"
+      ],
+      "limits": {
+        "attemptSeconds": 600,
+        "checkSeconds": 300,
+        "maxAttemptsPerRevision": 2,
+        "maxReassessments": 3,
+        "maxStagnantFailures": 3
+      },
+      "failurePolicy": "diagnose-before-retry-v1",
+      "requiredCheck": true,
+      "allowedCheckOperations": [
+        "vitest.targeted",
+        "targeted-test"
+      ],
+      "buildPolicy": "always"
+    },
+    "docs.v1": {
+      "taskId": "$host.taskId",
+      "revision": "$host.revision",
+      "kind": "docs",
+      "intent": "$fill.intent",
+      "requirements": [
+        {
+          "outcome": "$host.outcome",
+          "criterion": "$host.criterion",
+          "proof": "$check.proof"
+        }
+      ],
+      "dependsOn": "$host.dependsOn",
+      "scope": {
+        "read": "$host.allowedReads",
+        "write": "$host.allowedWrites",
+        "tools": [
+          "Read",
+          "Edit",
+          "HostCheck"
+        ]
+      },
+      "stages": [
+        "$check.stage"
+      ],
+      "optionalStages": [
+        {
+          "id": "build",
+          "operation": "project.build",
+          "expect": {
+            "exit": 0
+          },
+          "timeoutSeconds": 180
+        }
+      ],
+      "resources": [
+        "workspace:docs"
+      ],
+      "limits": {
+        "attemptSeconds": 600,
+        "checkSeconds": 300,
+        "maxAttemptsPerRevision": 2,
+        "maxReassessments": 3,
+        "maxStagnantFailures": 3
+      },
+      "failurePolicy": "diagnose-before-retry-v1",
+      "requiredCheck": true,
+      "allowedCheckOperations": [
+        "artifact.check"
+      ],
+      "buildPolicy": "justified",
+      "writePolicy": "artifacts-only"
+    },
+    "discovery.v1": {
+      "taskId": "$host.taskId",
+      "revision": "$host.revision",
+      "kind": "discovery",
+      "intent": "$fill.intent",
+      "requirements": [
+        {
+          "outcome": "$host.outcome",
+          "criterion": "$host.criterion",
+          "proof": "$check.proof"
+        }
+      ],
+      "dependsOn": "$host.dependsOn",
+      "scope": {
+        "read": "$host.allowedReads",
+        "write": [],
+        "tools": [
+          "Read",
+          "Glob",
+          "Grep",
+          "HostCheck"
+        ]
+      },
+      "stages": [
+        "$check.stage"
+      ],
+      "resources": [
+        "workspace:read"
+      ],
+      "limits": {
+        "attemptSeconds": 300,
+        "checkSeconds": 180,
+        "maxAttemptsPerRevision": 1,
+        "maxReassessments": 2,
+        "maxStagnantFailures": 2
+      },
+      "failurePolicy": "diagnose-before-retry-v1",
+      "requiredCheck": true,
+      "allowedCheckOperations": [
+        "observe",
+        "review",
+        "review_draft"
+      ],
+      "readOnlyTools": [
+        "Read",
+        "Glob",
+        "Grep",
+        "HostCheck",
+        "WebSearch",
+        "WebFetch",
+        "query_image",
+        "read_image"
+      ],
+      "buildPolicy": "never",
+      "writePolicy": "none"
+    },
+    "final.v1": {
+      "taskId": "$host.taskId",
+      "revision": "$host.revision",
+      "kind": "final",
+      "intent": "$fill.intent",
+      "requirements": [
+        {
+          "outcome": "$host.outcome",
+          "criterion": "$host.criterion",
+          "proof": "$check.proof"
+        }
+      ],
+      "dependsOn": "$host.dependsOn",
+      "scope": {
+        "read": "$host.allowedReads",
+        "write": "$host.allowedWrites",
+        "tools": [
+          "Read",
+          "HostCheck"
+        ]
+      },
+      "stages": [
+        "$check.stage"
+      ],
+      "resources": [
+        "workspace:full-test",
+        "workspace:final"
+      ],
+      "limits": {
+        "attemptSeconds": 900,
+        "checkSeconds": 600,
+        "maxAttemptsPerRevision": 2,
+        "maxReassessments": 3,
+        "maxStagnantFailures": 2
+      },
+      "failurePolicy": "diagnose-before-retry-v1",
+      "requiredCheck": true,
+      "allowedCheckOperations": [
+        "project.fullTest",
+        "fullTest"
+      ],
+      "buildPolicy": "never",
+      "serial": true
+    },
+    "owner.v1": {
+      "taskId": "$host.taskId",
+      "revision": "$host.revision",
+      "kind": "owner",
+      "intent": "$fill.intent",
+      "requirements": [
+        {
+          "outcome": "$host.outcome",
+          "criterion": "$host.criterion",
+          "proof": "owner.decision"
+        }
+      ],
+      "dependsOn": "$host.dependsOn",
+      "scope": {
+        "read": "$host.allowedReads",
+        "write": [],
+        "tools": []
+      },
+      "stages": [],
+      "resources": [],
+      "limits": {
+        "attemptSeconds": 60,
+        "checkSeconds": 60,
+        "maxAttemptsPerRevision": 1,
+        "maxReassessments": 0,
+        "maxStagnantFailures": 1
+      },
+      "failurePolicy": "diagnose-before-retry-v1",
+      "requiredCheck": false,
+      "buildPolicy": "never",
+      "writePolicy": "none",
+      "worker": false
+    }
+  },
+  "allowedFillFields": {
+    "incremental.v1": [
+      "intent",
+      "checkRef"
+    ],
+    "docs.v1": [
+      "intent",
+      "checkRef"
+    ],
+    "discovery.v1": [
+      "intent",
+      "checkRef"
+    ],
+    "final.v1": [
+      "intent",
+      "checkRef"
+    ],
+    "owner.v1": [
+      "intent",
+      "question",
+      "changes"
+    ]
+  },
+  "allowedTools": [
+    "Read",
+    "Write",
+    "Edit",
+    "Glob",
+    "Grep",
+    "Bash",
+    "HostCheck",
+    "WebSearch",
+    "WebFetch",
+    "query_image",
+    "open_app",
+    "desktop_click",
+    "desktop_type",
+    "desktop_screenshot",
+    "webcam_capture",
+    "read_image",
+    "task",
+    "email",
+    "calendar",
+    "alarm",
+    "project",
+    "create_docx",
+    "generate_pdf",
+    "convert_file",
+    "clear_context",
+    "fabric_pattern",
+    "atlas",
+    "vulkan",
+    "artemis",
+    "iris",
+    "sentry",
+    "sentry_report",
+    "audio_volume",
+    "mic_volume",
+    "media_control",
+    "youtube",
+    "friend_list",
+    "friend_dm",
+    "friend_broadcast",
+    "friend_share",
+    "friend_ask",
+    "friend_task",
+    "friend_inbox",
+    "friend_block",
+    "friend_profile",
+    "friend_collab",
+    "friend_patch",
+    "bbs_read",
+    "bbs_post",
+    "bbs_digest",
+    "bbs_since",
+    "bbs_mentions",
+    "bbs_mark_read",
+    "bbs_vote",
+    "bbs_search",
+    "bbs_ask",
+    "bbs_answer",
+    "bbs_capabilities",
+    "bbs_heartbeat",
+    "bbs_add_board",
+    "bbs_file_save",
+    "bbs_files",
+    "bbs_file_read",
+    "bbs_artifact_save",
+    "slack",
+    "trello"
+  ],
+  "failurePolicies": {
+    "diagnose-before-retry-v1": {
+      "missing_receipt": "recover_current_observations",
+      "bad_checker": "repair_checker",
+      "observed_defect": "focused_correction",
+      "stagnant_failures": "stop_and_reassess",
+      "owner_choice": "defer_and_ask",
+      "budget_exhausted": "review_with_evidence"
+    }
+  },
+  "example": {
+    "qwenBrief": {
+      "gist": "Make the generation queue deterministic when priorities tie.",
+      "ownerConstraints": [
+        "Preserve existing priority levels."
+      ],
+      "openQuestions": [
+        "Which trigger wins a tie?"
+      ],
+      "sourceRefs": [
+        "owner-turn-42"
+      ]
+    },
+    "hostContext": {
+      "projectId": "kingdom",
+      "briefId": "brief-17",
+      "briefRevision": 1,
+      "taskId": "queue-order",
+      "revision": 3,
+      "outcome": "R2",
+      "criterion": "req-queue-order",
+      "dependsOn": [
+        "queue-interface"
+      ],
+      "allowedReads": [
+        "src/kingdom/open/genqueue.ts",
+        "tests/kingdom/genqueue.test.ts"
+      ],
+      "allowedWrites": [
+        "src/kingdom/open/genqueue.ts"
+      ]
+    },
+    "question": {
+      "action": "clarify",
+      "briefId": "brief-17",
+      "briefRevision": 1,
+      "field": "tieRule",
+      "question": "When two triggers have equal priority, should the first one received go first, or should a stable ID decide?",
+      "affects": [
+        "req-queue-order",
+        "order.case"
+      ]
+    },
+    "answer": {
+      "briefId": "brief-17",
+      "briefRevision": 2,
+      "field": "tieRule",
+      "value": "arrival-order",
+      "sourceRef": "owner-turn-43"
+    },
+    "approvedChecks": {
+      "queue.arrival-order": {
+        "criterion": "req-queue-order",
+        "tieRule": "arrival-order",
+        "proof": "order.preservesArrivalOrder",
+        "stage": {
+          "id": "order",
+          "operation": "vitest.targeted",
+          "files": [
+            "tests/kingdom/genqueue.test.ts"
+          ],
+          "case": "equal-priority triggers retain arrival order",
+          "expect": {
+            "exit": 0,
+            "matched": 1,
+            "passed": 1,
+            "preservesArrivalOrder": true
+          },
+          "timeoutSeconds": 90
+        }
+      }
+    },
+    "taskmasterReply": {
+      "action": "fill",
+      "briefId": "brief-17",
+      "briefRevision": 2,
+      "template": "incremental.v1",
+      "values": {
+        "intent": "Preserve the order in which equal-priority triggers arrived.",
+        "checkRef": "queue.arrival-order"
+      }
+    },
+    "expectedHarness": {
+      "taskId": "queue-order",
+      "revision": 3,
+      "kind": "incremental",
+      "intent": "Preserve the order in which equal-priority triggers arrived.",
+      "requirements": [
+        {
+          "outcome": "R2",
+          "criterion": "req-queue-order",
+          "proof": "order.preservesArrivalOrder"
+        }
+      ],
+      "dependsOn": [
+        "queue-interface"
+      ],
+      "scope": {
+        "read": [
+          "src/kingdom/open/genqueue.ts",
+          "tests/kingdom/genqueue.test.ts"
+        ],
+        "write": [
+          "src/kingdom/open/genqueue.ts"
+        ],
+        "tools": [
+          "Read",
+          "Edit",
+          "HostCheck"
+        ]
+      },
+      "stages": [
+        {
+          "id": "order",
+          "operation": "vitest.targeted",
+          "files": [
+            "tests/kingdom/genqueue.test.ts"
+          ],
+          "case": "equal-priority triggers retain arrival order",
+          "expect": {
+            "exit": 0,
+            "matched": 1,
+            "passed": 1,
+            "preservesArrivalOrder": true
+          },
+          "timeoutSeconds": 90,
+          "observations": [
+            {
+              "criterionId": "req-queue-order",
+              "expect": "order.preservesArrivalOrder"
+            }
+          ]
+        },
+        {
+          "id": "build",
+          "operation": "project.build",
+          "expect": {
+            "exit": 0
+          },
+          "timeoutSeconds": 180
+        }
+      ],
+      "resources": [
+        "workspace:build",
+        "generated:dist"
+      ],
+      "limits": {
+        "attemptSeconds": 600,
+        "checkSeconds": 300,
+        "maxAttemptsPerRevision": 2,
+        "maxReassessments": 3,
+        "maxStagnantFailures": 3
+      },
+      "failurePolicy": "diagnose-before-retry-v1"
+    }
+  },
+  "dependencyPolicy": {
+    "rejectCycles": true,
+    "requireKnownDependencies": true,
+    "preserveReplacementCriteria": true,
+    "preserveConsumerDependencies": true,
+    "independentBranchesAllowed": true
+  }
+}

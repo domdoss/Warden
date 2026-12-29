@@ -1,5 +1,5 @@
 {
-  "name": "dockbox-agent-runner",
+  "name": "warden-agent-runner",
   "version": "1.0.0",
   "type": "module",
   "description": "Container-side agent runner for Warden",

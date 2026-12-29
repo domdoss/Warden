@@ -23,7 +23,10 @@ import { logger } from './logger.js';
 import { clearChatLock, getChatLock, setChatLock } from './chat-lock.js';
 import { transcribeLocal } from './transcription.js';
 import { killCurrentAgent, cancelCurrentTurn, getLiveStatus, getLiveJobs, getLiveSyncJobs, getProgressHistory } from './agent-spawn.js';
-import { syncAgentCtxEnv, runFriendTurn, runColab, getColabStatus } from './index.js';
+import {
+  syncAgentCtxEnv, runFriendTurn, runColab, getColabStatus, resumeTaskmasterPlanning, kickTaskmasterPlanningIfIdle,
+  isTaskmasterV2Enabled, getTaskmasterModelStatus, refreshTaskmasterModelStatus, getTaskmasterWaiting,
+} from './index.js';
 import { parseRelativeDuration } from './task-scheduler.js';
 import { handleBrowserMcp, startBrowserGate } from './browser-mcp-gate.js';
 import { handleMcpCloudbotGateway } from './mcp-cloudbot-gateway.js';
@@ -58,6 +61,7 @@ import {
 } from './config.js';
 import { readGoalHeartbeatConfig, writeGoalHeartbeatConfig, type GoalHeartbeatConfig } from './goal-heartbeat.js';
 import { syncTaskLoopTask, getTaskLoopStatus, ensureTaskLoopTask, stopTaskLoop } from './task-loop.js';
+import { isCloudModel, getCloudWorkersLimit } from './task-cloud-capacity.js';
 import { getDeepResearchStatus, startDeepResearch, resetDeepResearchStatus } from './deep-research.js';
 import { normalizeTaskStatus, verifyTaskCompletion } from './work-task-gate.js';
 import { parseDefinitionOfDone } from './definition-of-done.js';
@@ -216,6 +220,9 @@ import {
   getUserByEmail,
 } from './db.js';
 import { getDb, getSatelliteIp, clearChatMessages } from './db.js';
+import { getDraft, createDraft, applyOwnerAnswer } from './taskmaster-scaffold.js';
+import { ensureDesignDraft, getDesignDraft, saveDesignDraft } from './taskmaster-design.js';
+import { getPublishedDesign, getPublishedAssignments } from './taskmaster-store.js';
 import { AgentSessionStore } from './agent-session-store.js';
 import { encryptApiKey } from './encryption.js';
 import { WebSocketServer, WebSocket } from 'ws';
@@ -816,6 +823,118 @@ function getDiskUsage(): Array<{ mount: string; percent: number; usedBytes: numb
   return out;
 }
 
+// Enrich task-loop status with published Taskmaster design/assignment
+// revisions, per-worker attempt→revision bindings, and model availability /
+// waiting state. Existing fields are preserved; additions are additive.
+function getEnrichedTaskLoopStatus(): any {
+  const base: any = getTaskLoopStatus();
+  const projectId = String(base?.projectId || getActivePlan()?.id || getRouterState('task:project_id') || '').trim();
+  let design: { version: number; draftId: string; publishedAt: number; run?: any } | null = null;
+  let assignments: Array<{ taskId: string; revision: number; runVersion: number; assignment?: any }> = [];
+  if (projectId) {
+    try {
+      design = getPublishedDesign(projectId);
+      assignments = getPublishedAssignments(projectId);
+      if (design) {
+        const matching = getPublishedAssignments(projectId, design.version);
+        if (matching.length) assignments = matching;
+      }
+    } catch { /* best effort */ }
+  }
+  const assignmentByTask = new Map<string, { taskId: string; revision: number; runVersion: number; assignment?: any }>();
+  for (const a of assignments) assignmentByTask.set(String(a.taskId), a);
+  const workers = (Array.isArray(base.workers) ? base.workers : []).map((w: any) => {
+    let taskRevision: number | null = null;
+    try {
+      const task = w?.taskId ? getWorkTask(String(w.taskId)) : null;
+      if (task?.harness) {
+        const h = JSON.parse(String(task.harness));
+        if (Number.isFinite(Number(h?.revision))) taskRevision = Number(h.revision);
+      }
+    } catch { /* legacy */ }
+    const assignment = w?.taskId ? assignmentByTask.get(String(w.taskId)) : null;
+    return {
+      ...w,
+      designVersion: design?.version ?? null,
+      designDraftId: design?.draftId ?? null,
+      taskRevision,
+      taskHarnessRevision: taskRevision,
+      assignmentRevision: assignment?.revision ?? null,
+      assignmentRunVersion: assignment?.runVersion ?? null,
+      assignmentRef: assignment?.assignment?.ref ?? null,
+      attemptRevision: {
+        designVersion: design?.version ?? null,
+        designDraftId: design?.draftId ?? null,
+        taskRevision,
+        assignmentRevision: assignment?.revision ?? null,
+        assignmentRunVersion: assignment?.runVersion ?? null,
+      },
+      waitingReason: w?.waitingReason || base.waitingReason || null,
+    };
+  });
+  const tmModel = (getRouterState('taskmaster:model') || '').replace(/^local:/, '').trim();
+  const modelStatus = getTaskmasterModelStatus();
+  const workerModel = String(base?.model || getRouterState('task-loop:model') || '').replace(/^local:/, '').trim();
+  let waiting: any = null;
+  try {
+    const raw = getRouterState('taskmaster:waiting');
+    const parsed = raw ? JSON.parse(raw) : null;
+    if (parsed && parsed.active) waiting = parsed;
+  } catch { /* best effort */ }
+  const localActiveWorkers = Number.isFinite(Number(base?.activeLocalAttempts))
+    ? Number(base.activeLocalAttempts)
+    : workers.filter((w: any) => !w?.cloud).length;
+  const activeWorkers = localActiveWorkers > 0;
+  const activeChecks = base?.phase === 'testing' && (base?.busy === true || base?.waitingReason === 'checking');
+  const modelsDiffer = !!tmModel && !!workerModel && tmModel.toLowerCase() !== workerModel.toLowerCase() && !isCloudModel(tmModel);
+  const pendingRepairs = Array.isArray(base?.pendingRepair) ? base.pendingRepair.length : 0;
+  if (!waiting && pendingRepairs > 0 && (activeWorkers || activeChecks) && modelsDiffer) {
+    waiting = {
+      active: true,
+      kind: 'reassessment',
+      reason: 'waiting_for_workers_and_checks',
+      model: tmModel,
+      since: Date.now(),
+      waitFor: 'task_loop_idle',
+      available: modelStatus?.available ?? null,
+      detail: `Taskmaster reassessment is batched after active work (${workers.length} worker/check) to avoid a model swap`,
+    };
+  }
+  const designRevision = design ? {
+    revision: design.version,
+    version: design.version,
+    draftId: design.draftId,
+    publishedAt: design.publishedAt,
+  } : null;
+  const out: any = {
+    ...base,
+    workers,
+    designRevision,
+    publishedDesign: designRevision,
+    publishedDesignRevision: designRevision,
+    designVersion: design?.version ?? null,
+    designDraftId: design?.draftId ?? null,
+    runVersion: design?.version ?? null,
+    draftId: design?.draftId ?? null,
+    assignmentRevisions: assignments.map((a) => ({
+      taskId: a.taskId, revision: a.revision, runVersion: a.runVersion, ref: a.assignment?.ref ?? null,
+    })),
+    taskmasterV2: isTaskmasterV2Enabled(),
+    modelAvailability: modelStatus
+      ? { ...modelStatus, model: modelStatus.model || tmModel }
+      : { model: tmModel, available: null, checkedAt: 0, reason: 'not checked yet' },
+    planningWaiting: waiting && waiting.active ? waiting : null,
+  };
+  if (waiting && waiting.active) {
+    out.auditWaiting = waiting.reason;
+    out.auditWaitingDetail = waiting;
+    if (!base?.awaitingInput && (!base?.waitingReason || base.waitingReason === 'idle')) {
+      out.waitingReason = waiting.reason;
+    }
+  }
+  return out;
+}
+
 function getStatusData() {
   const groups = deps.registeredGroups();
   const queueStatus = deps.queue.getStatus();
@@ -849,31 +968,63 @@ function getStatusData() {
   // The standalone task-loop worker is not a runAgent/background job, so it
   // has no liveJobs entry — surface it as a job while it is actually working.
   const jobs = getLiveJobs().slice();
+  let taskLoopStatus: any = null;
   try {
-    const tl = getTaskLoopStatus();
-    const activePhase = ['planning', 'executing', 'testing'].includes(String(tl.phase || ''));
-    if (tl.enabled && activePhase) {
-      const cur: any = tl.inProgress || tl.nextTask || null;
-      const attemptId = String((tl as any).jobId || '');
-      if (!jobs.some((j: any) => j && (j.id === attemptId || j.id === 'task-loop'))) {
-        const syncJob = getLiveSyncJobs().find((j) => !attemptId || j.id === attemptId) || null;
-        const startedAt = Number((tl as any).startedAt) || 0;
-        const elapsed = syncJob ? syncJob.elapsed
-          : startedAt > 0 ? Math.max(0, Math.round((Date.now() - startedAt) / 1000)) : null;
-        jobs.unshift({
-          id: attemptId || syncJob?.id || 'task-loop',
-          attemptId: attemptId || syncJob?.id || null,
-          agent: 'task-loop',
-          task: cur ? String(cur.title || '') : (syncJob?.task || 'task loop'),
-          calls: syncJob ? syncJob.calls : null,
-          lastAction: syncJob && syncJob.lastAction ? syncJob.lastAction : String(tl.phase || 'working'),
-          elapsed,
-          idle: syncJob ? syncJob.idle : null,
-          model: String((tl as any).model || ''),
-        } as any);
-      }
+    const tl: any = getEnrichedTaskLoopStatus();
+    taskLoopStatus = tl;
+    const syncJobs = getLiveSyncJobs();
+    const workers: any[] = Array.isArray(tl.workers) && tl.workers.length
+      ? tl.workers
+      : (['planning', 'executing', 'testing'].includes(String(tl.phase || '')) && tl.enabled
+        ? [{ attemptId: tl.jobId, taskId: tl.currentTaskId, taskTitle: (tl.inProgress || tl.nextTask || {}).title, phase: tl.phase, startedAt: tl.startedAt }]
+        : []);
+    const workerByAttempt = new Map<string, any>();
+    for (const w of workers) if (w && w.attemptId) workerByAttempt.set(String(w.attemptId), w);
+    for (const job of jobs) {
+      if (!job || job.agent !== 'task-loop') continue;
+      const w = workerByAttempt.get(String((job as any).attemptId || job.id || ''));
+      if (!w) continue;
+      Object.assign(job, {
+        stage: w.stage || (job as any).stage || '',
+        taskRevision: w.taskRevision ?? null,
+        assignmentRevision: w.assignmentRevision ?? null,
+        assignmentRunVersion: w.assignmentRunVersion ?? null,
+        designVersion: tl.designVersion ?? null,
+        designDraftId: tl.designDraftId ?? null,
+        waitingReason: w.waitingReason || tl.waitingReason || null,
+      });
+    }
+    for (const w of workers) {
+      const attemptId = String(w.attemptId || '');
+      if (!attemptId || jobs.some((j: any) => j && j.id === attemptId)) continue;
+      const syncJob = syncJobs.find((j) => j.id === attemptId) || null;
+      const startedAt = Number(w.startedAt) || 0;
+      const elapsed = syncJob ? syncJob.elapsed
+        : startedAt > 0 ? Math.max(0, Math.round((Date.now() - startedAt) / 1000)) : null;
+      jobs.unshift({
+        id: attemptId,
+        attemptId,
+        taskId: w.taskId || null,
+        agent: 'task-loop',
+        task: String(w.taskTitle || (syncJob && syncJob.task) || 'task loop'),
+        calls: syncJob ? syncJob.calls : null,
+        lastAction: syncJob && syncJob.lastAction ? syncJob.lastAction : String(w.phase || tl.phase || 'working'),
+        elapsed,
+        idle: syncJob ? syncJob.idle : null,
+        model: String(tl.model || ''),
+        stage: w.stage || '',
+        taskRevision: w.taskRevision ?? null,
+        assignmentRevision: w.assignmentRevision ?? null,
+        assignmentRunVersion: w.assignmentRunVersion ?? null,
+        designVersion: tl.designVersion ?? null,
+        designDraftId: tl.designDraftId ?? null,
+        waitingReason: w.waitingReason || tl.waitingReason || null,
+      } as any);
     }
   } catch { /* task-loop optional */ }
+
+  const tmWaiting = taskLoopStatus?.planningWaiting || getTaskmasterWaiting();
+  const tmModelStatus = taskLoopStatus?.modelAvailability || getTaskmasterModelStatus();
 
   return {
     assistant: ASSISTANT_NAME,
@@ -886,6 +1037,16 @@ function getStatusData() {
     // Structured per-job snapshot for the Oversight window (replaces the old
     // parse-the-label-string approach).
     jobs,
+    taskLoop: taskLoopStatus,
+    designRevision: taskLoopStatus?.designRevision ?? null,
+    taskmaster: {
+      v2: isTaskmasterV2Enabled(),
+      model: (getRouterState('taskmaster:model') || '').replace(/^local:/, '').trim(),
+      modelAvailability: tmModelStatus,
+      waiting: tmWaiting,
+      designRevision: taskLoopStatus?.designRevision ?? null,
+      assignmentRevisions: taskLoopStatus?.assignmentRevisions ?? [],
+    },
     progress: getProgressHistory(),
     chatLocked: getChatLock(),
     groups: groupList,
@@ -1924,7 +2085,12 @@ async function handleSettings(res: http.ServerResponse): Promise<void> {
     maxOutputTokens: getRouterState('local:max_output_tokens') || '',
     vulkanModel: getRouterState('vulkan:model') || '',
     taskmasterModel: getRouterState('taskmaster:model') || '',
+    taskmasterV2: isTaskmasterV2Enabled(),
+    taskmasterModelAvailable: getTaskmasterModelStatus()?.available ?? null,
+    taskmasterModelStatus: getTaskmasterModelStatus(),
     taskLoopModel: getRouterState('task-loop:model') || '',
+    taskLoopWorkers: Number(getRouterState('task-loop:workers') || '1') === 2 ? 2 : 1,
+    taskLoopCloudWorkers: getCloudWorkersLimit(),
     // Which model runs the plan-mode planning stage: atlas (default) or vulkan.
     planModel: (getRouterState('plan:model') || 'atlas') === 'vulkan' ? 'vulkan' : 'atlas',
     // One-tap escalation: while on, Atlas (the chat/background seat) runs the
@@ -2083,10 +2249,18 @@ async function handleSettingsSave(
   }
   if (body.taskmasterModel !== undefined) {
     setRouterState('taskmaster:model', String(body.taskmasterModel || ''));
+    void refreshTaskmasterModelStatus(undefined, true);
   }
 if (body.taskLoopModel !== undefined) {
     setRouterState('task-loop:model', String(body.taskLoopModel || ''));
 }
+  if (body.taskLoopWorkers !== undefined) {
+    const n = Number(body.taskLoopWorkers);
+    setRouterState('task-loop:workers', n === 2 ? '2' : '1');
+  }
+  if (body.taskLoopCloudWorkers !== undefined) {
+    setRouterState('task-loop:cloud-workers', String(getCloudWorkersLimit(body.taskLoopCloudWorkers)));
+  }
   if (body.planModel !== undefined) {
     // Plan-stage model: 'vulkan' hands the whole plan-mode planning stage to
     // the step-up; anything else resets it to Atlas.
@@ -2335,7 +2509,7 @@ if (body.taskLoopModel !== undefined) {
     body.irisModel !== undefined || body.artemisModel !== undefined ||
     body.sentryModel !== undefined ||
     body.irisCtx !== undefined || body.artemisCtx !== undefined ||
-    body.vulkanCtx !== undefined || body.taskmasterModel !== undefined || body.taskLoopModel !== undefined || body.taskmasterCtx !== undefined ||
+    body.vulkanCtx !== undefined || body.taskmasterModel !== undefined || body.taskLoopModel !== undefined || body.taskLoopWorkers !== undefined || body.taskLoopCloudWorkers !== undefined || body.taskmasterCtx !== undefined ||
     body.atlasModel !== undefined || body.atlasCtx !== undefined ||
     body.sentryCtx !== undefined ||
     body.councilSkepticModel !== undefined ||
@@ -4531,7 +4705,10 @@ export function startStatusServer(d: StatusDeps): void {
         setTimeout(() => process.exit(0), 500);
         return;
       }
-      if (pathname === '/api/status') return json(res, getStatusData());
+      if (pathname === '/api/status') {
+        try { await refreshTaskmasterModelStatus(); } catch { /* best effort */ }
+        return json(res, getStatusData());
+      }
       if (pathname === '/api/summaries') {
         if (req.method === 'POST') {
           const body = parseJson(await parseBody(req)) as { span?: string; text?: string };
@@ -5798,6 +5975,189 @@ export function startStatusServer(d: StatusDeps): void {
         }
         return { error: 'no target project — ask the owner whether this is a new task/project or an existing project, then pass project_id (existing) or create the project first and pass its id (new)' };
       };
+      const maybeResumeDesignPlanning = (pid: string, hadPending: boolean): boolean => {
+        if (!hadPending || getRouterState('task:mode') !== '1') return false;
+        const target = (getRouterState('task:project_id') || getRouterState('task:briefing_project_id') || '').trim();
+        if (target && target !== pid) return false;
+        return resumeTaskmasterPlanning(pid);
+      };
+      const designStale = (draft: any, body: any, checkDraftId = true): { stale?: string; status?: number } => {
+        const did = body?.designDraftId ?? (checkDraftId ? body?.draftId : undefined);
+        if (did && String(did) !== String(draft.draftId)) return { stale: 'stale draft id', status: 409 };
+        const baseRaw = body?.baseVersion !== undefined ? body.baseVersion : body?.designBaseVersion;
+        if (baseRaw !== undefined && Number(baseRaw) !== Number(draft.version)) {
+          return { stale: `stale design revision; current is ${draft.version}`, status: 409 };
+        }
+        return {};
+      };
+      const applyDesignAnswerToDraft = (draft: any, body: any, answer: string): boolean => {
+        const field = String(body?.field || '').trim();
+        const sourceRef = String(body?.sourceRef || body?.source_ref || '').trim();
+        const ref = sourceRef || `owner-answer-${String((Number(draft.version) || 0) + 1)}`;
+        const hadPending = !!(draft.question || draft.sourceRequest);
+        draft.ownerStatements = [...(Array.isArray(draft.ownerStatements) ? draft.ownerStatements : []), { text: answer, ref }];
+        draft.assumptions = [...(Array.isArray(draft.assumptions) ? draft.assumptions : []), `owner answer${field ? ' (' + field + ')' : ''}: ${answer}${sourceRef ? ' [' + sourceRef + ']' : ''}`];
+        if (sourceRef) draft.sourceRefs = [...new Set([...(Array.isArray(draft.sourceRefs) ? draft.sourceRefs : []), sourceRef])];
+        draft.question = undefined;
+        draft.sourceRequest = undefined;
+        draft.version = (Number(draft.version) || 0) + 1;
+        draft.baseVersion = draft.version;
+        saveDesignDraft(draft);
+        return hadPending;
+      };
+      const designQuestionMatches = (draft: any, field: string, body: any): boolean => {
+        const q = draft?.question;
+        if (!q) return false;
+        const explicit = String(body?.designQuestion || body?.question || '').trim();
+        if (explicit) {
+          return explicit === String(q.question || '')
+            || String(q.question || '').includes(explicit)
+            || /^(?:design|question|design[_-]?question)$/i.test(explicit);
+        }
+        const f = String(field || '').trim();
+        if (!f) return true;
+        const lf = f.toLowerCase();
+        if (['design', 'question', 'design_question', 'designquestion', 'owner_question'].includes(lf)) return true;
+        const hay = `${String(q.question || '')} ${String(q.changes || '')}`.toLowerCase();
+        const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '');
+        if (hay.includes(lf) || (norm(f) && norm(hay).includes(norm(f)))) return true;
+        const scaffold = draft?.projectId ? getDraft(String(draft.projectId)) : null;
+        const scaffoldHasField = !!scaffold && (
+          (scaffold.openQuestions || []).some((oq: string) => oq === f || oq.toLowerCase().includes(lf))
+          || Object.keys(scaffold.answers || {}).some((k: string) => k.toLowerCase() === lf));
+        return !scaffoldHasField;
+      };
+      if (pathname === '/api/task-mode/design' && req.method === 'GET') {
+        const u = new URL(req.url || '', 'http://localhost');
+        const pid = String(u.searchParams.get('project_id') || u.searchParams.get('projectId') || getActivePlan()?.id || '').trim();
+        if (!pid) return error(res, 'project_id is required', 400);
+        return json(res, { ok: true, projectId: pid, draft: getDesignDraft(pid) });
+      }
+      if ((pathname === '/api/task-mode/design-answer' || pathname === '/api/task-mode/design-question' || pathname === '/api/task-mode/question') && (req.method === 'POST' || req.method === 'PUT')) {
+        let body: any = {};
+        try { body = parseJson(await parseBody(req)) as any; } catch { /* empty */ }
+        const pid = String(body?.project_id || body?.projectId || getActivePlan()?.id || '').trim();
+        const draft = pid ? getDesignDraft(pid) : null;
+        if (!draft) return error(res, 'design draft not found', 404);
+        const stale = designStale(draft, body);
+        if (stale.stale) return json(res, { ok: false, error: stale.stale, draft }, stale.status || 409);
+        const answer = String(body?.answer ?? body?.value ?? body?.text ?? '').trim();
+        if (!answer) return error(res, 'answer is required', 400);
+        const hadPending = applyDesignAnswerToDraft(draft, body, answer);
+        const resumed = maybeResumeDesignPlanning(pid, hadPending);
+        return json(res, { ok: true, draft, resumed, questionCleared: true, sourceRequestCleared: true });
+      }
+      if ((pathname === '/api/task-mode/design-source' || pathname === '/api/task-mode/source' || pathname === '/api/task-mode/design/source') && (req.method === 'POST' || req.method === 'PUT')) {
+        let body: any = {};
+        try { body = parseJson(await parseBody(req)) as any; } catch { /* empty */ }
+        const pid = String(body?.project_id || body?.projectId || getActivePlan()?.id || '').trim();
+        if (!pid) return error(res, 'project_id is required', 400);
+        const refs: string[] = [];
+        const pushRef = (v: any): void => {
+          if (Array.isArray(v)) { for (const x of v) pushRef(x); return; }
+          if (v && typeof v === 'object') {
+            for (const k of ['ref', 'id', 'path', 'url']) if (v[k] !== undefined) pushRef(v[k]);
+            return;
+          }
+          if (typeof v === 'string' && v.trim()) refs.push(v.trim());
+        };
+        for (const key of ['refs', 'sourceRefs', 'sources', 'ref', 'sourceRef', 'source_ref', 'path', 'url']) pushRef(body?.[key]);
+        if (body?.source && typeof body.source === 'object') pushRef(body.source);
+        const rawContent = body?.content ?? body?.text ?? body?.sourceText ?? body?.sourceContent ?? (typeof body?.source === 'string' ? body.source : '');
+        const contentText = String(rawContent || '').trim();
+        const uniqueRefs = [...new Set(refs)];
+        if (!uniqueRefs.length && !contentText) return error(res, 'source ref or content is required', 400);
+        let draft = getDesignDraft(pid);
+        if (!draft) {
+          const gist = String(body?.gist || body?.neededFor || contentText || uniqueRefs[0] || '').trim();
+          if (!gist) return error(res, 'design draft not found', 404);
+          draft = ensureDesignDraft(pid, gist, [], uniqueRefs);
+        }
+        const stale = designStale(draft, body);
+        if (stale.stale) return json(res, { ok: false, error: stale.stale, draft }, stale.status || 409);
+        const hadPending = !!(draft.sourceRequest || draft.question);
+        const finalRefs = uniqueRefs.length ? uniqueRefs : [`supplied-source-${(Number(draft.version) || 0) + 1}`];
+        draft.sourceRefs = [...new Set([...(Array.isArray(draft.sourceRefs) ? draft.sourceRefs : []), ...finalRefs])];
+        if (contentText) {
+          draft.knownFacts = [...(Array.isArray(draft.knownFacts) ? draft.knownFacts : []), `source (${finalRefs.join(', ')}): ${contentText}`];
+        }
+        draft.question = undefined;
+        draft.sourceRequest = undefined;
+        draft.version = (Number(draft.version) || 0) + 1;
+        draft.baseVersion = draft.version;
+        saveDesignDraft(draft);
+        const resumed = maybeResumeDesignPlanning(pid, hadPending);
+        return json(res, { ok: true, draft, resumed, questionCleared: true, sourceRequestCleared: true });
+      }
+
+      // Taskmaster scaffold draft: gist + owner constraints + open questions.
+      if (pathname === '/api/task-mode/draft' && req.method === 'GET') {
+        const u = new URL(req.url || '', 'http://localhost');
+        const pid = String(u.searchParams.get('project_id') || u.searchParams.get('projectId') || getActivePlan()?.id || '').trim();
+        if (!pid) return error(res, 'project_id is required', 400);
+        return json(res, { ok: true, projectId: pid, draft: getDraft(pid) });
+      }
+      if (pathname === '/api/task-mode/draft' && (req.method === 'POST' || req.method === 'PUT')) {
+        let body: any = {};
+        try { body = parseJson(await parseBody(req)) as any; } catch { /* empty */ }
+        const pid = String(body?.project_id || body?.projectId || getActivePlan()?.id || '').trim();
+        const gist = String(body?.gist || body?.text || '').trim();
+        if (!pid || !gist) return error(res, 'project_id and gist are required', 400);
+        const draft = createDraft({
+          projectId: pid,
+          gist,
+          ownerConstraints: Array.isArray(body?.ownerConstraints) ? body.ownerConstraints.map(String) : [],
+          openQuestions: Array.isArray(body?.openQuestions) ? body.openQuestions.map(String) : [],
+          sourceRefs: Array.isArray(body?.sourceRefs) ? body.sourceRefs.map(String) : [],
+        });
+        return json(res, { ok: true, draft });
+      }
+      if (pathname === '/api/task-mode/answer' && (req.method === 'POST' || req.method === 'PUT')) {
+        let body: any = {};
+        try { body = parseJson(await parseBody(req)) as any; } catch { /* empty */ }
+        const requestedPid = String(body?.project_id || body?.projectId || '').trim();
+        const field = String(body?.field || '');
+        const value = String(body?.value ?? body?.answer ?? '').trim();
+        const sourceRef = typeof body?.sourceRef === 'string' ? body.sourceRef : undefined;
+        const r = applyOwnerAnswer({
+          projectId: requestedPid || undefined,
+          briefId: String(body?.briefId || body?.brief_id || ''),
+          briefRevision: Number(body?.briefRevision ?? body?.brief_revision ?? 0),
+          field,
+          value,
+          sourceRef,
+        });
+        const pid = requestedPid
+          || String((r as any).brief?.projectId || '').trim()
+          || String(getActivePlan()?.id || '').trim();
+        let designDraft = pid ? getDesignDraft(pid) : null;
+        let designMatched = false;
+        let designResumed = false;
+        let designError: { status: number; error: string } | null = null;
+        if (designDraft && designQuestionMatches(designDraft, field, body)) {
+          const stale = designStale(designDraft, body, false);
+          if (stale.stale) designError = { status: stale.status || 409, error: stale.stale };
+          else if (!value) designError = { status: 400, error: 'value is required' };
+          else {
+            const hadPending = applyDesignAnswerToDraft(designDraft, body, value);
+            designMatched = true;
+            designResumed = maybeResumeDesignPlanning(pid, hadPending);
+          }
+        }
+        if (!r.ok && !designMatched) {
+          if (designError) return json(res, { ok: false, error: designError.error, draft: designDraft, brief: r.brief || null }, designError.status);
+          return json(res, { ok: false, error: r.error, brief: r.brief || null }, r.status || 400);
+        }
+        return json(res, {
+          ok: true,
+          draft: r.ok ? r.brief : designDraft,
+          brief: r.ok ? r.brief : null,
+          designDraft: designDraft || null,
+          designMatched,
+          resumed: designResumed,
+        });
+      }
+
       // Briefing PROPOSAL: Atlas stores the proposed plan + target project in
       // chat, WITHOUT starting Taskmaster. Taskmaster only starts from /plan
       // after the owner explicitly confirms (host marks task:handoff_confirmed).
@@ -5894,6 +6254,9 @@ export function startStatusServer(d: StatusDeps): void {
         setRouterState('task:briefing_pending', '0');
         setRouterState('task:proposed_project_id', '');
         setRouterState('task:proposed_project_name', '');
+        // Start Taskmaster now when this call is outside a chat turn; inside a
+        // chat turn the post-reply consumer runs it after Atlas responds.
+        kickTaskmasterPlanningIfIdle();
         return json(res, { ok: true, phase: 'planning', taskMode: true, projectId: target.id, projectName: target.name, briefingChars: briefing.length, revision });
       }
       if ((pathname === '/api/task-mode' || pathname === '/api/plan-mode') && req.method === 'GET') {
@@ -5947,15 +6310,22 @@ export function startStatusServer(d: StatusDeps): void {
         if (!r.ok) return error(res, r.error || 'could not start deep research', 409);
         return json(res, { ok: true, started: true, ...getDeepResearchStatus() });
       }
-      if (pathname === '/api/task-loop' && req.method === 'GET') {
-        return json(res, getTaskLoopStatus());
+      if ((pathname === '/api/task-loop' || pathname === '/api/task-loop/status') && req.method === 'GET') {
+        try { await refreshTaskmasterModelStatus(); } catch { /* best effort */ }
+        return json(res, getEnrichedTaskLoopStatus());
       }
       if (pathname === '/api/task-loop' && (req.method === 'PUT' || req.method === 'POST')) {
         const body = parseJson(await parseBody(req)) as {
           enabled?: boolean; goal?: string; intervalMinutes?: number;
           projectId?: string | null; armedAt?: string | null;
           armAt?: string | null; inMinutes?: number; model?: string;
+          workers?: number;
         };
+        if (body.workers !== undefined) {
+          const n = Number(body.workers);
+          if (n !== 1 && n !== 2) return error(res, 'workers must be 1 or 2', 400);
+          setRouterState('task-loop:workers', String(n));
+        }
         if (body.projectId !== undefined) {
           const rawPid = typeof body.projectId === 'string' ? body.projectId.trim() : '';
           if (rawPid) {
@@ -6003,7 +6373,7 @@ export function startStatusServer(d: StatusDeps): void {
         return json(res, {
           ok: true, enabled, goal, intervalMinutes, projectId: active.id,
           armedAt: armed, model, lastInjectedAt: active.loop_armed_at || null,
-          status: getTaskLoopStatus(),
+          status: getEnrichedTaskLoopStatus(),
         });
       }
       // ── Chamber (loaded plan) ───────────────────────────────────────────

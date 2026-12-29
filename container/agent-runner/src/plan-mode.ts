@@ -29,6 +29,13 @@ Do NOT write the contract or call /propose until the target project is chosen
 or created and the owner has confirmed it.
 
 STEP 1 — GROUND THE CONTRACT, THEN PROPOSE (every briefing turn until the owner confirms):
+First record the owner's gist as a source-linked draft before proposing:
+  POST http://127.0.0.1:3200/api/task-mode/draft with {"project_id":"<id>","gist":"<one sentence>","ownerConstraints":[<explicit owner constraints>],"openQuestions":[<unresolved owner choices>],"sourceRefs":["<owner turn/ref>"]}
+If openQuestions is non-empty, ask those exact questions in chat and wait for the owner's answer. When answered, POST /api/task-mode/answer with {"project_id":"<id>","briefId":"<draft briefId>","briefRevision":<current integer>,"field":"<field>","value":"<owner answer>","sourceRef":"<owner turn>"} and use the returned briefRevision. A stale briefRevision is rejected; never ignore a 409. Keep owner wording and sourceRefs; never invent project facts or permissions.
+If Taskmaster's plan pass asks an owner question or requests source material (GET /api/task-mode/design shows draft.question / draft.sourceRequest), ask the owner for the answer or gather the named source, then resume that same draft:
+- owner answer: POST /api/task-mode/design-answer with {"project_id":"<id>","answer":"<owner answer>","field":"<field if known>","sourceRef":"<owner turn>","baseVersion":<current draft version>}
+- supplied source: POST /api/task-mode/design-source with {"project_id":"<id>","refs":["<path/ref>"],"content":"<supplied source text if any>","sourceRef":"<owner turn>","baseVersion":<current draft version>}
+These clear the pending question/source request, record the answer/source on the design draft, and re-trigger Taskmaster planning without starting tasks. Stale baseVersion is rejected; never ignore a 409 or launch the task loop yourself.
 Work out WITH THE OWNER what task they want to create or modify: the goal,
 scope, constraints, what "done" looks like. Do NOT modify tasks, goal or
 loop prompt — Taskmaster does ALL of that.
