@@ -3838,7 +3838,9 @@ async function runTaskmasterPlanning(): Promise<void> {
         try {
           storeMessage({ id: `taskmaster-input-${Date.now()}`, chat_jid: OWNER_JID, sender: 'automation', sender_name: 'Taskmaster', content: msg, timestamp: new Date().toISOString(), is_from_me: true, is_bot_message: false, idea: 'scheduled' });
         } catch { /* best effort */ }
-        throw new Error(msg);
+        const inputErr: any = new Error(msg);
+        inputErr.taskmasterInputNeeded = true;
+        throw inputErr;
       }
       if (taskmasterV2 && plan.kind !== 'design') {
         lastPlanErrors = ['Taskmaster requires {"kind":"design","run":{...}}; legacy loop_prompt/goal replies are disabled'];
@@ -4125,6 +4127,12 @@ async function runTaskmasterPlanning(): Promise<void> {
     workerSummary = `Pass 1 wrote task loop prompt (${newPrompt.length} chars) + goal (${newGoal.length} chars); pass 2 applied ${appliedTaskCount} task change(s).`;
     logger.info({ projectId: active.id, tasksApplied: appliedTaskCount }, 'task mode: committed Taskmaster two-pass plan');
   } catch (err) {
+    if ((err as any)?.taskmasterInputNeeded) {
+      // Source request / owner question already delivered as the single
+      // automation message; do not also emit a "planning FAILED" duplicate.
+      logger.info({ reason: String((err as any)?.message || '').slice(0, 200) }, 'task mode: Taskmaster requested input; waiting for owner/source');
+      return;
+    }
     planFailed = true;
     workerSummary = `Planning error: ${String((err as any)?.message || err).slice(0, 500)}`;
     logger.warn({ err }, 'task mode: Taskmaster planning failed');
