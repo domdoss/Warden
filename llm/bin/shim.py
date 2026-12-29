@@ -1848,7 +1848,7 @@ class H(BaseHTTPRequestHandler):
                     err = e.read().decode("utf-8", "replace")[:800]
                 except Exception:
                     err = ""
-                self._send_json({"error": f"upstream {e.code}: {err}"}, 502)
+                self._send_json({"error": f"upstream {e.code}: {err}"}, e.code if 400 <= e.code < 500 else 502)
                 return
             except Exception as e:
                 self._send_json({"error": str(e)}, 502)
@@ -1878,7 +1878,7 @@ class H(BaseHTTPRequestHandler):
                     err = e.read().decode("utf-8", "replace")[:800]
                 except Exception:
                     err = ""
-                self._send_json({"error": f"upstream {e.code}: {err}"}, 502)
+                self._send_json({"error": f"upstream {e.code}: {err}"}, e.code if 400 <= e.code < 500 else 502)
                 return
             except Exception as e:
                 self._send_json({"error": str(e)}, 502)
@@ -1913,7 +1913,7 @@ class H(BaseHTTPRequestHandler):
                 err = e.read().decode("utf-8", "replace")[:800]
             except Exception:
                 err = ""
-            self._send_json({"error": f"upstream {e.code}: {err}"}, 502)
+            self._send_json({"error": f"upstream {e.code}: {err}"}, e.code if 400 <= e.code < 500 else 502)
             return
         except Exception as e:
             self._send_json({"error": str(e)}, 502)
@@ -1965,7 +1965,7 @@ class H(BaseHTTPRequestHandler):
                 err = e.read().decode("utf-8", "replace")[:800]
             except Exception:
                 err = ""
-            self._send_json({"error": f"upstream {e.code}: {err}"}, 502)
+            self._send_json({"error": f"upstream {e.code}: {err}"}, e.code if 400 <= e.code < 500 else 502)
             return
         except Exception as e:
             self._send_json({"error": str(e)}, 502)
@@ -2104,7 +2104,7 @@ class H(BaseHTTPRequestHandler):
             try:
                 up = urllib.request.urlopen(req, timeout=CLOUD_TIMEOUT)
             except urllib.error.HTTPError as e:
-                self._send_json({"error": f"upstream {e.code}: {e.read().decode('utf-8', 'replace')[:400]}"}, 502)
+                self._send_json({"error": f"upstream {e.code}: {e.read().decode('utf-8', 'replace')[:400]}"}, e.code if 400 <= e.code < 500 else 502)
                 return
             except Exception as e:
                 self._send_json({"error": str(e)}, 502)
@@ -2177,7 +2177,7 @@ class H(BaseHTTPRequestHandler):
             try:
                 up = urllib.request.urlopen(req, timeout=CLOUD_TIMEOUT)
             except urllib.error.HTTPError as e:
-                self._send_json({"error": f"upstream {e.code}: {e.read().decode('utf-8', 'replace')[:400]}"}, 502)
+                self._send_json({"error": f"upstream {e.code}: {e.read().decode('utf-8', 'replace')[:400]}"}, e.code if 400 <= e.code < 500 else 502)
                 return
             except Exception as e:
                 self._send_json({"error": str(e)}, 502)
@@ -2215,7 +2215,7 @@ class H(BaseHTTPRequestHandler):
             with urllib.request.urlopen(req, timeout=CLOUD_TIMEOUT) as up:
                 data = json.load(up)
         except urllib.error.HTTPError as e:
-            self._send_json({"error": f"upstream {e.code}: {e.read().decode('utf-8', 'replace')[:400]}"}, 502)
+            self._send_json({"error": f"upstream {e.code}: {e.read().decode('utf-8', 'replace')[:400]}"}, e.code if 400 <= e.code < 500 else 502)
             return
         except Exception as e:
             self._send_json({"error": str(e)}, 502)
@@ -2376,7 +2376,7 @@ class H(BaseHTTPRequestHandler):
                 err = e.read().decode("utf-8", "replace")[:800]
             except Exception:
                 err = ""
-            self._send_json({"error": f"upstream {e.code}: {err}"}, 502)
+            self._send_json({"error": f"upstream {e.code}: {err}"}, e.code if 400 <= e.code < 500 else 502)
             return
         except Exception as e:
             self._send_json({"error": "upstream unavailable: " + str(e)}, 502)
@@ -2454,7 +2454,7 @@ class H(BaseHTTPRequestHandler):
             try:
                 up = urllib.request.urlopen(req, timeout=CLOUD_TIMEOUT)
             except urllib.error.HTTPError as e:
-                self._send_json({"error": f"upstream {e.code}: {e.read().decode('utf-8', 'replace')[:800]}"}, 502)
+                self._send_json({"error": f"upstream {e.code}: {e.read().decode('utf-8', 'replace')[:800]}"}, e.code if 400 <= e.code < 500 else 502)
                 return
             except Exception as e:
                 self._send_json({"error": str(e)}, 502)
