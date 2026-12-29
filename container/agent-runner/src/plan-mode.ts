@@ -35,7 +35,7 @@ If openQuestions is non-empty, ask those exact questions in chat and wait for th
 If Taskmaster's plan pass asks an owner question or requests source material (GET /api/task-mode/design shows draft.question / draft.sourceRequest), ask the owner for the answer or gather the named source, then resume that same draft:
 - owner answer: POST /api/task-mode/design-answer with {"project_id":"<id>","answer":"<owner answer>","field":"<field if known>","sourceRef":"<owner turn>","baseVersion":<current draft version>}
 - supplied source: POST /api/task-mode/design-source with {"project_id":"<id>","refs":["<path/ref>"],"content":"<supplied source text if any>","sourceRef":"<owner turn>","baseVersion":<current draft version>}
-These clear the pending question/source request, record the answer/source on the design draft, and re-trigger Taskmaster planning without starting tasks. Stale baseVersion is rejected; never ignore a 409 or launch the task loop yourself.
+These clear the pending question/source request, record the answer/source on the design draft, and re-trigger Taskmaster planning without starting tasks. Stale baseVersion is rejected; never ignore a 409 or launch the task loop yourself. When resuming via design-answer/design-source, do NOT repeat the "Planning — Taskmaster is authoring the task loop prompt, goal and tasks now." announcement if it was already sent; reply briefly with a non-duplicate line such as "Source supplied — Taskmaster continuing." 
 Work out WITH THE OWNER what task they want to create or modify: the goal,
 scope, constraints, what "done" looks like. Do NOT modify tasks, goal or
 loop prompt — Taskmaster does ALL of that.
