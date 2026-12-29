@@ -280,6 +280,24 @@ export function killSyncAgents(agentName?: string): number {
   return n;
 }
 
+export function killSyncAgentAttempt(attemptId: string): boolean {
+  if (!attemptId) return false;
+  for (const [child, name] of activeSyncChildren) {
+    if (name !== 'task-loop') continue;
+    const job = activeSyncJobs.get(child);
+    if (!job || job.id !== attemptId) continue;
+    try {
+      if (child.exitCode === null && !child.killed) {
+        child.kill('SIGTERM');
+        const t = setTimeout(() => { try { if (child.exitCode === null) child.kill('SIGKILL'); } catch { /* gone */ } }, 2500);
+        if (typeof (t as any).unref === 'function') (t as any).unref();
+        return true;
+      }
+    } catch { /* already gone */ }
+  }
+  return false;
+}
+
 export function runSubAgentSync(input: AgentRunInput): Promise<{ content: string; exitCode: number | null; status?: string | null; error?: string | null }> {
   return new Promise((resolve) => {
     const exe = input.executable ?? DEFAULT_EXECUTABLE;

@@ -61,7 +61,8 @@ import {
 } from './config.js';
 import { readGoalHeartbeatConfig, writeGoalHeartbeatConfig, type GoalHeartbeatConfig } from './goal-heartbeat.js';
 import { syncTaskLoopTask, getTaskLoopStatus, ensureTaskLoopTask, stopTaskLoop } from './task-loop.js';
-import { isCloudModel, getCloudWorkersLimit } from './task-cloud-capacity.js';
+import { canStartTaskPlan } from './task-pass.js';
+import { getCloudWorkersLimit } from './task-cloud-capacity.js';
 import { getDeepResearchStatus, startDeepResearch, resetDeepResearchStatus } from './deep-research.js';
 import { normalizeTaskStatus, verifyTaskCompletion } from './work-task-gate.js';
 import { parseDefinitionOfDone } from './definition-of-done.js';
@@ -874,31 +875,16 @@ function getEnrichedTaskLoopStatus(): any {
   });
   const tmModel = (getRouterState('taskmaster:model') || '').replace(/^local:/, '').trim();
   const modelStatus = getTaskmasterModelStatus();
-  const workerModel = String(base?.model || getRouterState('task-loop:model') || '').replace(/^local:/, '').trim();
   let waiting: any = null;
   try {
     const raw = getRouterState('taskmaster:waiting');
     const parsed = raw ? JSON.parse(raw) : null;
     if (parsed && parsed.active) waiting = parsed;
   } catch { /* best effort */ }
-  const localActiveWorkers = Number.isFinite(Number(base?.activeLocalAttempts))
-    ? Number(base.activeLocalAttempts)
-    : workers.filter((w: any) => !w?.cloud).length;
-  const activeWorkers = localActiveWorkers > 0;
-  const activeChecks = base?.phase === 'testing' && (base?.busy === true || base?.waitingReason === 'checking');
-  const modelsDiffer = !!tmModel && !!workerModel && tmModel.toLowerCase() !== workerModel.toLowerCase() && !isCloudModel(tmModel);
-  const pendingRepairs = Array.isArray(base?.pendingRepair) ? base.pendingRepair.length : 0;
-  if (!waiting && pendingRepairs > 0 && (activeWorkers || activeChecks) && modelsDiffer) {
-    waiting = {
-      active: true,
-      kind: 'reassessment',
-      reason: 'waiting_for_workers_and_checks',
-      model: tmModel,
-      since: Date.now(),
-      waitFor: 'task_loop_idle',
-      available: modelStatus?.available ?? null,
-      detail: `Taskmaster reassessment is batched after active work (${workers.length} worker/check) to avoid a model swap`,
-    };
+  // A worker's presence says nothing about a pending replan. Use the
+  // coordinator's durable wait reason or a live planner capacity wait.
+  if (!waiting && !base?.busy && base?.stage === 'replan' && base?.passWait) {
+    waiting = { active: true, kind: 'reassessment', model: tmModel, ...base.passWait };
   }
   const designRevision = design ? {
     revision: design.version,
@@ -2095,6 +2081,9 @@ async function handleSettings(res: http.ServerResponse): Promise<void> {
     taskLoopModel: getRouterState('task-loop:model') || '',
     taskLoopWorkers: Number(getRouterState('task-loop:workers') || '1') === 2 ? 2 : 1,
     taskLoopCloudWorkers: getCloudWorkersLimit(),
+    taskLoopVulkanAutoRetry: getRouterState('task-loop:vulkan-auto-retry') !== '0',
+    taskLoopVulkanRetryAfter: 1, // Legacy UI readback. No individual early dispatch.
+    taskLoopPolicy: 'two_pass',
     // Which model runs the plan-mode planning stage: atlas (default) or vulkan.
     planModel: (getRouterState('plan:model') || 'atlas') === 'vulkan' ? 'vulkan' : 'atlas',
     // One-tap escalation: while on, Atlas (the chat/background seat) runs the
@@ -2265,6 +2254,9 @@ if (body.taskLoopModel !== undefined) {
   if (body.taskLoopCloudWorkers !== undefined) {
     setRouterState('task-loop:cloud-workers', String(getCloudWorkersLimit(body.taskLoopCloudWorkers)));
   }
+  if ((body as any).taskLoopVulkanAutoRetry !== undefined) {
+    setRouterState('task-loop:vulkan-auto-retry', (body as any).taskLoopVulkanAutoRetry ? '1' : '0');
+  }
   if (body.planModel !== undefined) {
     // Plan-stage model: 'vulkan' hands the whole plan-mode planning stage to
     // the step-up; anything else resets it to Atlas.
@@ -2414,20 +2406,8 @@ if (body.taskLoopModel !== undefined) {
     }
     setRouterState('local:subagent_model', atlasPick);
   }
-  // Runner (backend) selection. When Strata, atlas/vulkan are hard-pinned to the
-  // two locked Strata models (Qwen4 seat / Flash-4bit escalation) and cannot be
-  // changed from the app. Other runners keep their existing models.
-  if (body.runner !== undefined) {
-    const runner = String(body.runner || 'ollama');
-    setRouterState('backend:runner', runner);
-    if (runner === 'strata') {
-      setRouterState('atlas:model', 'qwen4-35b-a3b-ud-q4_k_xl');
-      setRouterState('vulkan:model', 'qwen3.8-flash-next-unsloth-ud-q4_k_xl');
-      // Atlas handles its own tool calls now (Qwen4 is fast + a 35B formats them
-      // better than a small iris model); point the toolcall agent at Qwen4 too.
-      setRouterState('local:subagent_model', 'qwen4-35b-a3b-ud-q4_k_xl');
-    }
-  }
+  // The backend is independent from all dashboard role selections.
+  if (body.runner !== undefined) setRouterState('backend:runner', String(body.runner || 'ollama'));
   if (body.atlasCtx !== undefined) {
     setRouterState('local:atlas_ctx', String(body.atlasCtx || ''));
   }
@@ -2506,8 +2486,12 @@ if (body.taskLoopModel !== undefined) {
     // the row and the <select> drifted apart; the runner reads this exact value.
     setRouterState('thinking', String(body.thinking));
   }
+  const taskSettingsChanged = body.atlasModel !== undefined || body.taskmasterModel !== undefined
+    || body.vulkanModel !== undefined || body.taskLoopModel !== undefined || body.taskLoopWorkers !== undefined
+    || body.taskLoopCloudWorkers !== undefined || (body as any).taskLoopVulkanAutoRetry !== undefined;
+  if (taskSettingsChanged && getActivePlan()?.loop_enabled) syncTaskLoopTask();
   // Track whether any router-state settings were saved
-  const hadRouterState = body.planModel !== undefined || body.escalateVulkan !== undefined ||
+  const hadRouterState = taskSettingsChanged || body.planModel !== undefined || body.escalateVulkan !== undefined ||
     body.runner !== undefined || body.hybridPrivacy !== undefined || body.localPrivateModel !== undefined ||
     body.vulkanModel !== undefined || body.supervisorModel !== undefined || body.drivingForce !== undefined ||
     body.irisModel !== undefined || body.artemisModel !== undefined ||
@@ -5046,8 +5030,8 @@ export function startStatusServer(d: StatusDeps): void {
             // No local Strata models on this box: wire the seats to the free cloud helper
             // so first chat works. The shim also falls back to this endpoint for Strata names.
             for (const key of [
-              'atlas:model', 'model:owner@local', 'vulkan:model', 'artemis:model', 'sentry:model',
-              'iris:model', 'taskmaster:model', 'task-loop:model', 'local:subagent_model',
+              'model:owner@local', 'artemis:model', 'sentry:model',
+              'iris:model', 'local:subagent_model',
               'council:skeptic_model', 'council:pragmatist_model', 'council:synthesist_model',
             ]) {
               try { setRouterState(key, ref); } catch { /* ignore */ }
@@ -5922,7 +5906,7 @@ export function startStatusServer(d: StatusDeps): void {
       // hits START (/api/task-loop). GET state; POST {enabled}|{toggle}.
       const taskModeNow = () => getRouterState('task:mode') === '1';
       const taskPhaseNow = () => getRouterState('task:phase') || (taskModeNow() ? 'planning' : '');
-      const planModelNow = () => getRouterState('taskmaster:model') || getRouterState('vulkan:model') || 'taskmaster';
+      const planModelNow = () => getRouterState('taskmaster:model') || '';
       const planExecModelNow = () => 'atlas';
       const enableTaskMode = () => {
         setRouterState('task:mode', '1');
@@ -6372,7 +6356,7 @@ export function startStatusServer(d: StatusDeps): void {
         const enabled = body.enabled !== undefined ? !!body.enabled : (body.armedAt || body.armAt || body.inMinutes !== undefined ? true : prevEnabled);
         if (enabled) {
           const activeTasks = getWorkTasks().filter((t) => t.project_id === active.id);
-          if (activeTasks.length > 0 && activeTasks.every((t) => ['completed', 'cancelled', 'review'].includes(t.status))) {
+          if (!canStartTaskPlan(activeTasks.map(t => t.status), getTaskLoopStatus().verified)) {
             return error(res, 'plan is complete — reopen or add tasks before starting the loop', 400);
           }
         }

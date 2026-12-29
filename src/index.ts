@@ -17,7 +17,7 @@ import {
   getChannelFactory,
   getRegisteredChannelNames,
 } from './channels/registry.js';
-import { runAgent, killCurrentAgent, cancelCurrentTurn, CallbackMap, runSubAgentBackground, runSubAgentSync, killSyncAgents, setActivityPublisher, setStreamPublisher, isForegroundTurnActive, getLiveJobs, touchAgentStatus } from './agent-spawn.js';
+import { runAgent, killCurrentAgent, cancelCurrentTurn, CallbackMap, runSubAgentBackground, runSubAgentSync, killSyncAgents, killSyncAgentAttempt, setActivityPublisher, setStreamPublisher, isForegroundTurnActive, getLiveJobs, touchAgentStatus } from './agent-spawn.js';
 import { setTaskLoopDeps, handleTaskLoopUserReply, syncTaskLoopTask, stopTaskLoop, getTaskLoopStatus, runDeclaredHostCheck } from './task-loop.js';
 import { setDeepResearchDeps, handleDeepResearchChatCommand } from './deep-research.js';
 import { readGoalHeartbeatConfig, writeGoalHeartbeatConfig } from './goal-heartbeat.js';
@@ -112,10 +112,12 @@ import { isChatLocked, getChatLock, refreshChatLocks } from './chat-lock.js';
 import { renderTaskmasterSkills, saveTaskmasterSkills } from './taskmaster-skills.js';
 import { normalizeTaskVerification, classifyTaskKind } from './task-verification.js';
 import { loadScaffold, getDraft, createDraft, deriveTaskHarness, validateHarness, type BriefDraft, type HostBindingContext } from './taskmaster-scaffold.js';
-import { ensureDesignDraft, saveDesignDraft, validateRunDesign, validateAssignment, validateRepair, assignmentToTaskItem, getDesignDraft, type RunDesign } from './taskmaster-design.js';
-import { publishDesignRevision, publishAssignmentRevision, getPublishedDesign, getPublishedAssignments } from './taskmaster-store.js';
+import { ensureDesignDraft, saveDesignDraft, validateRunDesign, validateAssignment, validateDependencyGraph, assignmentToTaskItem, type RunDesign } from './taskmaster-design.js';
+import { publishDesignRevision, publishAssignmentRevision, getPublishedAssignments } from './taskmaster-store.js';
 import { doneRequirementIds } from './definition-of-done.js';
-import { isCloudModel, acquireCloudSlot, type CloudSlot } from './task-cloud-capacity.js';
+import { taskModel, canStartTaskPlan } from './task-pass.js';
+import { requestRepairs } from './task-replan.js';
+import { isCloudModel, getCloudWorkersLimit, tryAcquireCloudSlot, waitForCloudCapacity, cloudCapacitySnapshot, type CloudSlot } from './task-cloud-capacity.js';
 import { captureScreenshotFromSecurityApp, captureWebcamFromSecurityApp, readHostImage } from './capture.js';
 import {
   myHostname,
@@ -1490,9 +1492,9 @@ export function buildAgentCallbacks(bound?: { attemptId?: string; taskId?: strin
           }
         }
         if (!active) return { ok: false, error: 'no active plan — load/switch a plan first' };
-        // Refuse to "execute" a plan that has no runnable tasks left.
+        // Use the same verification gate as the dashboard.
         const activeTasks = getWorkTasks().filter((t) => t.project_id === active!.id);
-        if (activeTasks.length > 0 && activeTasks.every((t) => ['completed', 'cancelled', 'review'].includes(t.status))) {
+        if (!canStartTaskPlan(activeTasks.map(t => t.status), getTaskLoopStatus().verified)) {
           return { ok: false, error: 'plan is complete — reopen or add tasks before starting the loop' };
         }
         const patch: any = { loop_enabled: 1, loop_armed_at: null };
@@ -1574,8 +1576,8 @@ export function buildAgentCallbacks(bound?: { attemptId?: string; taskId?: strin
           '- No prose outside the JSON.',
         ].filter(Boolean).join('\n');
         const model = (typeof args?.model === 'string' && args.model.trim())
-          || process.env.BREAKDOWN_MODEL
-          || 'qwen4-35b-a3b-unlocked';
+          || process.env.BREAKDOWN_MODEL || taskModel('Taskmaster');
+        if (!model) throw Error('Select a Taskmaster model in the dashboard.');
         const out = await runSubAgentSync({
           agent: 'breakdown',
           prompt,
@@ -3385,17 +3387,19 @@ const TASKMASTER_HOST_TOOLS = new Set<string>([
   'slack', 'trello',
 ]);
 const TASKMASTER_HOST_CHECK_OPERATIONS = new Set<string>([
-  'project.build', 'targeted-test', 'fullTest', 'project.fullTest', 'vitest.targeted', 'artifact.check', 'shell.command',
+  'project.build', 'targeted-test', 'fullTest', 'project.fullTest', 'vitest.targeted', 'artifact.check',
 ]);
 const TASKMASTER_REVIEW_OPERATIONS = new Set<string>(['review_draft', 'observe']);
 
 function buildHostCapabilityMenu(): string {
   return [
     '# Host capability catalog (generic Warden host)',
-    'Use only the worker tools and stage operations listed here. Never invent a tool, operation or permission. Explicit empty scope.write and scope.tools arrays are valid.',
+    'Use only the tools and operations below. Assign an editing worker every file or directory needed in scope.write and grant Edit or Write in scope.tools.',
+    'A request to fix failures is editing work even at a final check. Include the implementation, test or config paths actually needed. Use concrete project-relative paths, no globs or worker note files.',
+    'Only pure verification or work outside the project files may have empty scope.write. HostCheck verifies. Place repairs on a scoped editing assignment.',
     'Worker tools: ' + [...TASKMASTER_HOST_TOOLS].join(', '),
     'Host-bound stage operations:',
-    '- host_check: project.build, targeted-test, fullTest, project.fullTest, vitest.targeted, artifact.check, shell.command',
+    '- host_check: project.build, targeted-test, fullTest, project.fullTest, vitest.targeted, artifact.check',
     '- review: review_draft, observe',
     '- observe: review_draft, observe',
     'Review/observe stages are judged by the host at acceptance and cannot request shell commands. Full-suite operations are only valid on final breadth.',
@@ -3575,8 +3579,7 @@ export function isCloudModelName(model: string): boolean {
 export function planningWorkerProfile(): { model: string; provider: 'cloud' | 'local' | 'unset'; context: string } {
   let active: any = null;
   try { active = getActivePlan(); } catch { /* no active project */ }
-  const raw = String(active?.loop_model || getRouterState('task-loop:model') || getRouterState('atlas:model') || '')
-    .replace(/^local:/, '').trim();
+  const raw = taskModel('Atlas', active?.loop_model);
   let context = '';
   if (raw) {
     for (const [mk, ck] of [['atlas:model', 'local:atlas_ctx'], ['vulkan:model', 'local:vulkan_ctx'], ['taskmaster:model', 'local:taskmaster_ctx']]) {
@@ -3633,14 +3636,70 @@ function scheduleDeferredTaskmasterPlanning(delayMs = 5000): void {
   if (typeof tmPlanningDeferTimer?.unref === 'function') tmPlanningDeferTimer.unref();
 }
 
+let planningGeneration = 0;
+
+function taskmasterTimeoutMs(kind: 'planning' | 'reassessment'): number {
+  const specificKey = kind === 'reassessment' ? 'TASKMASTER_REASSESS_TIMEOUT_MS' : 'TASKMASTER_PLANNING_TIMEOUT_MS';
+  const specific = Number(process.env[specificKey]);
+  const shared = Number(process.env.TASKMASTER_TIMEOUT_MS);
+  const raw = Number.isFinite(specific) && specific > 0 ? specific
+    : (Number.isFinite(shared) && shared > 0 ? shared : 30 * 60 * 1000);
+  return Math.max(60_000, Math.floor(raw));
+}
+
+type PlannerResult = { content: string; exitCode: number | null; error?: string | null };
+async function taskmasterCall(projectId: string, kind: 'planning' | 'reassessment', label: string,
+    current: () => boolean, invoke: (model: string) => Promise<PlannerResult>, signal?: AbortSignal): Promise<PlannerResult> {
+  const alive = () => !signal?.aborted && current();
+  if (!alive()) throw Error('Taskmaster request cancelled');
+  let model = taskModel('Taskmaster');
+  if (!model) throw Error('Select the Taskmaster model in the dashboard.');
+  let slot: CloudSlot | null = null;
+  try {
+    if (isCloudModel(model)) {
+      const until = Date.now() + 60_000;
+      while (alive()) {
+        model = taskModel('Taskmaster');
+        if (!model) throw Error('Select the Taskmaster model in the dashboard.');
+        if (!isCloudModel(model)) break;
+        if (!getCloudWorkersLimit()) throw Error('Cloud capacity is disabled.');
+        slot = tryAcquireCloudSlot({ kind, model, projectId, label });
+        if (slot) break;
+        if (Date.now() >= until) throw Error('Taskmaster cloud seat wait timed out');
+        writeTaskmasterWaiting(kind, 'waiting_for_cloud_capacity', {
+          model, available: true, waitFor: 'cloud_capacity', detail: label,
+        });
+        await waitForCloudCapacity(1000, signal ?? new AbortController().signal);
+      }
+    }
+    if (!isCloudModel(model)) {
+      const active = taskLoopActiveLoad();
+      if (active.active && taskmasterModelsDiffer(model, active.workerModel)) throw Error('Local model is in use');
+    }
+    if (!alive()) throw Error('Taskmaster request cancelled');
+    if (getTaskmasterWaiting()?.kind === kind) clearTaskmasterWaiting();
+    const result = await invoke(model);
+    if (!alive()) throw Error('Discarded superseded Taskmaster reply');
+    if (result.error || (result.exitCode != null && result.exitCode !== 0)) {
+      throw Error(String(result.error || `Taskmaster exited ${result.exitCode}`));
+    }
+    return result;
+  } finally {
+    slot?.release();
+    if (current() && getTaskmasterWaiting()?.kind === kind) clearTaskmasterWaiting();
+  }
+}
+
 async function runTaskmasterPlanning(): Promise<void> {
+  const generation = ++planningGeneration;
+  const current = () => generation === planningGeneration;
+  let started = false;
   let workerSummary = '';
   let beforePlanSnap = '';
   let targetIdFinal = '';
   let appliedTaskCount = 0;
   let planFailed = false;
   let tmHeartbeat: any = null;
-  let tmCloudSlot: CloudSlot | null = null;
   let tmLabel = 'planning — authoring task loop prompt & goal';
   try {
     const targetId = (getRouterState('task:project_id') || '').trim();
@@ -3678,7 +3737,7 @@ async function runTaskmasterPlanning(): Promise<void> {
         const pr = getProject(active.id);
         const ps = pr ? `${pr.id}:${pr.name}:${pr.loop_prompt || ''}:${pr.description || ''}` : '';
         const ts = getWorkTasks().filter((t) => t.project_id === active.id)
-          .map((t) => `${t.id}:${t.status}:${t.title}:${t.definition_of_done || ''}:${Number(t.position) || 0}:${t.description || ''}`)
+          .map((t) => `${t.id}:${t.status}:${t.title}:${t.definition_of_done || ''}:${Number(t.position) || 0}:${t.description || ''}:${t.harness || ''}:${t.depends_on || ''}`)
           .sort().join('||');
         return ps + '###' + ts;
       } catch { return ''; }
@@ -3688,6 +3747,7 @@ async function runTaskmasterPlanning(): Promise<void> {
     setRouterState('taskmaster:mode', taskmasterV2 ? 'v2' : 'legacy');
     const model = normalizeTaskmasterModelName(getRouterState('taskmaster:model'));
     const available = await refreshTaskmasterModelStatus(model, true);
+    if (!current()) return;
     if (!available.available) {
       writeTaskmasterWaiting('planning', 'model_unavailable', {
         model, available: false, detail: available.reason || 'Taskmaster model unavailable',
@@ -3711,22 +3771,6 @@ async function runTaskmasterPlanning(): Promise<void> {
     clearTaskmasterWaiting('model_unavailable');
     clearTaskmasterWaiting('waiting_for_workers_and_checks');
     clearTaskmasterWaiting('cloud_capacity_unavailable');
-    if (planningCloud) {
-      try {
-        tmCloudSlot = await acquireCloudSlot({
-          kind: 'planning',
-          model,
-          label: `planning ${active.id}`,
-          projectId: active.id,
-        });
-      } catch (err: any) {
-        writeTaskmasterWaiting('planning', 'cloud_capacity_unavailable', {
-          model, available: true,
-          detail: String(err?.message || err).slice(0, 240),
-        });
-        throw err;
-      }
-    }
     logger.info({ model, taskmasterV2, briefingChars: briefing.length, hasContract: !!contract }, 'task mode: running isolated Taskmaster planning (2 passes)');
     // Ground truth is attached verbatim from the contract's declared sources —
     // never re-typed by a model. Resolved once and passed to BOTH passes.
@@ -3734,6 +3778,7 @@ async function runTaskmasterPlanning(): Promise<void> {
     if (contract) {
       try {
         const gt = await resolveContractGroundTruth(contract, WORKSPACE_ROOT);
+        if (!current()) return;
         groundTruthText = gt.text;
         if (gt.errors.length) logger.warn({ errors: gt.errors }, 'task mode: ground truth resolution warnings');
       } catch (err) { logger.warn({ err }, 'task mode: ground truth resolution failed'); }
@@ -3756,7 +3801,7 @@ async function runTaskmasterPlanning(): Promise<void> {
     if (typeof (tmHeartbeat as any).unref === 'function') (tmHeartbeat as any).unref();
 
     const runTm = async (pass: 'plan' | 'tasks', passPrompt: string): Promise<string> => {
-      const r = await runSubAgentSync({
+      const r = await taskmasterCall(active.id, 'planning', `planning ${pass} ${active.id}`, current, model => runSubAgentSync({
         agent: 'taskmaster',
         prompt: `[TASKMASTER_PASS:${pass}]\n${passPrompt}`,
         model,
@@ -3765,9 +3810,9 @@ async function runTaskmasterPlanning(): Promise<void> {
         chatJid: OWNER_JID,
         groupFolder: 'owner',
         isMain: true,
-        timeoutMs: 20 * 60 * 1000,
-        callbacks: buildAgentCallbacks(),
-      } as any);
+        timeoutMs: taskmasterTimeoutMs('planning'),
+        tools: [], callbacks: buildAgentCallbacks(),
+      } as any));
       return String(r.content || '').trim();
     };
 
@@ -3809,7 +3854,7 @@ async function runTaskmasterPlanning(): Promise<void> {
         }
       }
     } catch { /* ignore invalid checkpoint */ }
-    const MAX_CORRECTIONS = 2;
+    const MAX_CORRECTIONS = 1;
     let plan: any = null;
     let rawPlanText = '';
     let lastPlanErrors: string[] = [];
@@ -3878,13 +3923,17 @@ async function runTaskmasterPlanning(): Promise<void> {
         const designErrors = plan.kind === 'design'
           ? validateRunDesign(plan.run)
           : (plan.run !== undefined ? ['when "run" is present, kind must be "design"'] : []);
-        if (designErrors.length) logger.warn({ errors: designErrors }, 'task mode: Taskmaster pass 1 design warnings (non-blocking)');
+        if (designErrors.length) {
+          lastPlanErrors = designErrors;
+          if (attempt >= MAX_CORRECTIONS) throw Error(designErrors.join(' / '));
+          continue;
+        }
         break;
       }
       logger.info({ pass: 'plan', chars: rawPlanText.length, taskmasterV2 }, 'task mode: Taskmaster pass 1 done');
       if (plan.kind === 'design' && plan.run && typeof plan.run === 'object') {
         const runErrors = validateRunDesign(plan.run);
-        if (runErrors.length) logger.warn({ errors: runErrors }, 'task mode: Taskmaster run design warnings (non-blocking)');
+        if (runErrors.length) throw Error(runErrors.join(' / '));
         runDesign = plan.run as RunDesign;
         designDraft.run = runDesign;
         designDraft.draft = String(plan.draft || '');
@@ -3892,7 +3941,6 @@ async function runTaskmasterPlanning(): Promise<void> {
         designDraft.sourceRequest = undefined;
         designDraft.version = (designDraft.version || 0) + 1;
         saveDesignDraft(designDraft);
-        publishDesignRevision(active.id, designDraft.version, designDraft.draftId, runDesign);
       }
       if (taskmasterV2 && !runDesign) throw new Error('Taskmaster v2 requires a validated run design');
       newPrompt = typeof plan.loop_prompt === 'string' ? plan.loop_prompt.trim() : '';
@@ -3948,7 +3996,7 @@ async function runTaskmasterPlanning(): Promise<void> {
       `# Taskmaster scaffold draft\n${JSON.stringify({ briefId: draft.briefId, briefRevision: draft.briefRevision, gist: draft.gist, ownerConstraints: draft.ownerConstraints, openQuestions: draft.openQuestions, answers: draft.answers })}`,
       buildHostCapabilityMenu(),
       `# Scaffold rules\nUse the host scaffold/check catalog; do not invent commands or checks. Each task's test_command/description must follow the task kind (docs: artifact/content check only; incremental: targeted tests + build; final: full suite only).`,
-      `# Concurrency\nUp to ${workerLimit} worker(s) may run simultaneously. Two ready tasks run together only when both declare valid scopes and their writes do not overlap the other task's reads or writes. Give every task precise project-relative read/write scopes; use depends_on for shared files, builds, generated outputs, databases or integration work; put final/full-build tasks last.`,
+      `# Concurrency\nUp to ${workerLimit} worker(s) may run simultaneously. Two ready tasks run together only when both declare valid scopes and their writes do not overlap the other task's reads or writes. Give every task precise project-relative read/write scopes; add a dependency only when a consumer requires the output of a producer. Use shared/exclusive resources for temporary contention. All execution starts with Atlas. Never mark a task for direct escalation, put final/full-build tasks last.`,
       `# Project handover\nProject: ${active.name} (${active.id})\nExisting open/review tasks:\n${handoverTasks.length ? handoverTasks.join('\n') : '(none)'}\nExisting open tasks are preserved by default when omitted. To revise an existing task, return it with "existing_id":"<id>". To retire one, return it with "existing_id":"<id>" and "disposition":"retire". Do not duplicate an existing task under a new title.`,
       ...(skillBlock ? [`# Skills\n${skillBlock}`] : []),
       ...(contractText ? [`# Plan contract (keep every constraint and the output contract)\n${contractText}`] : []),
@@ -4006,9 +4054,30 @@ async function runTaskmasterPlanning(): Promise<void> {
         for (const ass of a) {
           errs.push(...validateAssignment(ass, runDesign));
           errs.push(...validateAssignmentCapabilities(ass));
+          // Placement is a host decision. Ignore legacy direct-to-Vulkan hints.
+          if (ass && typeof ass === 'object') ass.worker = 'local';
         }
+        const assigned = new Set(a.map(ass => String(ass?.ref || '')));
+        const covered = new Set(a.flatMap(ass => Array.isArray(ass?.criterionIds) ? ass.criterionIds : []));
+        for (const row of getWorkTasks().filter(t => t.project_id === active.id && t.status !== 'cancelled')) {
+          if (assigned.has(row.id) || a.some(ass => ass?.existing_id === row.id)) continue;
+          try {
+            const h = JSON.parse(row.harness || '{}');
+            for (const requirement of h.requirements || []) covered.add(requirement.criterion);
+          } catch { /* no usable binding */ }
+        }
+        for (const outcome of runDesign?.outcomes ?? []) {
+          for (const criterion of outcome.criteria) {
+            if (!covered.has(criterion.id)) errs.push(`No assignment covers ${criterion.id} (${outcome.id})`);
+          }
+        }
+        const known = getWorkTasks().filter(t => t.project_id === active.id && t.status !== 'cancelled' && !assigned.has(t.id));
+        errs.push(...validateDependencyGraph([...a, ...known.map(t => ({ ref: t.id, dependsOn: [] }))]));
         if (errs.length) {
-          logger.warn({ errors: errs }, 'task mode: Taskmaster pass 2 assignment warnings (non-blocking)');
+          lastTaskErrors = [...new Set(errs)];
+          savePlanningCheckpoint({ taskPlan, rawTasksText, lastTaskErrors, nextAttempt: attempt + 1 });
+          if (attempt >= MAX_CORRECTIONS) throw Error(`Assignments invalid: ${lastTaskErrors.join(' / ')}`);
+          continue;
         }
       }
       break;
@@ -4022,6 +4091,10 @@ async function runTaskmasterPlanning(): Promise<void> {
     const normalizeItems = (items: any[]): void => {
       for (const it of items) {
         if (!it || typeof it !== 'object') continue;
+        if (it._harness) {
+          if (Array.isArray(it.subtasks)) normalizeItems(it.subtasks);
+          continue;
+        }
         const n = normalizeTaskVerification({
           title: typeof it.title === 'string' ? it.title : '',
           description: typeof it.description === 'string' ? it.description : '',
@@ -4029,7 +4102,7 @@ async function runTaskmasterPlanning(): Promise<void> {
         });
         it.description = n.description;
         it.test_command = n.test_command;
-        if (!it._harness) it._harness = buildScaffoldHarnessForItem(it, active.id, draft);
+        it._harness = buildScaffoldHarnessForItem(it, active.id, draft);
         if (Array.isArray(it.subtasks) && it.subtasks.length) normalizeItems(it.subtasks);
       }
     };
@@ -4051,6 +4124,7 @@ async function runTaskmasterPlanning(): Promise<void> {
     }
     // Verify nothing changed while Taskmaster ran, then commit the entire
     // plan (goal/prompt, task edits, new tasks, dependencies) atomically.
+    if (!current()) return;
     const currentActive = getProject(active.id);
     const curPid = (getRouterState('task:project_id') || '').trim();
     const curRevision = getRouterState('task:briefing_revision') || '';
@@ -4060,11 +4134,13 @@ async function runTaskmasterPlanning(): Promise<void> {
         || String((currentActive as any).plan_contract || '') !== contractRawStart) {
       throw new Error('planning aborted: project, briefing or contract changed while Taskmaster was running');
     }
+    if (!current()) return;
     const tx = getDb().transaction(() => {
+      if (runDesign) publishDesignRevision(active.id, designDraft.version, designDraft.draftId, runDesign);
       updateProject(active.id, { loop_prompt: newPrompt, description: newGoal });
       const normTitle = (v: unknown) => String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
       const openBefore = getWorkTasks().filter((t) =>
-        t.project_id === active.id && !['completed', 'review', 'cancelled'].includes(t.status));
+        t.project_id === active.id && !['completed', 'cancelled'].includes(t.status));
       const openById = new Map(openBefore.map((t) => [t.id, t]));
       const openByTitle = new Map<string, typeof openBefore>();
       for (const t of openBefore) {
@@ -4168,15 +4244,27 @@ async function runTaskmasterPlanning(): Promise<void> {
         });
       };
       createTree(rootTasks, null);
+      const projectRows = getWorkTasks().filter(t => t.project_id === active.id && t.status !== 'cancelled');
+      const known = new Set(projectRows.map(t => t.id));
       for (const pd of pendingDeps) {
-        const ids = pd.refs.map((r) => refMap.get(r) || (/^wtask-/.test(r) ? r : '')).filter(Boolean);
-        if (ids.length) updateWorkTask(pd.taskId, { depends_on: JSON.stringify(ids) } as any);
+        const ids = pd.refs.map(ref => {
+          const id = refMap.get(ref) || ref;
+          if (!known.has(id)) throw Error(`Unknown dependency ${ref}`);
+          return id;
+        });
+        updateWorkTask(pd.taskId, { depends_on: JSON.stringify([...new Set(ids)]) } as any);
       }
+      const graph = getWorkTasks().filter(t => known.has(t.id)).map(t => ({
+        ref: t.id, dependsOn: t.status === 'completed' ? [] : t.depends_on || [],
+      }));
+      const issues = validateDependencyGraph(graph);
+      if (issues.length) throw Error(issues.join(' / '));
     });
     tx();
     workerSummary = `Pass 1 wrote task loop prompt (${newPrompt.length} chars) + goal (${newGoal.length} chars); pass 2 applied ${appliedTaskCount} task change(s).`;
     logger.info({ projectId: active.id, tasksApplied: appliedTaskCount }, 'task mode: committed Taskmaster two-pass plan');
   } catch (err) {
+    if (!current()) return;
     if ((err as any)?.taskmasterInputNeeded) {
       // Source request / owner question already delivered as the single
       // automation message; do not also emit a "planning FAILED" duplicate.
@@ -4188,7 +4276,7 @@ async function runTaskmasterPlanning(): Promise<void> {
     logger.warn({ err }, 'task mode: Taskmaster planning failed');
   } finally {
     if (tmHeartbeat) clearInterval(tmHeartbeat);
-    try { tmCloudSlot?.release(); } catch { /* ignore */ }
+
   }
 
   // CHANGE CHECK: only "Plan authored" when the whole two-pass plan applied.
@@ -4197,7 +4285,7 @@ async function runTaskmasterPlanning(): Promise<void> {
     const pr = getProject(targetIdFinal);
     const ps = pr ? `${pr.id}:${pr.name}:${pr.loop_prompt || ''}:${pr.description || ''}` : '';
     const ts = getWorkTasks().filter((t) => t.project_id === targetIdFinal)
-      .map((t) => `${t.id}:${t.status}:${t.title}:${t.definition_of_done || ''}:${Number(t.position) || 0}:${t.description || ''}`)
+      .map((t) => `${t.id}:${t.status}:${t.title}:${t.definition_of_done || ''}:${Number(t.position) || 0}:${t.description || ''}:${t.harness || ''}:${t.depends_on || ''}`)
       .sort().join('||');
     planChanged = !planFailed && appliedTaskCount > 0 && (ps + '###' + ts) !== beforePlanSnap;
   } catch { /* best effort */ }
@@ -4227,6 +4315,7 @@ async function runTaskmasterPlanning(): Promise<void> {
       setRouterState('task:handoff_confirmed', '0');
       setRouterState('task:plan_requested', '');
       syncTaskLoopTask();
+      started = true;
       logger.info({ projectId: targetIdFinal }, 'task mode: committed plan auto-started task loop');
     } catch (err) {
       logger.warn({ err }, 'task mode: failed to auto-start task loop after commit');
@@ -4242,7 +4331,7 @@ async function runTaskmasterPlanning(): Promise<void> {
   // Hand the result back to Atlas (the seat) — Atlas tells the owner.
   try {
     const content = planChanged
-      ? `Taskmaster finished the plan update.${workerSummary ? ` Summary: ${workerSummary}` : ''} Report to the owner what changed and ask whether to start it (yes / hit START).`
+      ? `Taskmaster finished the plan update.${workerSummary ? ` Summary: ${workerSummary}` : ''} ${started ? 'The task loop started automatically. Report progress without asking for Start.' : 'Auto-start failed. Report the startup issue.'}`
       : planFailed
         ? `Taskmaster planning FAILED: ${workerSummary || 'unknown error'}. Nothing was written to any project/task. Do NOT say the plan was authored and do NOT ask to start the loop. Tell the owner planning failed and include this error.`
         : `Taskmaster finished but made NO changes to any project/task (plan unchanged).${workerSummary ? ` It said: ${workerSummary}` : ''} Do NOT say the plan was authored and do NOT ask to start the loop. Tell the owner planning FAILED and nothing was written.`;
@@ -5564,11 +5653,8 @@ function seedPerAgentModelSettings(): void {
   // New per-agent model keys inherit the legacy shared value.
   seed('iris:model', toolcall);
   seed('artemis:model', atlas);
-  // Existing keys that previously fell back to the seat at runtime — seed
-  // them too so that runtime fallback can be removed without breaking agents.
-  seed('vulkan:model', atlas);
-  // Taskmaster — the task-mode planning seat (flash @ 32K by default).
-  seed('taskmaster:model', 'qwen3.8-flash-next-unsloth-ud-q4_k_xl');
+  // Taskmaster and Vulkan are bound by dashboard settings. Do not seed a
+  // provider/model or copy the chat selection into these independent roles.
   seed('local:taskmaster_ctx', '32768');
   // Mercury runs the small local 0.8b model by default, not the seat, so a
   // background compaction never fights the chat seat for VRAM. Mode summary =
@@ -5736,6 +5822,47 @@ async function warmResidentOllamaModels(): Promise<void> {
       } catch { /* next minute retries */ }
     }
   };
+  // Cloud-model watchdog: a periodic host timer bounds Taskmaster/Vulkan
+  // cloud requests so a stuck stream cannot run away indefinitely.
+  const explicitWatchdogMinutes = Number(process.env.WARDEN_CLOUD_WATCHDOG_MINUTES);
+  const taskmasterLimitMinutes = Math.ceil(Math.max(
+    taskmasterTimeoutMs('planning'), taskmasterTimeoutMs('reassessment'),
+  ) / 60_000);
+  const cloudWatchdogMinutes = Number.isFinite(explicitWatchdogMinutes) && explicitWatchdogMinutes > 0
+    ? explicitWatchdogMinutes
+    : Math.max(60, taskmasterLimitMinutes + 10);
+  const cloudWatchdogSeen = new Set<string>();
+  const cloudWatchdogTimer = setInterval(() => {
+    try {
+      const now = Date.now();
+      const limitMs = cloudWatchdogMinutes * 60_000;
+      for (const req of cloudCapacitySnapshot().requests) {
+        const age = now - Number(req.startedAt || now);
+        if (age < limitMs) continue;
+        if (cloudWatchdogSeen.has(req.id)) continue;
+        let stopped = false;
+        if (req.kind === 'planning' || req.kind === 'reassessment') {
+          stopped = killSyncAgents('taskmaster') > 0;
+        } else if (req.attemptId) {
+          stopped = killSyncAgentAttempt(String(req.attemptId));
+        } else {
+          stopped = killSyncAgents('task-loop') > 0;
+        }
+        if (!stopped) continue;
+        cloudWatchdogSeen.add(req.id);
+        logger.warn({ request: req, minutes: Math.round(age / 60000) }, 'cloud watchdog: stopped runaway cloud request');
+        try {
+          storeMessage({
+            id: `cloud-watchdog-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            chat_jid: OWNER_JID, sender: 'task-loop', sender_name: 'task-loop',
+            content: `Cloud watchdog stopped ${req.kind} (${req.model || 'cloud'}) after ${Math.round(age / 60000)} min: ${req.label || req.id}`,
+            timestamp: new Date().toISOString(), is_from_me: false, is_bot_message: true, idea: '',
+          });
+        } catch { /* best effort */ }
+      }
+    } catch { /* best effort */ }
+  }, 30_000);
+  if (typeof (cloudWatchdogTimer as any).unref === 'function') (cloudWatchdogTimer as any).unref();
   const repinTimer = setInterval(() => { void repin(); }, 60_000);
   repinTimer.unref?.();
 }
@@ -5928,308 +6055,49 @@ async function main(): Promise<void> {
   // Standalone task-loop worker: own process + context per task (agent
   // 'task-loop' run-mode), its own model, and its own chat sender/colour.
   setTaskLoopDeps({
-    runWorker: (prompt, model, opts) => runSubAgentSync({
-      agent: 'task-loop',
-      prompt,
-      model,
-      tools: opts?.tools && opts.tools.length ? opts.tools : ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash'],
-      sessionId: 'task-loop',
-      workspaceRoot: WORKSPACE_ROOT,
-      chatJid: OWNER_JID,
-      groupFolder: 'owner',
-      isMain: true,
-      timeoutMs: Number(process.env.TASK_LOOP_ATTEMPT_TIMEOUT_MS || 10 * 60 * 1000),
-      callbacks: buildAgentCallbacks({
-        attemptId: (opts as any)?.attemptId,
-        taskId: (opts as any)?.taskId,
-        projectId: (opts as any)?.projectId,
-      }),
-      taskLoopAttemptId: (opts as any)?.attemptId,
-    } as any).then((r) => ({ content: r.content, exitCode: r.exitCode, reportedError: r.error || null, status: r.status || null })),
-    reassessFailed: async (projectId, failedTasks) => {
-      let cloudSlot: CloudSlot | null = null;
-      const taskmasterV2 = isTaskmasterV2Enabled();
-      setRouterState('taskmaster:mode', taskmasterV2 ? 'v2' : 'legacy');
-      const model = normalizeTaskmasterModelName(getRouterState('taskmaster:model'));
-      // Model switch safety: local Taskmaster reassessment waits for active
-      // local workers/checks, and never silently swaps to a different local
-      // model. Cloud Taskmaster runs in parallel and uses the cloud pool.
-      const available = await refreshTaskmasterModelStatus(model, true);
-      if (!available.available) {
-        writeTaskmasterWaiting('reassessment', 'model_unavailable', {
-          model, available: false, detail: available.reason || 'Taskmaster model unavailable',
-        });
-        throw new Error(`Taskmaster reassessment is waiting: model ${model || '(none)'} is unavailable (${available.reason || 'not available'}); no model swap was made`);
-      }
-      const reassessCloud = isCloudModel(model);
-      const activeLoop = taskLoopActiveLoad();
-      if (!reassessCloud && activeLoop.active && taskmasterModelsDiffer(model, activeLoop.workerModel)) {
-        writeTaskmasterWaiting('reassessment', 'waiting_for_workers_and_checks', {
-          model, available: true, waitFor: 'task_loop_idle',
-          detail: `Taskmaster reassessment needs ${model} while ${activeLoop.workers} local worker(s) use ${activeLoop.workerModel || '(unset)'}; queued until the batch ends`,
-        });
-        // The coordinator already batches reassessment until no worker is
-        // pending. If invoked earlier, wait for the active batch to finish
-        // instead of swapping the model under live workers.
-        const deadline = Date.now() + 30 * 60 * 1000;
-        while (Date.now() < deadline && taskLoopActiveLoad().active) {
-          await new Promise((resolve) => setTimeout(resolve, 1000));
-        }
-        if (taskLoopActiveLoad().active) {
-          throw new Error('Taskmaster reassessment deferred: local workers/checks are still active; no model swap was made');
-        }
-      }
-      if (getTaskmasterWaiting()?.kind === 'reassessment') clearTaskmasterWaiting();
-      if (reassessCloud) {
-        writeTaskmasterWaiting('reassessment', 'waiting_for_cloud_capacity', {
-          model, available: true, waitFor: 'cloud_capacity',
-          detail: `Taskmaster reassessment on ${model} is waiting for a shared cloud slot`,
-        });
-        try {
-          cloudSlot = await acquireCloudSlot({
-            kind: 'reassessment',
-            model,
-            label: `reassessment ${projectId || ''} (${failedTasks.length} task${failedTasks.length === 1 ? '' : 's'})`,
-            projectId: projectId || null,
-          });
-        } catch (err: any) {
-          writeTaskmasterWaiting('reassessment', 'cloud_capacity_unavailable', {
-            model, available: true,
-            detail: String(err?.message || err).slice(0, 240),
-          });
-          throw err;
-        }
-        const curWait = getTaskmasterWaiting();
-        if (curWait?.kind === 'reassessment' && curWait.reason === 'waiting_for_cloud_capacity') clearTaskmasterWaiting();
-      }
-      try {
-      const reassessSkillBlock = renderTaskmasterSkills(failedTasks.map((t) => `${t.title} ${t.description || ''} ${t.error || ''}`).join('\n')).text;
-      const lines: string[] = [
-        '[TASKMASTER_PASS:reassess]',
-        '# Reassess failed task-loop tasks',
-        'These tasks failed during unattended execution. Diagnose why each failed from the error and worker output below, then REWRITE each task so the next attempt can succeed. Do not repeat the same instructions — change the instructions/approach/definition_of_done so the failure cause is addressed.',
-        '',
-      ];
-      if (reassessSkillBlock) lines.push('# Skills', reassessSkillBlock, '');
-      lines.push(...workerPlanningBlock(planningWorkerProfile()));
-      for (const t of failedTasks) {
-        const row = (() => { try { return getWorkTask(t.id); } catch { return undefined; } })();
-        const dod = row ? parseDefinitionOfDone((row as any).definition_of_done) : null;
-        const harness = (() => { try { return JSON.parse(String((row as any)?.harness || '{}')); } catch { return null; } })();
-        const prevRepair = (() => { try { return getRouterState(`task:repair:${t.id}`) || ''; } catch { return ''; } })();
-        const stages = Array.isArray(harness?.stages) ? harness.stages : [];
-        lines.push(`## [${t.id}] ${t.title}`, `Error: ${t.error || '(none)'}`, 'Description:', t.description || '(empty)');
-        if (dod && dod.ok && dod.items.length) {
-          lines.push('Owner-required criteria:', ...dod.items.map((it: any) => `- ${it.criterion}${it.proof ? ` — proof: ${it.proof}` : ''}`));
-        }
-        if (stages.length) {
-          lines.push('Current approved checks/stages:', ...stages.map((st: any) => `- ${st.id || '?'} (${st.operation || st.kind || 'host_check'}): ${String(st.command || (Array.isArray(st.args) ? st.args.join(' ') : '')).slice(0, 200)}`));
-        }
-        if ((row as any)?.attempts || (row as any)?.summary) {
-          lines.push(`Previous assignment summary (attempts=${Number((row as any)?.attempts) || 0}): ${String((row as any)?.summary || '(none)').slice(0, 400)}`);
-        }
-        if (prevRepair) lines.push(`Previous reassessment repair: ${prevRepair.slice(0, 800)}`);
-        lines.push(`Allowed scope: ${JSON.stringify(harness?.scope || {})}`.slice(0, 600));
-        lines.push('Worker output / failing diagnostic:', t.workerOutput || '(none)', '');
-      }
-      if (taskmasterV2) {
-        lines.push('Return ONE JSON object and NOTHING else using the design repair path: {"repairs":[{"ref":"<task id>","id":"<task id>","reason":"...","kind":"revise|diagnostic|question|unresolved", ...}],"skills":[...]}.');
-        lines.push('For kind=revise include a complete replacement Assignment. Preserve the run objective/criteria; never lower the standard, drop a requirement or grant new access. Diagnostic records the smallest observation; question asks the owner with changes; unresolved explains why.');
-      } else {
-        lines.push('Return ONE JSON object and NOTHING else: {"repairs":[{"id":"<task id>","title":"...","description":"...","test_command":"shell command","definition_of_done":["<criterion> — <proof>"],"scope":{"reads":["project-relative paths"],"writes":["project-relative paths"]},"tools":["tool names"]}],"skills":[{"name":"kebab-case","description":"when to use","steps":["1. ..."]}]}');
-        lines.push('Persist every changed field in the repair: title, description, test_command, definition_of_done, scope and tools when they need to change. Do not merely drop a failing check or weaken the owner requirement; provide a replacement command/check or a corrected approach. The optional "skills" array is for a reusable orders-of-operations skill learned from this failure (add it only when a general lesson applies beyond this one task; omit otherwise).');
-      }
-      let designDraft = projectId
-        ? (getDesignDraft(projectId) || ensureDesignDraft(projectId, 'Taskmaster reassessment'))
-        : getDesignDraft('');
-      const publishedDesignAtStart = projectId ? getPublishedDesign(projectId) : null;
-      const runDesign = designDraft?.run || publishedDesignAtStart?.run || null;
-      // Bounded correction loop for reassessment replies: never burn a
-      // reassessment round on a malformed repair (missing stage id, etc.);
-      // send the validation errors back to Taskmaster and preserve unaffected repairs.
-      const criteriaBlock = runDesign
-        ? [
-            '',
-            '# Accepted RunDesign criteria (use ONLY these exact outcome and criterion IDs in replacement assignments and stage observations)',
-            ...(runDesign.outcomes || []).map((o: any) => `Outcome ${o.id}: ${o.label || ''} — criteria: ${(o.criteria || []).map((c: any) => `${c.id} (${c.meaning || ''})`).join('; ')}`),
-          ].join('\n')
-        : '';
-      const baseReassessPrompt = lines.join('\n') + criteriaBlock;
-      let repairs: any[] = [];
-      let rawReassess = '';
-      let lastReassessErrors: string[] = [];
-      for (let attempt = 0; attempt <= 2; attempt++) {
-        const prompt = attempt === 0
-          ? baseReassessPrompt
-          : [
-              baseReassessPrompt,
-              '',
-              '# Previous reassessment reply (preserve unaffected repairs)',
-              rawReassess || '(unparseable response)',
-              '',
-              '# Validation feedback — repair ONLY the named defects',
-              ...lastReassessErrors.map((e) => `- ${e}`),
-              '',
-              'Return ONE corrected JSON object using the reassess reply contract.',
-            ].join('\n');
-        const r = await runSubAgentSync({
-          agent: 'taskmaster',
-          prompt,
-          model,
-          sessionId: 'taskmaster',
-          workspaceRoot: WORKSPACE_ROOT,
-          chatJid: OWNER_JID,
-          groupFolder: 'owner',
-          isMain: true,
-          timeoutMs: 10 * 60 * 1000,
-          callbacks: buildAgentCallbacks(),
-        } as any);
-        rawReassess = String(r.content || '').trim();
-        const parsed = extractTaskmasterPlan(rawReassess);
-        try { saveTaskmasterSkills((parsed as any)?.skills); } catch { /* best effort */ }
-        repairs = parsed && Array.isArray(parsed.repairs) ? parsed.repairs : [];
-        // Cosmetic normalization: a revise replacement missing only its stage id
-        // gets a stable unique id instead of rejecting a valid repair.
-        for (const x of repairs) {
-          if (!x || typeof x !== 'object') continue;
-          if (x.kind === 'revise' && x.replacement && typeof x.replacement === 'object') {
-            if (!String(x.replacement.ref || '').trim()) x.replacement.ref = String(x.ref || x.id || '').trim();
-            if (Array.isArray(x.replacement.stages)) {
-              x.replacement.stages = x.replacement.stages.map((st: any, i: number) => (
-                st && typeof st === 'object' && !String(st.id || '').trim()
-                  ? { ...st, id: `${x.replacement.ref || x.ref || 'stage'}-s${i + 1}` }
-                  : st
-              ));
-            }
-          }
-        }
-        lastReassessErrors = [];
-        if (!repairs.length) lastReassessErrors.push('reply has no repairs array');
-        for (const x of repairs) {
-          const id = String(x?.id || x?.ref || '');
-          if (x?.kind && ['revise', 'diagnostic', 'question', 'unresolved'].includes(x.kind)) {
-            lastReassessErrors.push(...validateRepair(x, runDesign));
-            if (x.kind === 'revise' && x.replacement) lastReassessErrors.push(...validateAssignmentCapabilities(x.replacement));
-          } else if (!id) {
-            lastReassessErrors.push('repair missing id/ref');
-          }
-        }
-        if (!lastReassessErrors.length) break;
-        if (attempt < 2) logger.warn({ attempt: attempt + 1, errors: lastReassessErrors.slice(0, 6) }, 'task mode: Taskmaster reassess reply invalid — requesting correction');
-      }
-      if (lastReassessErrors.length) throw new Error(`Taskmaster repair invalid: ${lastReassessErrors.join('; ')}`);
-      const latestAssignmentRev = new Map<string, number>();
-      if (projectId) {
-        try {
-          for (const pub of getPublishedAssignments(projectId)) latestAssignmentRev.set(pub.taskId, pub.revision);
-        } catch { /* best effort */ }
-      }
-      const nextTaskRevision = (taskId: string): number => {
-        let taskRev = 0;
-        try {
-          const h = JSON.parse(String(getWorkTask(taskId)?.harness || ''));
-          if (Number.isFinite(Number(h?.revision))) taskRev = Number(h.revision);
-        } catch { /* legacy */ }
-        const next = Math.max(latestAssignmentRev.get(taskId) || 0, taskRev) + 1;
-        latestAssignmentRev.set(taskId, next);
-        return next;
-      };
-      let designDraftChanged = false;
-      const results = repairs.map((x: any) => {
-        const id = String(x?.id || x?.ref || '');
-        if (x?.kind && ['revise', 'diagnostic', 'question', 'unresolved'].includes(x.kind)) {
-          const errs = validateRepair(x, runDesign);
-          if (errs.length) throw new Error(`Taskmaster repair invalid: ${errs.join('; ')}`);
-          if (x.kind === 'revise' && x.replacement) {
-            const capErrs = validateAssignmentCapabilities(x.replacement);
-            if (capErrs.length) throw new Error(`Taskmaster repair invalid: ${capErrs.join('; ')}`);
-            const revision = nextTaskRevision(id);
-            const item = assignmentToTaskItem(x.replacement, runDesign);
-            if (item._harness) item._harness.revision = revision;
-            if (projectId) {
-              publishAssignmentRevision({
-                taskId: id,
-                revision,
-                projectId,
-                runVersion: designDraft?.version || publishedDesignAtStart?.version || 1,
-                draftId: designDraft?.draftId || publishedDesignAtStart?.draftId || '',
-                assignment: x.replacement,
-              });
-            }
-            return {
-              id,
-              title: item.title,
-              description: item.description,
-              test_command: item.test_command,
-              definition_of_done: item.definition_of_done,
-              tools: item.tools,
-              scope: JSON.stringify(item.scope),
-              harness: item._harness ? JSON.stringify(item._harness) : undefined,
-            };
-          }
-          const reason = String(x.reason || '').trim();
-          const at = new Date().toISOString();
-          const record: any = { ref: id, id, kind: x.kind, reason, at };
-          if (x.kind === 'diagnostic') record.observation = String(x.observation || '').trim();
-          if (x.kind === 'question') {
-            record.question = String(x.question || '').trim();
-            record.changes = String(x.changes || '').trim();
-          }
-          if (designDraft) {
-            (designDraft as any).repairs = [...((designDraft as any).repairs || []), record];
-            if (x.kind === 'diagnostic') {
-              designDraft.knownFacts = [...(designDraft.knownFacts || []), `diagnostic (${id}): ${record.observation}${reason ? ` — ${reason}` : ''}`];
-            } else if (x.kind === 'question') {
-              designDraft.question = { question: record.question, changes: record.changes };
-              designDraft.sourceRequest = undefined;
-            } else {
-              designDraft.assumptions = [...(designDraft.assumptions || []), `unresolved (${id}): ${reason}`];
-            }
-            designDraftChanged = true;
-          }
-          try { setRouterState(`task:repair:${id}`, JSON.stringify(record)); } catch { /* best effort */ }
-          if (x.kind === 'question') {
-            const msg = `Taskmaster needs an owner decision before task [${id}] can continue: ${record.question}${reason ? ` (${reason})` : ''}. Changes: ${record.changes}`;
-            try {
-              storeMessage({ id: `taskmaster-question-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, chat_jid: OWNER_JID, sender: 'automation', sender_name: 'Taskmaster', content: msg, timestamp: new Date().toISOString(), is_from_me: true, is_bot_message: false, idea: 'scheduled' });
-            } catch { /* best effort */ }
-          }
-          const visibleReason = x.kind === 'diagnostic'
-            ? `${reason || 'diagnostic'} — ${record.observation}`
-            : x.kind === 'question'
-              ? `${reason || 'owner question'}: ${record.question}`
-              : reason || String(x.kind);
-          return { id, reason: visibleReason };
-        }
-        const title = typeof x?.title === 'string' ? x.title : undefined;
-        const auto = normalizeTaskVerification({
-          title,
-          description: typeof x?.description === 'string' ? x.description : '',
-          test_command: typeof x?.test_command === 'string' && x.test_command.trim() ? x.test_command.trim() : (x?.test_command === null ? null : null),
-        });
-        return {
-          id,
-          title,
-          description: typeof x?.description === 'string' ? auto.description : undefined,
-          test_command: typeof x?.test_command === 'string' && x.test_command.trim()
-            ? auto.test_command
-            : (x?.test_command === null ? auto.test_command : undefined),
-          scope: x?.scope !== undefined ? (typeof x.scope === 'string' ? x.scope : JSON.stringify(x.scope)) : undefined,
-          definition_of_done: Array.isArray(x?.definition_of_done) ? x.definition_of_done.map((d: any) => String(d)) : undefined,
-          tools: Array.isArray(x?.tools) ? x.tools.map((d: any) => String(d)) : undefined,
-          harness: (() => { try { const revision = projectId ? nextTaskRevision(id) : 1; const h = buildScaffoldHarnessForItem({ ...x, title: title || x?.title || 'task', description: typeof x?.description === 'string' ? auto.description : '', test_command: typeof x?.test_command === 'string' && x.test_command.trim() ? auto.test_command : null }, projectId || '', getDraft(projectId || '')); return JSON.stringify({ ...h, revision }); } catch { return undefined; } })(),
-        };
-      });
-      if (designDraft && designDraftChanged) {
-        designDraft.version = (designDraft.version || 0) + 1;
-        designDraft.baseVersion = designDraft.version;
-        saveDesignDraft(designDraft);
-        if (projectId && designDraft.run) publishDesignRevision(projectId, designDraft.version, designDraft.draftId, designDraft.run);
-      }
-      return results;
-      } finally {
-        try { cloudSlot?.release(); } catch { /* ignore */ }
-      }
+    runWorker: (prompt, model, opts) => {
+      const envTimeout = Number(process.env.TASK_LOOP_ATTEMPT_TIMEOUT_MS) > 0
+        ? Number(process.env.TASK_LOOP_ATTEMPT_TIMEOUT_MS) : 0;
+      const approvedTimeout = opts?.timeoutMs && opts.timeoutMs > 0 ? opts.timeoutMs : 0;
+      const timeoutMs = Math.max(envTimeout, approvedTimeout) || 600_000;
+      return runSubAgentSync({
+        agent: 'task-loop',
+        prompt,
+        model,
+        tools: opts?.tools ?? ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash'],
+        sessionId: 'task-loop',
+        workspaceRoot: WORKSPACE_ROOT,
+        chatJid: OWNER_JID,
+        groupFolder: 'owner',
+        isMain: true,
+        timeoutMs,
+        callbacks: buildAgentCallbacks({
+          attemptId: (opts as any)?.attemptId,
+          taskId: (opts as any)?.taskId,
+          projectId: (opts as any)?.projectId,
+        }),
+        taskLoopAttemptId: (opts as any)?.attemptId,
+      } as any).then((r) => ({ content: r.content, exitCode: r.exitCode, reportedError: r.error || null, status: r.status || null }));
+    },
+    replan: async input => {
+      const skills = renderTaskmasterSkills(input.failures.map(f => f.error).join('\n')).text;
+      const catalog = [buildHostCapabilityMenu(), ...workerPlanningBlock(planningWorkerProfile()), skills].join('\n');
+      return requestRepairs(input, async (prompt, requestId) => {
+        const result = await taskmasterCall(input.projectId, 'reassessment', requestId, input.current, model =>
+          runSubAgentSync({
+            agent: 'taskmaster', prompt, model, tools: [], sessionId: requestId,
+            workspaceRoot: WORKSPACE_ROOT, chatJid: OWNER_JID, groupFolder: 'owner',
+            isMain: true, timeoutMs: taskmasterTimeoutMs('reassessment'), callbacks: buildAgentCallbacks(),
+          } as any), input.signal);
+        return extractTaskmasterPlan(String(result.content || '').trim());
+      }, validateAssignmentCapabilities, catalog);
+    },
+    cancelPlanner: () => {
+      planningGeneration++;
+      if (tmPlanningDeferTimer) clearTimeout(tmPlanningDeferTimer);
+      tmPlanningDeferTimer = null;
+      clearTaskmasterWaiting();
+      killSyncAgents('taskmaster');
     },
     killWorker: () => { killSyncAgents('task-loop'); },
     notify: (text, senderName) => {

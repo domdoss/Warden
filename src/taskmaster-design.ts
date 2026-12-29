@@ -304,6 +304,9 @@ function validateStages(stages: unknown, label: string, criteria: Set<string>): 
       errors.push(`${name} unknown stage kind ${st.kind}`);
     } else if (st.kind === 'host_check' || !st.kind) {
       if (st.breadth && !['targeted', 'build', 'final'].includes(st.breadth)) errors.push(`${name} invalid breadth`);
+      if (st.breadth === 'final' && /^(?:targeted-test|vitest\.targeted|project\.build|build)$/i.test(String(st.operation || '').trim())) {
+        errors.push(`${name} uses final breadth for a non-final stage`);
+      }
       const commandText = `${String(st.operation || '')} ${Array.isArray(st.args) ? st.args.join(' ') : ''} ${String(st.command || '')}`;
       const fullSuite = FULL_SUITE.test(String(st.operation || '')) || /\b(?:npm\s+(?:run\s+)?test|vitest\s+run\s+tests\/kingdom\s+--maxWorkers|node\s+--test)\b/i.test(commandText);
       if (fullSuite && st.breadth !== 'final') errors.push(`${name} runs full suite without final breadth`);
@@ -337,6 +340,34 @@ function criterionOwners(run?: RunDesign | null): Map<string, string> {
   return owners;
 }
 
+// Tools describe what the worker can do. Scope names the project targets.
+// Check instructions can reveal a contradiction, but never grant permission.
+export function fileWorkIssue(writes: string[], tools: string[], stages: any[], instructions: unknown[]): string | null {
+  const editor = tools.includes('Write') || tools.includes('Edit');
+  const projectCheck = stages.some(s => /^(?:project\.|vitest\.|targeted-test$|fullTest$)/i.test(s?.operation ?? ''));
+  // A final test can also ask for a repair. Catch explicit directives even
+  // when the planner forgot both the editing tool and the target paths.
+  const asksForEdit = !editor && instructions.some(value => {
+    if (typeof value !== 'string') return false;
+    const line = value.replace(/\b(?:do not|don't|never|without|must not|no)\s+(?:edit|modify|fix|repair|change|write|update)\b/gi, '');
+    return /(?:^|[.:;,\n"!?]\s*|\b(?:and|then|must|to|also)\s+)(?:edit|modify|fix|repair|patch|update|rewrite|implement|create|write|change)\s+\S/i.test(line)
+      && (projectCheck || /\b(?:files?|source code|configuration|failing tests?|test failures?)\b|[\w/-]+\.[a-z\d]{1,8}\b/i.test(line));
+  });
+  const workspacePath = (p: unknown) => typeof p === 'string' && p.endsWith('/') ? p.slice(0, -1) : p;
+  if (writes.some(p => typeof p !== 'string' || !p.trim() || /^(?:\.\/)?\.warden\/plans(?:\/|$)/.test(String(workspacePath(p)))
+      || /[*?[\]{}\\]/.test(p) || String(workspacePath(p)).split('/').some(part => !part || part === '.' || part === '..'))) {
+    return 'scope.write needs concrete project-relative files or directories. Omit worker notes and wildcards.';
+  }
+  if ((editor || asksForEdit) && !writes.length) {
+    return 'File changes require actual project targets in scope.write and Edit or Write in scope.tools. Supply the files needed to complete the work.';
+  }
+  if (!editor && (asksForEdit || (projectCheck && writes.length)) &&
+      !tools.some(t => ['create_docx', 'generate_pdf', 'convert_file'].includes(t))) {
+    return 'The worker needs Edit or Write in scope.tools to change the assigned files. HostCheck only verifies.';
+  }
+  return null;
+}
+
 export function validateAssignment(ass: any, run?: RunDesign | null): string[] {
   if (!ass || typeof ass !== 'object' || Array.isArray(ass)) return ['assignment must be an object'];
   const label = `assignment ${ass.ref || '?'}`;
@@ -361,6 +392,14 @@ export function validateAssignment(ass: any, run?: RunDesign | null): string[] {
     }
   }
   errors.push(...validateStages(ass.stages, label, ids));
+  if (Array.isArray(ass.scope?.write) && Array.isArray(ass.scope?.tools) && Array.isArray(ass.stages)) {
+    const expectations = ass.stages.flatMap((s: any) => Array.isArray(s?.observations)
+      ? s.observations.map((o: any) => o?.expect) : []);
+    const issue = fileWorkIssue(ass.scope.write, ass.scope.tools, ass.stages,
+      [ass.title, ass.brief, ass.description, ass.deliver, ...expectations,
+       ...(run ? [...ids].map(id => criterionMap(run).get(id)?.meaning) : [])]);
+    if (issue) errors.push(`${label}: ${issue}`);
+  }
   const deps = dependencyList(ass.dependsOn);
   if (!deps.list) errors.push(`${label} ${deps.error || 'invalid dependsOn'}`);
   else if (deps.list.includes(ass.ref)) errors.push(`${label} cannot depend on itself`);
@@ -388,6 +427,81 @@ export interface HostStageBinding {
 
 const VITEST = './node_modules/.bin/vitest';
 const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/i;
+
+/** True when a stage actually runs the project full/integration suite. */
+export function isFullSuiteStage(st: any): boolean {
+  if (!st || typeof st !== 'object') return false;
+  const op = String(st.operation || '').trim();
+  if (/^(?:project\.fulltest|full[-_]?test|full[-_]?suite|final\.e2e|e2e)$/i.test(op)) return true;
+  const commandText = `${op} ${String(st.command || '')} ${Array.isArray(st.args) ? st.args.join(' ') : ''}`;
+  return /\b(?:npm\s+(?:run\s+)?test|(?:npx\s+)?vitest\s+run\s+tests\/kingdom\b|node\s+--test)\b/i.test(commandText);
+}
+
+function normalizedStageOperation(st: any): string {
+  const op = String(st?.operation || '').trim().toLowerCase();
+  if (op === 'fulltest' || op === 'project.fulltest' || op === 'full-test' || op === 'full_test' || op === 'full-suite' || op === 'full_suite') return 'project.fulltest';
+  if (op === 'vitest.targeted' || op === 'targeted-test') return 'targeted-test';
+  if (op === 'project.build' || op === 'build') return 'project.build';
+  if (op === 'artifact.check' || op === 'artifact' || op === 'file.check') return 'artifact.check';
+  return op;
+}
+
+function finalStageMatches(original: any, candidate: any): boolean {
+  if (String(candidate?.breadth || '').toLowerCase() !== 'final') return false;
+  if (isFullSuiteStage(original)) return isFullSuiteStage(candidate);
+  if (normalizedStageOperation(original) !== normalizedStageOperation(candidate)) return false;
+  if (normalizedStageOperation(original) === 'shell.command') {
+    const a = String(original.command || '').trim();
+    const b = String(candidate.command || '').trim();
+    if (a && b && a !== b) return false;
+  }
+  return true;
+}
+
+/**
+ * The original final verification gates (and their criteria) must survive a
+ * repair on the final/original-ID replacement. A non-final stage merely
+ * labelled "final" cannot stand in for the original full-suite gate.
+ */
+export function finalGateErrors(originalStages: any[], replacementStages: any[]): string[] {
+  const originals = (Array.isArray(originalStages) ? originalStages : [])
+    .filter(st => st && typeof st === 'object' && String(st.breadth || '').toLowerCase() === 'final');
+  const candidates = (Array.isArray(replacementStages) ? replacementStages : [])
+    .filter(st => st && typeof st === 'object' && String(st.breadth || '').toLowerCase() === 'final');
+  if (!originals.length) {
+    return candidates.length ? ['cannot add a final gate to an incremental task'] : [];
+  }
+  const errors: string[] = [];
+  for (const original of originals) {
+    const match = candidates.find(candidate => finalStageMatches(original, candidate));
+    const label = String(original.id || original.operation || 'final');
+    if (!match) {
+      const fake = candidates.find(candidate => isFullSuiteStage(original) && !isFullSuiteStage(candidate))
+        || candidates.find(candidate => !finalStageMatches(original, candidate));
+      errors.push(fake
+        ? `cannot fake final breadth with non-final stage ${String(fake.id || fake.operation || '')} in place of the final verification gate ${label}`
+        : `cannot drop the final verification gate ${label}`);
+      continue;
+    }
+    const requiredCriteria = new Set<string>(
+      (Array.isArray(original.observations) ? original.observations : [])
+        .map((ob: any) => String(ob?.criterionId || '').trim()).filter(Boolean),
+    );
+    const observed = new Set<string>(
+      (Array.isArray(match.observations) ? match.observations : [])
+        .map((ob: any) => String(ob?.criterionId || '').trim()).filter(Boolean),
+    );
+    for (const criterion of requiredCriteria) {
+      if (!observed.has(criterion)) errors.push(`cannot drop final gate criteria ${criterion} from ${label}`);
+    }
+  }
+  for (const candidate of candidates) {
+    if (!originals.some(original => finalStageMatches(original, candidate))) {
+      errors.push(`cannot fake final breadth with non-final stage ${String(candidate.id || candidate.operation || '')}`);
+    }
+  }
+  return [...new Set(errors)];
+}
 const FULL_SUITE = /^(?:project\.fulltest|full[-_]?test|full[-_]suite)$/i;
 
 export function displayArgv({ exe, args }: HostStageBinding['argv']): string {
@@ -511,10 +625,12 @@ export function resolveHostStage(st: any): HostStageBinding | null {
     const ab = artifactBinding(st, raw, args, files);
     if (ab) return ab;
   }
-  // No command-string blocker: any explicit shell command string (operation
-  // shell.command, command field, or a single command-string arg) is runnable.
+  // Explicit shell-command stages are runnable command strings; unknown or
+  // malformed canonical operations stay invalid.
   const cmdString = raw || (args.length === 1 && /\s/.test(args[0]) ? String(args[0]).trim() : '');
-  if (cmdString) return { command: cmdString, argv: { exe: '/bin/sh', args: ['-c', cmdString] } };
+  if (cmdString && /^(?:shell\.command|shell|command|host_check)$/.test(op)) {
+    return { command: cmdString, argv: { exe: '/bin/sh', args: ['-c', cmdString] } };
+  }
   return null;
 }
 
@@ -752,9 +868,10 @@ export function validateRepairAssembly(repairs: any[], existingAssignments: any[
     return { ref, criterionIds: [...new Set(crit)], outcomeIds: [...new Set(outcomes)], dependsOn: [...new Set(depList)] };
   };
   const existing = new Map<string, Node>();
+  const rawExisting = new Map<string, any>();
   for (const raw of existingAssignments) {
     const node = normalize(raw);
-    if (node) existing.set(node.ref, node);
+    if (node) { existing.set(node.ref, node); rawExisting.set(node.ref, raw); }
   }
   const replacementsByTarget = new Map<string, any[]>();
   for (const repair of repairs) {
@@ -785,6 +902,17 @@ export function validateRepairAssembly(repairs: any[], existingAssignments: any[
   for (const [target, replacements] of replacementsByTarget) {
     const original = existing.get(target);
     const replacementRefs = [...new Set(replacements.map((r) => dependencyRef(r)).filter(Boolean))];
+    const originalRaw = rawExisting.get(target);
+    if (originalRaw && Array.isArray(originalRaw.stages)) {
+      const last = replacements[replacements.length - 1];
+      for (const earlier of replacements.slice(0, -1)) {
+        if (Array.isArray(earlier?.stages) && earlier.stages.some((s: any) => String(s?.breadth || '').toLowerCase() === 'final')) {
+          errors.push(`repair ${target} cannot move the final gate off the final replacement`);
+        }
+      }
+      errors.push(...finalGateErrors(originalRaw.stages, Array.isArray(last?.stages) ? last.stages : [])
+        .map(e => `repair ${target} ${e}`));
+    }
     if (original) {
       const coveredCriteria = new Set<string>();
       for (const replacement of replacements) {

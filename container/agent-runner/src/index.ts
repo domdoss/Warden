@@ -3775,6 +3775,7 @@ async function runSubAgentInner(
     const recentToolSigs: string[] = [];  // cross-iteration duplicate-loop guard
     let duplicateSkips = 0;          // repeated identical calls skipped after the 3x allowance
     let researchStreak = 0;          // consecutive read/search calls with no write/action
+    let blockedPolicyStreak = 0;     // consecutive policy-blocked Bash attempts
     let researchNudges = 0;
     let researchNudgeDue = 12;
     let lastResearchShape = '';      // normalized shape of repeated read/search calls
@@ -4175,7 +4176,7 @@ async function runSubAgentInner(
         const onRunnerAbort = () => { try { silenceController.abort(); } catch { /* already aborted */ } };
         if (runnerAbortSignal.aborted) onRunnerAbort();
         else runnerAbortSignal.addEventListener('abort', onRunnerAbort, { once: true });
-        const SILENCE_MS = subAgentSilenceMs(agentName);
+        const SILENCE_MS = /^cloud\//i.test(String(model || '')) ? Math.max(subAgentSilenceMs(agentName), 180_000) : subAgentSilenceMs(agentName);
         // A spinner-of-last-resort: the FIRST token budget must cover prompt
         // prefill. vulkan's 125B spills 38 of 48 layers to RAM and prefills at
         // ~15 tok/s, so a 22k-token prompt needs ~25 minutes before the first
@@ -4478,7 +4479,7 @@ async function runSubAgentInner(
                         })();
                         if (researchShape === lastResearchShape) sameShapeStreak++;
                         else { lastResearchShape = researchShape; sameShapeStreak = 1; }
-                        if (taskLoopWorkerMode && sameShapeStreak >= 6) {
+                        if (taskLoopWorkerMode && sameShapeStreak >= 4) {
                             log(`[${agentName}] near-duplicate read loop stop at ${sameShapeStreak}x ${researchShape.slice(0,120)}`);
                             return {
                                 content: `${agentName} stopped: repeated near-identical ${name} calls (${sameShapeStreak}x) — read loop detected. Last action: ${researchShape.slice(0, 160)}. State the last unresolved fact and the single next action, or report BLOCKED with the exact missing capability. Never make an arbitrary edit just to reset the counter.`,
@@ -4494,7 +4495,7 @@ async function runSubAgentInner(
                             });
                             log(`[${agentName}] churn nudge ${researchNudges}: ${researchStreak} consecutive read/search calls — nudging to act`);
                         }
-                        if (taskLoopWorkerMode && researchStreak >= 60) {
+                        if (taskLoopWorkerMode && researchStreak >= 30) {
                             log(`[${agentName}] read-only loop stop at ${researchStreak} consecutive calls`);
                             return {
                                 content: `${agentName} stopped: ${researchStreak} consecutive read/search calls with no write or deliverable — read-only loop detected. Last action: ${researchShape.slice(0, 180)}. State the last unresolved fact and the single next action; if a tool/scope/permission is missing, report BLOCKED with the exact missing capability. Never make an arbitrary edit just to reset the counter.`,
@@ -4523,16 +4524,6 @@ async function runSubAgentInner(
                     writeStatus({ phase: agentName, label: `${agentName}: ${briefAction}`, ts: Date.now(), calls: toolsRun.length, lastAction: briefAction });
                     log(`[${agentName}] Tool: ${name}(${JSON.stringify(args).slice(0, 100)})`);
                     if (name === 'Edit') log(`[${agentName}] Edit sizes: old_string=${(args.old_string||'').length} new_string=${(args.new_string||'').length}`);
-                    if (taskLoopWorkerMode && name === 'Bash') {
-                        const denied = guardHostOwnedVerification(String(args?.command || ''));
-                        if (denied) {
-                            log(`[${agentName}] HostCheck-only policy blocked Bash: ${String(args?.command || '').slice(0, 120)}`);
-                            lastToolResult = denied;
-                            messages.push({ role: 'tool', content: denied });
-                            onToolCall?.(name, String(args?.command || '').slice(0, 120), denied);
-                            continue;
-                        }
-                    }
                     if (onToolCall) {
                         const argSummary = (function () {
                             try {
@@ -7273,13 +7264,6 @@ async function executeXmlTool(toolName: string, args: any, context: any, modifie
         return 'That tool is not available on an autonomous sweep. You may only use the BBS read/post tools. Report this and end the turn.';
     }
 
-    if (taskLoopWorkerMode && (toolName === 'Write' || toolName === 'Edit')) {
-        const deniedWrite = guardTaskLoopWrite(toolName, args);
-        if (deniedWrite) {
-            log(`[task-loop] write-scope guard blocked ${toolName}: ${String(args?.file_path || args?.path || '')}`);
-            return deniedWrite;
-        }
-    }
 
     // Pre-tool hooks — can block execution
     const preResults = await hooks.invoke('pre_tool_call', {
@@ -7925,18 +7909,11 @@ const TASK_LOOP_SYSTEM_PROMPT = `You are Warden's Task Loop — a standalone, un
 You have real tools (shell, files, browser) and full access to the machine. Finish the one task in the prompt completely, then stop.
 
 # METHOD (always)
-1. PLAN FIRST: write a concise markdown plan to the plan path given in the prompt (mkdir -p as needed):
-   # <task title>
-   ## Goal
-   ## Approach
-   ## Steps  (numbered; each: action — file or command — done when)
-   ## Files
-   ## Verification
-   ## Risks
-   Read the real files/data first; cite real paths; never guess.
-2. EXECUTE the plan step by step with your tools until the deliverable exists and your own verification passes (run the test command yourself too).
-3. Do NOT update the task status — the host runs the test and marks it.
-4. EVIDENCE: the prompt includes a definition-of-done checklist declared before start. Back each item with concrete evidence — run the check and report what it actually produced (command output, file path/content, observation), or "n/a: <reason>" for an item declared n/a. Never invent evidence. You MUST end your final message with one line:
+1. Start from the specific defect, observed failure and relevant files in the prompt. If no diagnostic is supplied, run the declared reproducer stage first before broad repository investigation.
+2. Make the smallest correction within the approved scope and granted tools; read the real files/data first and never guess paths.
+3. Verify with the declared targeted HostCheck stage, then report what it actually produced (command output, file path/content, observation).
+4. Do NOT update the task status — the host runs the check and marks it.
+5. EVIDENCE: the prompt includes a definition-of-done checklist declared before start. Back each item with concrete evidence — run the check and report what it actually produced, or "n/a: <reason>" for an item declared n/a. Never invent evidence. You MUST end your final message with one line:
    DONE_EVIDENCE: [{"criterion":"<exact checklist item>","evidence":"<concrete proof>"}]
    One entry per checklist item in order, copying each criterion text exactly. The host also runs the declared test command; DONE_EVIDENCE is still required for every checklist item.
 
@@ -8007,7 +7984,7 @@ const TASKMASTER_TASKS_PROMPT = `You are Warden's Taskmaster — the Assignments
 
 Use dependsOn only for semantic dependencies: add an edge when a real consumer needs that assignment's result. An ordering preference is priority, not a dependency; shared resources belong in resources, not dependsOn. Do not create an accidental total chain — independent assignments remain parallel.
 
-For each assignment identify the intended outcome and stable criteria, useful inputs, scope, allowed capabilities, dependencies, shared resources, **worker seat**, ordered checks, observations, time budgets, stall response and delivery. Every assignment must set worker to "local" or "vulkan". Taskmaster owns that choice. The local workers use the same Qwen model as Atlas and run in parallel (up to 2): they can reliably complete normal single-file or narrowly scoped code and test fixes, wiring, small refactors, and verification slices. Vulkan (cloud, parallel) is for work genuinely beyond the local model: substantial cross-file changes, deep diagnosis, architecture-heavy work, or tasks that already failed locally. Do not dump routine or small test fixes onto Vulkan just for parallelism — assign locally everything the local model can reliably finish in a focused session, and use Vulkan for the hard slices. Keep private-only work local. Request only available operations. Choose an appropriate way to judge the actual result. A judgment can use a source comparison or a rubric. Leave implementation details open when they can be settled locally.
+For each assignment identify the intended outcome and stable criteria, useful inputs, scope, allowed capabilities, dependencies, shared resources, **worker seat**, ordered checks, observations, time budgets, stall response and delivery. Every assignment must set worker to "local" or "vulkan". Taskmaster owns that choice. The local workers use the same local model as Atlas and run in parallel (up to 2): they can reliably complete normal single-file or narrowly scoped code and test fixes, wiring, small refactors, and verification slices. Vulkan (cloud, parallel) is for work genuinely beyond the local model: substantial cross-file changes, deep diagnosis, architecture-heavy work, or tasks that already failed locally. Do not dump routine or small test fixes onto Vulkan just for parallelism — assign locally everything the local model can reliably finish in a focused session, and use Vulkan for the hard slices. Keep private-only work local. Request only available operations. Choose an appropriate way to judge the actual result. A judgment can use a source comparison or a rubric. Leave implementation details open when they can be settled locally.
 
 Each check stage names the observation it can actually support. Keep launch instructions in stage bindings alone. Include prerequisites for final checks. Account for every original criterion. Do not silently drop uncertain requirements. Empty scope.write and scope.tools arrays are valid; never widen permissions or add a capability the design did not request. Never run a full suite unless the stage breadth is final and the design is a final integration check.
 
