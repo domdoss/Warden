@@ -1035,6 +1035,18 @@ def translate_chat(body: dict, upstream_model: str, include_usage: bool = True,
             nm["content"] = parts
         else:
             nm["content"] = text
+        if role == "assistant":
+            # OpenAI-compatible reasoning models (DeepSeek thinking mode) require
+            # the assistant's reasoning_content from the previous turn to be
+            # passed back, especially alongside tool_calls. Ollama/Warden history
+            # stores it as `thinking`; translate it back for cloud endpoints.
+            reasoning = m.get("reasoning_content")
+            if reasoning is None:
+                reasoning = m.get("thinking")
+            if for_cloud and reasoning is not None and str(reasoning) != "":
+                nm["reasoning_content"] = str(reasoning)
+            if for_cloud and m.get("tool_calls") and "reasoning_content" not in nm:
+                nm["reasoning_content"] = ""
         if m.get("tool_calls"):
             tcs = []
             pending_tool_ids = []

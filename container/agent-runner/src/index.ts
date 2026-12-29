@@ -6306,9 +6306,13 @@ const marmRecallSection = marmEnabled
                     continue;
                 }
                 if (collectedToolCalls.length > 0) {
-                    messages.push({ role: 'assistant', content: historyContent, tool_calls: collectedToolCalls });
+                    const assistantMsg: any = { role: 'assistant', content: historyContent, tool_calls: collectedToolCalls };
+                    if (fullThinking) assistantMsg.thinking = fullThinking;
+                    messages.push(assistantMsg);
                 } else {
-                    messages.push({ role: 'assistant', content: historyContent || '' });
+                    const assistantMsg: any = { role: 'assistant', content: historyContent || '' };
+                    if (fullThinking) assistantMsg.thinking = fullThinking;
+                    messages.push(assistantMsg);
                 }
                 // Handle native tool calls from Ollama
                 if (collectedToolCalls.length > 0) {
@@ -6676,7 +6680,9 @@ const marmRecallSection = marmEnabled
                                 }
                                 if (retryToolCalls.length > 0) {
                                     // Model wants to call tools — full tool_calls for current turn
-                                    messages.push({ role: 'assistant', content: retryContent || '', tool_calls: retryToolCalls });
+                                    const retryMsg: any = { role: 'assistant', content: retryContent || '', tool_calls: retryToolCalls };
+                                    if (retryThinking) retryMsg.thinking = retryThinking;
+                                    messages.push(retryMsg);
                                     for (const tc of retryToolCalls) {
                                         recentToolSigs.push(toolSig(tc));
                                         if (recentToolSigs.length > 60) recentToolSigs.splice(0, recentToolSigs.length - 60);
