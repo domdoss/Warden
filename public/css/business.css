@@ -1029,4 +1029,9 @@ body.is-embed .workspace {padding:0;gap:0;height:calc(100dvh - 68px)}
 .workspace { grid-template-columns: minmax(0, 1fr) !important; }
 .chat-pane { display: none !important; }
 #planModeBadge { cursor: pointer; }
-#planModeBadge.is-on { border-color: var(--accent); color: var(--accent); background: var(--accent-weak, var(--surface-2)); }
+#planModeBadge.is-on {
+  border-color: #ffd23f;
+  color: #ffe27a;
+  background: rgba(255, 210, 63, .18);
+  box-shadow: 0 0 10px rgba(255, 210, 63, .65), 0 0 22px rgba(255, 210, 63, .35);
+}

@@ -418,7 +418,11 @@
         const d = await api('/api/status');
         const fg = (d.groups || []).some((g) => g && g.active && !g.idle);
         const locked = !!(d.chatLocked && d.chatLocked.locked);
-        state.busy = fg || locked;
+        const lockReason = String((d.chatLocked && d.chatLocked.reason) || '');
+        // Task mode holds the chat seat while Taskmaster/task-loop runs, but the
+        // Work tab IS task mode — it must stay usable (plan, queue, tasks).
+        const taskLoopOnlyLock = locked && lockReason.split(' · ').every((part) => part.trim().startsWith('taskloop:'));
+        state.busy = fg || (locked && !taskLoopOnlyLock);
         if (state.busy && state.mine) state.mineBusySeen = true;
         if (!state.busy) {
           if (state.waiting && state.mine && !state.mineBusySeen) {

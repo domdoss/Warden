@@ -578,11 +578,15 @@ textarea { resize: vertical; min-height: 34px; line-height: 1.5; }
   transition: all .15s ease;
 }
 .plan-pill.active {
-  border-color: var(--amber, #d99a2b);
-  background: rgba(217, 154, 43, .15);
-  color: var(--amber, #e8c98a);
+  border-color: #ffd23f;
+  background: rgba(255, 210, 63, .18);
+  color: #ffe27a;
+  box-shadow: 0 0 10px rgba(255, 210, 63, .65), 0 0 22px rgba(255, 210, 63, .35);
 }
-.btn-plan-on { border-color: var(--amber, #d99a2b) !important; }
+.btn-plan-on {
+  border-color: #ffd23f !important;
+  box-shadow: 0 0 10px rgba(255, 210, 63, .55), 0 0 18px rgba(255, 210, 63, .28) !important;
+}
 
 
 /* --- typing / verbose bar ------------------------------------------------- */
